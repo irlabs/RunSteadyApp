@@ -8,7 +8,7 @@ import hashlib
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BUNDLE = "com.runsteady.app"
+BUNDLE = "nl.irlabs.runsteady"
 
 
 def uid(name):
@@ -82,7 +82,7 @@ def package_dep(target):
 common = {
     "SWIFT_VERSION": "5.0",
     "CODE_SIGN_STYLE": "Automatic",
-    "DEVELOPMENT_TEAM": "PPCJ48FDZ3",  # dirk@irlabs.nl (Personal Team)
+    "DEVELOPMENT_TEAM": "C9RNNUMNBG",  # paid Apple Developer Program team
     "CURRENT_PROJECT_VERSION": 1,
     "MARKETING_VERSION": "1.0",
     "GENERATE_INFOPLIST_FILE": "YES",

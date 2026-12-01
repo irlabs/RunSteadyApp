@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 PHONE_ID="${PHONE_ID:-FAF9C334-6075-4E91-A1A6-62EB85744B55}"
 WATCH_ID="${WATCH_ID:-74659849-1754-483A-BCFE-98E921357CE0}"
-BUNDLE_ID="com.runsteady.app"
+BUNDLE_ID="nl.irlabs.runsteady"
 DERIVED="$ROOT/build/device"
 PHONE_APP="$DERIVED/Build/Products/Debug-iphoneos/RunSteady.app"
 WATCH_APP="$PHONE_APP/Watch/RunSteadyWatch.app"

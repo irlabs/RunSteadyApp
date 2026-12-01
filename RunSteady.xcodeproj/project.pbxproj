@@ -432,7 +432,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/RunSteadyWatch.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = PPCJ48FDZ3;
+				DEVELOPMENT_TEAM = C9RNNUMNBG;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -441,14 +441,14 @@
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Run Steady shows your heart rate, its zone (from your date of birth) and distance during a run.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Run Steady saves your run-walk workouts and routes to Apple Health.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Run Steady records the route of your run.";
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.runsteady.app;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = nl.irlabs.runsteady;
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.runsteady.app.watchkitapp;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.irlabs.runsteady.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -466,7 +466,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/RunSteady.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = PPCJ48FDZ3;
+				DEVELOPMENT_TEAM = C9RNNUMNBG;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -482,7 +482,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.runsteady.app;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.irlabs.runsteady;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -495,11 +495,11 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = PPCJ48FDZ3;
+				DEVELOPMENT_TEAM = C9RNNUMNBG;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.runsteady.app.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.irlabs.runsteady.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -513,11 +513,11 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = PPCJ48FDZ3;
+				DEVELOPMENT_TEAM = C9RNNUMNBG;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.runsteady.app.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.irlabs.runsteady.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -547,7 +547,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/RunSteadyWatch.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = PPCJ48FDZ3;
+				DEVELOPMENT_TEAM = C9RNNUMNBG;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -556,14 +556,14 @@
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Run Steady shows your heart rate, its zone (from your date of birth) and distance during a run.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Run Steady saves your run-walk workouts and routes to Apple Health.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Run Steady records the route of your run.";
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.runsteady.app;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = nl.irlabs.runsteady;
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.runsteady.app.watchkitapp;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.irlabs.runsteady.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -596,7 +596,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/RunSteady.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = PPCJ48FDZ3;
+				DEVELOPMENT_TEAM = C9RNNUMNBG;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -612,7 +612,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.runsteady.app;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.irlabs.runsteady;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -625,10 +625,10 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = PPCJ48FDZ3;
+				DEVELOPMENT_TEAM = C9RNNUMNBG;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.runsteady.app.watchuitests;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.irlabs.runsteady.watchuitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SWIFT_VERSION = 5.0;
@@ -643,10 +643,10 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = PPCJ48FDZ3;
+				DEVELOPMENT_TEAM = C9RNNUMNBG;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.runsteady.app.watchuitests;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.irlabs.runsteady.watchuitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SWIFT_VERSION = 5.0;
