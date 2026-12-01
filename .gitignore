@@ -22,3 +22,6 @@ scripts/local.env
 # ========================
 # Design Inspiration files
 DesignInpirations/
+
+# Device diagnostics logs
+logs/
