@@ -12,11 +12,18 @@ What has to happen before Run Steady goes live for real, paying users. Developme
 
 ## Organisation
 
-- [ ] O1. **Individual or company?** Decide before enrolling. Under the EU Digital Services Act, traders' address, phone and email are shown publicly on the EU App Store. A company (KvK) also keeps the seller name separate from a personal name.
-- [ ] O2. **Apple Developer Program** (€99/year). Then the Paid Apps Agreement, bank and tax details in App Store Connect.
-- [ ] O3. **App Store Small Business Program**: 15% commission instead of 30%. Apply once enrolled.
-- [ ] O4. **Name check**: trademark search for "Run Steady", and whether the App Store name is free.
+- [x] O1. **Individual or company?** Decide before enrolling. Under the EU Digital Services Act, traders' address, phone and email are shown publicly on the EU App Store. A company (KvK) also keeps the seller name separate from a personal name.
+- [x] O2. **Apple Developer Program** (€99/year). Enrolled as Organization "I R Labs" (eenmanszaak, matches KvK and D-U-N-S 402295179). Team ID `C9RNNUMNBG`, vendor 80110735. Free Apps Agreement active.
+- [ ] O2b. **Paid Apps Agreement** (status "Pending User Info"). Blocks paid features only, not a free launch.
+  - [ ] **Tax forms**: App Store Connect only offers W-8BEN-E and the "Certificate of Foreign Status" (entity forms). An eenmanszaak should probably file **W-8BEN** as an individual *(verify)*. Asked Apple Finance (Tax → Tax information submissions) on 2026-12-01 to enable W-8BEN. Don't submit the entity forms meanwhile: they lock after submit.
+  - [ ] **Bank account** (ING) processing. Apple asks for "Account Holder Type": Individual or Organization, keep it consistent with the tax form.
+  - [ ] **Address change** (proof uploaded ~2026-11-29, account still shows the old de Wittenstraat address) and **name verification** (KvK extract). No reply after 24 h; asked Membership and Account (Other questions) on 2026-12-01.
+  - [ ] Ask the accountant: W-8BEN and treaty (Article 12, royalties, 0% *(verify)*), BTW reverse charge on Apple's commission invoices, KOR.
+- [ ] O2c. **DSA trader status** (App Store Connect → Business). Address, phone and email become public on the EU App Store. Do it after the address change; consider a business phone and email.
+- [ ] O3. **App Store Small Business Program**: 15% commission instead of 30%. Apply once the Paid Apps Agreement is active *(verify)*.
+- [x] O4. **Name check**: App Store record "Run Steady" created (bundle ID `nl.irlabs.runsteady`, primary language English (U.K.)). Trademark search 2026-12-01: nothing in BOIP; only non-exact, unrelated matches in TMview.
 - [ ] O5. **Domain + support email** (also needed for the website and App Store URLs).
+- [ ] O6. **China mainland**: exclude in Pricing and Availability (the AI coach would need an AIGC filing and a security assessment there).
 
 ## Coach model and harness
 
