@@ -24,6 +24,7 @@ final class HealthKitSensor: NSObject, WorkoutSensor {
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
     private var routeBuilder: HKWorkoutRouteBuilder?
+    private var loggedRouteError = false  // once per run: location updates arrive ~1/s
     private let locationManager = CLLocationManager()
 
     private(set) var distance = 0.0
@@ -47,6 +48,7 @@ final class HealthKitSensor: NSObject, WorkoutSensor {
             self.builder = builder
 
             routeBuilder = HKWorkoutRouteBuilder(healthStore: store, device: nil)
+            loggedRouteError = false
             locationManager.delegate = self
             locationManager.activityType = .fitness
             locationManager.requestWhenInUseAuthorization()
@@ -98,7 +100,13 @@ extension HealthKitSensor: CLLocationManagerDelegate {
         let usable = locations.filter { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 50 }
         guard !usable.isEmpty else { return }
         Task { @MainActor in
-            self.routeBuilder?.insertRouteData(usable) { _, _ in }
+            do {
+                try await self.routeBuilder?.insertRouteData(usable)
+            } catch {
+                guard !self.loggedRouteError else { return }
+                self.loggedRouteError = true
+                Diag.log("HealthKit", "Route points rejected: \(error.localizedDescription)")
+            }
         }
     }
 }
