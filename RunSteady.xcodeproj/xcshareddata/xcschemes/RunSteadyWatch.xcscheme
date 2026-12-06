@@ -56,7 +56,6 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "F616E859B20A93D5ADA63666"
             BuildableName = "RunSteadyWatch.app"
-            BlueprintName = "RunSteadyWatch"
             ReferencedContainer = "container:RunSteady.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -73,7 +72,6 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "F616E859B20A93D5ADA63666"
             BuildableName = "RunSteadyWatch.app"
-            BlueprintName = "RunSteadyWatch"
             ReferencedContainer = "container:RunSteady.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
