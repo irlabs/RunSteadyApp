@@ -29,14 +29,20 @@ final class PhoneDemoUITests: XCTestCase {
         // Effort slider (G5): starts empty, a tap does nothing, a drag to an easy 3 ("Great") sets it.
         let slider = app.descendants(matching: .any).matching(identifier: "effortSlider").firstMatch
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["effortDone"].exists)
+        // H2: "Next" keeps its room from the start, but can't be used before a drag.
+        let done = app.buttons["effortDone"]
+        XCTAssertFalse(done.exists && done.isEnabled)
         slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         pause(0.8)
-        XCTAssertFalse(app.buttons["effortDone"].exists)
+        XCTAssertFalse(done.exists && done.isEnabled)
+        let sliderFrame = slider.frame
         slider.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)),
                    withVelocity: .slow, thenHoldForDuration: 0.4)
-        XCTAssertTrue(app.buttons["effortDone"].waitForExistence(timeout: 3))
+        XCTAssertTrue(done.waitForExistence(timeout: 3))
+        XCTAssertTrue(done.isEnabled)
+        // H2: "Next" appeared in room kept for it; the slider stayed under the finger.
+        XCTAssertEqual(slider.frame.minY, sliderFrame.minY, accuracy: 0.5)
         pause(1.2)
         app.buttons["effortDone"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '3 · '")).firstMatch.waitForExistence(timeout: 3))
@@ -57,27 +63,30 @@ final class PhoneDemoUITests: XCTestCase {
             let feltGood = app.buttons["reason-feltGood"]
             (feltGood.exists ? feltGood : skip).tap()
         }
-        // G10: the choice of the next session is pinned under the conversation.
-        // With a coach key, typed answers add a note-extraction call before the wrap-up, so wait long.
-        let use = app.buttons["useSuggestionButton"]
-        XCTAssertTrue(use.waitForExistence(timeout: 45))
-        pause(3)
-        let field = app.textFields["chatField"]
-        field.tap()
-        field.typeText("Felt easy, so I did an extra round.")
-        app.buttons["chatSend"].tap()
-        pause(4)
-        // G11: closing settles nothing. Today keeps the card and reopens the conversation at its end.
+        // H10: closed while Steady is still writing the wrap-up. The answers are saved, so Today
+        // keeps the card and the reopened check-in gets the wrap-up when it arrives.
+        pause(0.6)
         app.buttons["checkInClose"].tap()
         let choose = app.buttons["chooseNextButton"]
         XCTAssertTrue(choose.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Week 2 · Session 3"].exists) // next session not changed yet
         pause(2)
         choose.tap()
-        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        // H4: the next session is pinned at the bottom with its buttons; the conversation ends above it.
+        // With a coach key, typed answers add a note-extraction call before the wrap-up, so wait long.
+        let use = app.buttons["useSuggestionButton"]
+        XCTAssertTrue(use.waitForExistence(timeout: 45))
+        let pinned = app.otherElements["pinnedSuggestion"]
+        XCTAssertTrue(pinned.exists)
+        XCTAssertGreaterThan(pinned.frame.minY, app.frame.midY - 120) // at the bottom of the screen
+        pause(3)
+        let field = app.textFields["chatField"]
+        field.tap()
+        field.typeText("Felt easy, so I did an extra round.")
+        app.buttons["chatSend"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == 'Felt easy, so I did an extra round.'"))
             .firstMatch.exists)
-        pause(2)
+        pause(4)
         use.tap() // applies it and closes the check-in
 
         // Today now shows the accepted next step; the watch confirms it (G9, simulated in the demo).
@@ -98,10 +107,10 @@ final class PhoneDemoUITests: XCTestCase {
         app.buttons["saveScheduleButton"].tap()
         XCTAssertTrue(app.staticTexts["Manual"].waitForExistence(timeout: 5))
         pause(2)
-        // The plan's suggestion sits collapsed under the manual schedule (F14): reason on tap, then ignore.
-        app.swipeUp()
+        // H1: the plan's suggestion sits collapsed *above* the manual schedule: reason on tap, then ignore.
         let why = app.staticTexts["Why?"]
         XCTAssertTrue(why.waitForExistence(timeout: 5))
+        XCTAssertLessThan(app.otherElements["compactSuggestion"].frame.minY, app.buttons["editScheduleButton"].frame.minY)
         XCTAssertFalse(app.staticTexts["suggestionReason"].exists)
         why.tap()
         XCTAssertTrue(app.staticTexts["suggestionReason"].waitForExistence(timeout: 3))
@@ -111,7 +120,6 @@ final class PhoneDemoUITests: XCTestCase {
         pause(1)
         XCTAssertFalse(app.buttons["keepMineButton"].exists)
         // Editing the manual schedule again doesn't bring it back.
-        app.swipeDown()
         app.buttons["editScheduleButton"].tap()
         pause(1)
         app.buttons["runPlus"].tap()
@@ -142,6 +150,46 @@ final class PhoneDemoUITests: XCTestCase {
         app.buttons["coachNotesButton"].tap()
         XCTAssertTrue(app.staticTexts["Left knee a bit stiff afterwards."].waitForExistence(timeout: 5))
         pause(2.5)
+    }
+
+    /// H9: a check-in whose next session has the same intervals still ends with a confirm: "OK".
+    func testCheckInEndsWithOK() {
+        app.terminate()
+        app.launchArguments = ["-demoSeed", "YES", "-demoSameNext", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["checkInButton"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Week 2 · Session 2"].exists)
+        pause(1.5)
+        app.buttons["checkInButton"].tap()
+        let slider = app.descendants(matching: .any).matching(identifier: "effortSlider").firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(app.buttons["effortDone"].waitForExistence(timeout: 3))
+        pause(0.8)
+        app.buttons["effortDone"].tap()
+        pause(1)
+        app.buttons["comfort-yes"].tap()
+        pause(1)
+        app.buttons["knee-none"].tap()
+        for _ in 0..<2 {
+            pause(1.2)
+            let skip = app.buttons["reason-skip"]
+            guard skip.exists else { break }
+            skip.tap()
+        }
+        let ok = app.buttons["confirmNextButton"]
+        XCTAssertTrue(ok.waitForExistence(timeout: 45))
+        XCTAssertFalse(app.buttons["useSuggestionButton"].exists)
+        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Session 3"].exists)
+        pause(3)
+        ok.tap()
+        // Back on Today: the session is locked in, nothing left to choose.
+        XCTAssertTrue(app.staticTexts["Week 2 · Session 3"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["chooseNextButton"].exists)
+        XCTAssertFalse(app.buttons["checkInButton"].exists)
+        pause(2)
     }
 
     /// G4: tapping the check-in notification opens the run's summary full screen (here via -demoOpenRun).

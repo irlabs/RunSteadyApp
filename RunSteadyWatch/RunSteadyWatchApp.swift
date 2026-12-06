@@ -16,7 +16,11 @@ struct RunSteadyWatchApp: App {
                 .fontDesign(.rounded)
                 .task { model.configure() }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { model.refreshPlan() }
+                    if phase == .active {
+                        model.refreshPlan()
+                        // H6: a run the phone hasn't confirmed goes again while the app is open.
+                        Connectivity.shared.resendUnconfirmed(reason: "app active")
+                    }
                 }
         }
         .modelContainer(model.container)

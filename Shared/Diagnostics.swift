@@ -130,6 +130,28 @@ final class DiagStore: ObservableObject, @unchecked Sendable {
         return received.count
     }
 
+    /// Phone: the H8 run traces the watch sent, newest first.
+    var traceDirectory: URL {
+        let dir = watchFileURL.deletingLastPathComponent().appendingPathComponent("watch-traces", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    var traces: [URL] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: traceDirectory, includingPropertiesForKeys: nil)) ?? []
+        return urls.filter { $0.pathExtension == "jsonl" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    /// Phone: keep a run trace from the watch (the same run sent again replaces it). Must run before the
+    /// delegate callback returns.
+    func importTrace(from url: URL, name: String) {
+        let target = traceDirectory.appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: target)
+        try? FileManager.default.copyItem(at: url, to: target)
+        for old in traces.dropFirst(20) { try? FileManager.default.removeItem(at: old) }
+        DispatchQueue.main.async { self.objectWillChange.send() }
+    }
+
     private func publish(_ snapshot: [DiagEntry]) {
         DispatchQueue.main.async { self.entries = snapshot }
     }

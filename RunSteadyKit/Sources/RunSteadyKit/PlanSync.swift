@@ -53,16 +53,24 @@ public enum WatchPlanStatus: Equatable, Sendable {
     case onWatch
     /// Sent, and the watch hasn't reported since.
     case sending
+    /// Still no report a minute after the send (H11). The closed watch app is woken for plans only
+    /// now and then; it always picks up the latest one when it is opened.
+    case whenOpened
     /// The watch reported after the send, still with another plan.
     case older(ActivePlan)
 
     /// - Parameters:
     ///   - decidedAt: when the phone set or kept `plan`.
     ///   - sentAt: when this phone app last sent it; nil when it hasn't since launch.
-    public static func evaluate(plan: ActivePlan, decidedAt: Date, watch: PlanReceipt?, sentAt: Date?) -> WatchPlanStatus {
+    public static func evaluate(plan: ActivePlan, decidedAt: Date, watch: PlanReceipt?, sentAt: Date?,
+                                now: Date = .now) -> WatchPlanStatus {
         guard let watch else { return .unknown }
         if watch.matches(plan: plan, decidedAt: decidedAt) { return .onWatch }
         let since = max(sentAt ?? decidedAt, decidedAt)
-        return watch.reportedAt > since ? .older(watch.plan) : .sending
+        if watch.reportedAt > since { return .older(watch.plan) }
+        return now.timeIntervalSince(since) >= patience ? .whenOpened : .sending
     }
+
+    /// How long "Sending to your watch…" may show before it becomes `whenOpened` (H11).
+    public static let patience: TimeInterval = 60
 }

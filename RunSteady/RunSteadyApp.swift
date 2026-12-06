@@ -7,6 +7,7 @@ import UserNotifications
 struct RunSteadyApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -16,6 +17,9 @@ struct RunSteadyApp: App {
                 .tint(.brand)
         }
         .modelContainer(model.container)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.becameActive() }
+        }
     }
 }
 
@@ -29,6 +33,12 @@ final class AppModel: ObservableObject {
     /// G9: the plan the watch reports it holds, and when this app last sent its own.
     @Published private(set) var watchPlan: PlanReceipt?
     @Published private(set) var planSentAt: Date?
+    /// H10: check-ins whose wrap-up is being written right now, also after their sheet was closed.
+    @Published private(set) var wrappingUp: Set<UUID> = []
+
+    func wrapUp(_ sessionID: UUID, running: Bool) {
+        if running { wrappingUp.insert(sessionID) } else { wrappingUp.remove(sessionID) }
+    }
 
     init() {
         isDemo = UserDefaults.standard.bool(forKey: "demoSeed")
@@ -58,17 +68,34 @@ final class AppModel: ObservableObject {
         Connectivity.shared.activate()
         // Push the current plan on every launch; it goes out once the session is active.
         pushPlan()
-        if !isDemo { Task { await askPermissions() } }
+    }
+
+    private var askingPermissions = false
+
+    /// The app came to the foreground (also on a normal launch; a background launch never gets here).
+    func becameActive() {
+        guard !isDemo, !askingPermissions else { return }
+        askingPermissions = true
+        Task {
+            await askPermissions()
+            askingPermissions = false
+        }
     }
 
     /// F1: Health first (workouts, date of birth, effort score), then notifications. Each only asks
-    /// once; later launches return at once. The phone's grant doesn't cover the watch, which asks itself.
+    /// once; later returns are immediate. The phone's grant doesn't cover the watch, which asks itself.
+    /// H5: only in the foreground. Asked in a background launch (a WatchConnectivity or HealthKit wake)
+    /// the request can't show and hung for 19 hours, holding up everything behind it. Health is asked
+    /// again on every return while something is undetermined (R2 lost the workout grant once), since
+    /// the workout observer stays stopped until then.
     private func askPermissions() async {
-        await HealthObserver.shared.requestAuthorization() // also registers the observer again
+        await HealthObserver.shared.requestIfNeeded() // also registers the observer again
         refreshZones()
         let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
         Diag.log("Notify", "Authorization granted: \(granted)")
-        await EffortWriter.shared.writePending()
+        // Effort scores waiting for their workout: on their own, not behind the requests (AppDelegate
+        // starts them at launch too).
+        Task { await EffortWriter.shared.writePending() }
     }
 
     func recheckWatch() { Connectivity.shared.refreshWatchState() }
@@ -158,8 +185,8 @@ final class AppModel: ObservableObject {
         settleChoice()
     }
 
-    /// The runner chose their next session (on a card, in the check-in or in the editor): no check-in
-    /// waits for that choice any more (G11).
+    /// The runner chose their next session (on a card, in the check-in, its OK (H9) or in the editor):
+    /// no check-in waits for that choice any more (G11).
     func settleChoice() {
         let open = (try? container.mainContext.fetch(
             FetchDescriptor<StoredSession>(predicate: #Predicate { $0.openChoice != nil }))) ?? []
@@ -222,6 +249,7 @@ final class AppModel: ObservableObject {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: record.id.uuidString, content: content, trigger: nil)) { error in
             Diag.log("Notify", "Check-in prompt for \(record.shortID) (app \(Diag.phase)): \(error.map { "failed: \($0.localizedDescription)" } ?? "ok")")
         }
+        NotificationDelegate.logSettings()
     }
 }
 

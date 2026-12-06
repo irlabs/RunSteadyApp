@@ -4,7 +4,9 @@ import WatchConnectivity
 
 /// Phone ↔ watch sync. Sessions travel watch → phone twice: as a live message when the phone is
 /// reachable (wakes the phone app even after a force-quit) and as a queued user-info transfer
-/// (delivered whenever the watch is back in range). The phone dedupes by id. The active plan
+/// (delivered whenever the watch is back in range). The phone dedupes by id. The queued copy is held
+/// while the phone is locked (H6), so the watch keeps each run until a reply confirms it and resends
+/// it as a message when the phone comes back in reach. The active plan
 /// (plus `PlanInfo`: gap clock, decision, heart rate zones) travels phone → watch as application
 /// context (latest value wins). The phone re-sends its latest
 /// plan whenever the session (re)activates or the watch state changes, so one failed send
@@ -77,14 +79,12 @@ final class Connectivity: NSObject, WCSessionDelegate {
         }
         let payload: [String: Any] = ["session": data, "sentAt": Date().timeIntervalSince1970]
         if viaMessage {
+            #if os(watchOS)
+            // H6: kept until the phone confirms it, and resent when the phone comes back in reach.
+            if !record.isTestRun { remember(record.id, data: data, sentAt: Date()) }
+            #endif
             if session.isReachable {
-                session.sendMessage(payload, replyHandler: { reply in
-                    Diag.log("WC", "Session \(record.shortID): message reply \(reply.keys.sorted())")
-                    self.handle(reply, path: "message reply")
-                }, errorHandler: { error in
-                    Diag.log("WC", "Session \(record.shortID): message failed: \(error.localizedDescription)")
-                })
-                Diag.log("WC", "Session \(record.shortID) sent as message")
+                sendMessage(payload, id: record.id, label: "Session \(record.shortID)")
             } else {
                 Diag.log("WC", "Session \(record.shortID): not reachable, no message")
             }
@@ -92,6 +92,68 @@ final class Connectivity: NSObject, WCSessionDelegate {
         session.transferUserInfo(payload)
         Diag.log("WC", "Session \(record.shortID) queued as userInfo (\(session.outstandingUserInfoTransfers.count) outstanding)")
     }
+
+    /// A live message with a reply, which confirms the run (H6).
+    private func sendMessage(_ payload: [String: Any], id: UUID, label: String) {
+        WCSession.default.sendMessage(payload, replyHandler: { reply in
+            Diag.log("WC", "\(label): message reply \(reply.keys.sorted())")
+            #if os(watchOS)
+            self.confirm(id, how: "message reply")
+            #endif
+            self.handle(reply, path: "message reply")
+        }, errorHandler: { error in
+            Diag.log("WC", "\(label): message failed: \(error.localizedDescription)")
+        })
+        Diag.log("WC", "\(label) sent as message")
+    }
+
+    #if os(watchOS)
+    private let unconfirmedKey = "unconfirmedRuns"
+
+    private func updateUnconfirmed<T>(_ change: (inout UnconfirmedRuns) -> T) -> T {
+        lock.withLock {
+            var runs = UserDefaults.standard.data(forKey: unconfirmedKey)
+                .flatMap { try? JSONDecoder().decode(UnconfirmedRuns.self, from: $0) } ?? UnconfirmedRuns()
+            let result = change(&runs)
+            UserDefaults.standard.set(try? JSONEncoder().encode(runs), forKey: unconfirmedKey)
+            return result
+        }
+    }
+
+    private func remember(_ id: UUID, data: Data, sentAt: Date) {
+        updateUnconfirmed { $0.add(id, payload: data, at: sentAt) }
+    }
+
+    private func confirm(_ id: UUID, how: String) {
+        let had = updateUnconfirmed { runs -> Bool in
+            let had = runs.contains(id)
+            runs.confirm(id)
+            return had
+        }
+        if had { Diag.log("WC", "Session \(id.short) confirmed by \(how)") }
+    }
+
+    /// H6: the phone is reachable again (or the app came back): resend what it hasn't confirmed. The
+    /// phone may be locked; a live message still gets through then, the queued userInfo doesn't.
+    func resendUnconfirmed(reason: String) {
+        let session = WCSession.default
+        guard WCSession.isSupported(), session.activationState == .activated, session.isReachable else { return }
+        let now = Date()
+        let due = updateUnconfirmed { runs -> [UnconfirmedRuns.Entry] in
+            runs.dropExpired(now: now)
+            let due = runs.due(now: now)
+            due.forEach { runs.resent($0.id) }
+            return due
+        }
+        guard !due.isEmpty else { return }
+        Diag.log("WC", "Resending \(due.count) unconfirmed run(s) (\(reason))")
+        for entry in due {
+            let payload: [String: Any] = ["session": entry.payload, "sentAt": entry.firstSent.timeIntervalSince1970,
+                                          "resend": entry.resends + 1]
+            sendMessage(payload, id: entry.id, label: "Session \(entry.id.short) resend \(entry.resends + 1)")
+        }
+    }
+    #endif
 
     /// Phone → watch: confirms a test run. Sent both ways, the watch ignores repeats.
     func sendTestAck(_ runID: UUID, kind: String) {
@@ -117,6 +179,17 @@ final class Connectivity: NSObject, WCSessionDelegate {
         }
         session.transferFile(url, metadata: ["kind": "diagnosticsLog"])
         Diag.log("WC", "Log file queued (\(session.outstandingFileTransfers.count) outstanding)")
+    }
+
+    /// Watch → phone: a run's H8 trace (start of the run in detail).
+    func sendTrace(_ url: URL) {
+        let session = WCSession.default
+        guard WCSession.isSupported(), session.activationState == .activated else {
+            Diag.log("WC", "Trace not sent: session not activated")
+            return
+        }
+        session.transferFile(url, metadata: ["kind": "runTrace", "name": url.lastPathComponent])
+        Diag.log("WC", "Trace \(url.lastPathComponent) queued")
     }
     #endif
 
@@ -228,6 +301,7 @@ final class Connectivity: NSObject, WCSessionDelegate {
         #if os(watchOS)
         // After a plan that came with the activation has been taken (main actor), so the report has it.
         Task { @MainActor in self.publishState() }
+        resendUnconfirmed(reason: "activation")
         #else
         refreshWatchState()
         #endif
@@ -253,6 +327,12 @@ final class Connectivity: NSObject, WCSessionDelegate {
     func session(_ session: WCSession, didFinish userInfoTransfer: WCSessionUserInfoTransfer, error: Error?) {
         let what = userInfoTransfer.userInfo.keys.sorted().joined(separator: ",")
         Diag.log("WC", "userInfo [\(what)] delivered\(error.map { " with error: \($0.localizedDescription)" } ?? "")")
+        #if os(watchOS)
+        if error == nil, let data = userInfoTransfer.userInfo["session"] as? Data,
+           let record = try? JSONDecoder().decode(SessionRecord.self, from: data) {
+            confirm(record.id, how: "userInfo delivery")
+        }
+        #endif
     }
 
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
@@ -261,13 +341,20 @@ final class Connectivity: NSObject, WCSessionDelegate {
 
     #if os(watchOS)
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
-        Diag.log("WC", "Log file transfer \(error.map { "failed: \($0.localizedDescription)" } ?? "delivered")")
+        let what = fileTransfer.file.metadata?["kind"] as? String == "runTrace" ? "Trace" : "Log file"
+        Diag.log("WC", "\(what) transfer \(error.map { "failed: \($0.localizedDescription)" } ?? "delivered")")
     }
     #endif
 
     #if os(iOS)
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
         // The file is deleted once this returns, so read it now.
+        if file.metadata?["kind"] as? String == "runTrace" {
+            let name = file.metadata?["name"] as? String ?? file.fileURL.lastPathComponent
+            DiagStore.shared.importTrace(from: file.fileURL, name: name)
+            Diag.log("WC", "Watch trace received: \(name)")
+            return
+        }
         let count = DiagStore.shared.importWatchLog(from: file.fileURL)
         Diag.log("WC", "Watch log received: \(count) entries")
     }
@@ -277,7 +364,8 @@ final class Connectivity: NSObject, WCSessionDelegate {
         let sentAt = (message["sentAt"] as? Double).map(Date.init(timeIntervalSince1970:))
         if let data = message["session"] as? Data {
             if let record = try? JSONDecoder().decode(SessionRecord.self, from: data) {
-                Diag.log("WC", "Session \(record.shortID)\(record.isTestRun ? " (test)" : "") via \(path), "
+                let resend = (message["resend"] as? Int).map { " (resend \($0))" } ?? ""
+                Diag.log("WC", "Session \(record.shortID)\(record.isTestRun ? " (test)" : "") via \(path)\(resend), "
                          + "\(Diag.delay(since: sentAt)) after send, app \(Diag.phase)")
                 if record.isTestRun {
                     Task { @MainActor in self.onTestRun?(record, path, sentAt) }
@@ -346,6 +434,8 @@ final class Connectivity: NSObject, WCSessionDelegate {
         Diag.log("WC", "Reachable: \(session.isReachable)")
         #if os(iOS)
         if session.isReachable { refreshWatchState() }
+        #else
+        if session.isReachable { resendUnconfirmed(reason: "phone reachable") }
         #endif
     }
 }

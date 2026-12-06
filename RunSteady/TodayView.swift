@@ -41,18 +41,20 @@ struct TodayView: View {
         return s
     }
 
-    /// G11: the latest run's check-in was closed before the next session was chosen. Its card stays,
-    /// and reopens the conversation at its end with the choice (instead of a separate suggestion card).
+    /// G11 / H9 / H10: the latest run's check-in was closed before its next session was chosen or
+    /// confirmed. Its card stays, and reopens the conversation at its end with the choice (instead of a
+    /// separate suggestion card), also when there is nothing to choose but an OK.
     private var awaitingChoice: StoredSession? {
-        guard offer != nil, let latest = sessions.first, latest.checkIn != nil, latest.openChoice != nil,
+        guard let latest = sessions.first, latest.checkIn != nil, latest.openChoice != nil,
               latest.startedAt > Date().addingTimeInterval(-3 * 86_400) else { return nil }
         return latest
     }
 
-    /// G9: what the watch reported back about the next session.
-    private var watchPlanStatus: WatchPlanStatus {
+    /// G9: what the watch reported back about the next session. H11: after a minute without a
+    /// report it says the watch gets it when opened (`now` comes from the line's timeline).
+    private func watchPlanStatus(now: Date = .now) -> WatchPlanStatus {
         .evaluate(plan: plan, decidedAt: plans.first?.updatedAt ?? .distantPast,
-                  watch: model.watchPlan, sentAt: model.planSentAt)
+                  watch: model.watchPlan, sentAt: model.planSentAt, now: now)
     }
 
     var body: some View {
@@ -62,10 +64,11 @@ struct TodayView: View {
                 HeroCard(suggestion: position)
                 if let pending { checkInCard(pending) }
                 if let session = awaitingChoice { choiceCard(session) }
-                if let offer, !plan.isManual, awaitingChoice == nil { SuggestionCard(suggestion: offer) }
+                // H1: above the next session, also with a schedule of their own (then quiet: F14's compact card).
+                if let offer, awaitingChoice == nil {
+                    SuggestionCard(suggestion: offer, style: plan.isManual ? .quiet : .full)
+                }
                 nextSessionCard
-                // F14: with a schedule of their own, the plan's suggestion sits quietly underneath.
-                if let offer, plan.isManual, awaitingChoice == nil { SuggestionCard(suggestion: offer, compact: true) }
                 weekStats
                 if let status = model.watchStatus { WatchStatusLine(status: status) }
             }
@@ -74,7 +77,7 @@ struct TodayView: View {
             .animation(.snappy, value: offer?.key)
             .animation(.snappy, value: pending?.id)
             .animation(.snappy, value: awaitingChoice?.id)
-            .animation(.snappy, value: watchPlanStatus)
+            .animation(.snappy, value: watchPlanStatus())
         }
         .background(Color.pageBackground)
         .sheet(isPresented: $editing) { ScheduleEditorView(plan: plan, suggestion: suggestion) }
@@ -148,9 +151,7 @@ struct TodayView: View {
                 Image(systemName: "arrow.triangle.branch").font(.title2)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Choose your next session").font(.title3.weight(.bold))
-                    Text("Steady suggests \(offer.map { "week \($0.stageIndex + 1), session \($0.sessionInStage)" } ?? "a change"). "
-                         + "Use it or keep yours.")
-                        .font(.subheadline).opacity(0.9)
+                    Text(choiceLine(session)).font(.subheadline).opacity(0.9)
                 }
             }
             .foregroundStyle(.white)
@@ -158,6 +159,12 @@ struct TodayView: View {
                 .buttonStyle(WhiteButtonStyle(textColor: .brand))
                 .accessibilityIdentifier("chooseNextButton")
         }
+    }
+
+    private func choiceLine(_ session: StoredSession) -> String {
+        if session.wrapUpPending == true { return "Steady is still wrapping up your check-in." }
+        if let offer { return "Steady suggests week \(offer.stageIndex + 1), session \(offer.sessionInStage). Use it or keep yours." }
+        return "Next up: \(plan.title). Confirm it to lock it in."
     }
 
     private var nextSessionCard: some View {
@@ -188,9 +195,17 @@ struct TodayView: View {
         }
     }
 
-    /// G9: only what the watch confirmed; nothing before it has reported.
-    @ViewBuilder private var watchPlanLine: some View {
-        switch watchPlanStatus {
+    /// G9: only what the watch confirmed; nothing before it has reported. Re-evaluated every few
+    /// seconds, so "Sending…" turns into the calmer H11 line without anything else changing.
+    private var watchPlanLine: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { timeline in
+            watchPlanLine(watchPlanStatus(now: timeline.date))
+                .animation(.snappy, value: watchPlanStatus(now: timeline.date))
+        }
+    }
+
+    @ViewBuilder private func watchPlanLine(_ status: WatchPlanStatus) -> some View {
+        switch status {
         case .unknown:
             EmptyView()
         case .onWatch:
@@ -200,6 +215,11 @@ struct TodayView: View {
         case .sending:
             Label("Sending to your watch…", systemImage: "applewatch.radiowaves.left.and.right")
                 .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                .accessibilityIdentifier("watchPlanLine")
+        case .whenOpened:
+            Label("Your watch gets it when you open Run Steady", systemImage: "applewatch")
+                .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("watchPlanLine")
         case .older(let held):
             VStack(alignment: .leading, spacing: 6) {
@@ -332,16 +352,23 @@ struct HeroCard: View {
 }
 
 /// "After a run, the app suggests the next schedule, which the user can accept or ignore."
-/// `compact` (F14) is the quiet version under a manual schedule: no reason until tapped, and
-/// "Ignore" keeps the runner's own schedule.
 struct SuggestionCard: View {
+    enum Style {
+        /// Today, on the automatic plan: schedule, reason and "Keep mine" / "Use this".
+        case full
+        /// Today, above a manual schedule (F14, H1): reason on tap, "Ignore" keeps the runner's schedule.
+        case quiet
+        /// Pinned at the bottom of the check-in (H4): reason on tap, the full choice of buttons.
+        case pinned
+    }
+
     @EnvironmentObject private var model: AppModel
     let suggestion: Suggestion
-    var compact = false
-    /// G10: in the check-in the buttons are pinned below the conversation instead.
-    var showsButtons = true
+    var style = Style.full
     var onDecided: () -> Void = {}
     @State private var showReason = false
+
+    private var collapsed: Bool { style != .full }
 
     var body: some View {
         Card {
@@ -352,7 +379,7 @@ struct SuggestionCard: View {
             }
             Text("Week \(suggestion.stageIndex + 1) · Session \(suggestion.sessionInStage)")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            if compact {
+            if collapsed {
                 Text(suggestion.schedule.summary).font(.headline)
                 SegmentTimeline(schedule: suggestion.schedule, height: 14)
                 if showReason {
@@ -369,19 +396,19 @@ struct SuggestionCard: View {
                 Text(suggestion.reason).font(.subheadline).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if showsButtons { buttons }
+            buttons
         }
         .contentShape(Rectangle())
-        .onTapGesture { if compact { withAnimation(.snappy) { showReason.toggle() } } }
+        .onTapGesture { if collapsed { withAnimation(.snappy) { showReason.toggle() } } }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(compact ? "compactSuggestion" : "suggestionCard")
+        .accessibilityIdentifier(style == .quiet ? "compactSuggestion" : style == .pinned ? "pinnedSuggestion" : "suggestionCard")
     }
 
     @ViewBuilder private var buttons: some View {
         // An early step-up defaults to staying steady, so that button gets the emphasis.
-        let early = suggestion.decision == .advanceEarly && !compact
+        let early = suggestion.decision == .advanceEarly && style != .quiet
         HStack(spacing: 10) {
-            Button(compact ? "Ignore" : early ? "Stay steady" : "Keep mine") {
+            Button(style == .quiet ? "Ignore" : early ? "Stay steady" : "Keep mine") {
                 // Ignoring under a manual schedule keeps that schedule, offer or not.
                 model.decline(suggestion)
                 onDecided()
@@ -395,5 +422,34 @@ struct SuggestionCard: View {
             .buttonStyle(early ? PillButtonStyle.secondary : PillButtonStyle())
             .accessibilityIdentifier("useSuggestionButton")
         }
+    }
+}
+
+/// H9: the end of a check-in whose next session needs no choice (the plan moved on with the same
+/// intervals, or nothing changed). One "OK" locks it in.
+struct NextSessionConfirmCard: View {
+    let plan: ActivePlan
+    var onOK: () -> Void
+
+    var body: some View {
+        Card {
+            HStack {
+                Eyebrow(text: "Next session")
+                Spacer()
+                if plan.isManual {
+                    Chip(text: "Manual", symbol: "hand.raised.fill", color: .coolColor)
+                } else {
+                    Chip(text: "Plan", symbol: "sparkles", color: .brand)
+                }
+            }
+            Text(plan.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(plan.schedule.summary).font(.headline)
+            SegmentTimeline(schedule: plan.schedule, height: 14)
+            Button("OK", action: onOK)
+                .buttonStyle(PillButtonStyle())
+                .accessibilityIdentifier("confirmNextButton")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("confirmNextCard")
     }
 }

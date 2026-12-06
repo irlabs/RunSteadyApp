@@ -22,6 +22,19 @@ struct PhoneDiagnosticsView: View {
                     Text("Asks for workouts, date of birth and effort score. Then recheck on the watch.")
                 }
 
+                Section {
+                    if store.traces.isEmpty {
+                        Text("None yet").foregroundStyle(.secondary)
+                    }
+                    ForEach(store.traces.prefix(5), id: \.self) { url in
+                        Text(url.lastPathComponent).font(.footnote.monospaced())
+                    }
+                } header: {
+                    Text("Watch run traces (H8)")
+                } footer: {
+                    Text("The first 2 km of each run: GPS fixes, distance updates and km cues. Shared with the logs.")
+                }
+
                 Section("Log") {
                     Picker("Log", selection: $showWatchLog) {
                         Text("Phone (\(store.entries.count))").tag(false)
@@ -52,7 +65,7 @@ struct PhoneDiagnosticsView: View {
 
     private var shareItems: [URL] {
         [store.snapshot(), FileManager.default.fileExists(atPath: store.watchFileURL.path) ? store.watchFileURL : nil]
-            .compactMap { $0 }
+            .compactMap { $0 } + store.traces.prefix(5)
     }
 
     private func checkStatus() {

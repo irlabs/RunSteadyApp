@@ -77,6 +77,26 @@ final class WatchDemoUITests: XCTestCase {
         app.buttons["doneButton"].tap()
         XCTAssertTrue(app.buttons["startButton"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1.5)
+
+        // The diagnostics log shows what the run did with the music (H7: a dip per cue, restored right
+        // after) and the trace of the first 2 km (H8).
+        let tortoise = app.otherElements["tortoise"].exists ? app.otherElements["tortoise"] : app.buttons["tortoise"]
+        tortoise.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["checkPermissions"].waitForExistence(timeout: 10))
+        reveal(app.buttons["logLink"]).tap()
+        // Newest first: past the sync lines of the finished run to the audio and trace lines.
+        let audio = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Restore' OR label BEGINSWITH 'Duck'")).firstMatch
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Now:'")).firstMatch.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1.5)
+        for _ in 0..<8 where !(audio.exists && audio.isHittable) {
+            let list = app.collectionViews.firstMatch
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),
+                       withVelocity: .slow, thenHoldForDuration: 0.3)
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertTrue(audio.exists)
+        Thread.sleep(forTimeInterval: 2.5)
     }
 
     /// Scrolls the list until `element` sits fully below the navigation bar (the watch screen shows
@@ -87,7 +107,7 @@ final class WatchDemoUITests: XCTestCase {
         func visible() -> Bool {
             element.exists && element.frame.minY >= 62 && element.frame.maxY <= screen.maxY
         }
-        for _ in 0..<10 where !visible() {
+        for _ in 0..<30 where !visible() {
             let down = element.exists && element.frame.minY < 62
             let a = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.45 : 0.7))
             let b = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.7 : 0.45))

@@ -55,6 +55,7 @@ final class HealthKitSensor: NSObject, WorkoutSensor {
             locationManager.startUpdatingLocation()
 
             let now = Date()
+            RunTrace.shared.begin(source: "healthKit")
             session.startActivity(with: now)
             try await builder.beginCollection(at: now)
         } catch {
@@ -88,7 +89,10 @@ extension HealthKitSensor: HKLiveWorkoutBuilderDelegate {
         let meters = workoutBuilder.statistics(for: HKQuantityType(.distanceWalkingRunning))?.sumQuantity()?.doubleValue(for: .meter())
         Task { @MainActor in
             if let hr { self.heartRate = hr }
-            if let meters { self.distance = meters }
+            if let meters {
+                self.distance = meters
+                RunTrace.shared.distance(meters) // H8
+            }
         }
     }
 
@@ -97,9 +101,12 @@ extension HealthKitSensor: HKLiveWorkoutBuilderDelegate {
 
 extension HealthKitSensor: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        let usable = locations.filter { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 50 }
-        guard !usable.isEmpty else { return }
+        let isUsable = { (location: CLLocation) in location.horizontalAccuracy >= 0 && location.horizontalAccuracy <= 50 }
+        let usable = locations.filter(isUsable)
         Task { @MainActor in
+            // H8: every fix, also those the route filter drops.
+            for location in locations { RunTrace.shared.location(location, used: isUsable(location)) }
+            guard !usable.isEmpty else { return }
             do {
                 try await self.routeBuilder?.insertRouteData(usable)
             } catch {
@@ -119,12 +126,14 @@ final class SimulatedSensor: WorkoutSensor {
     let savesToHealth = false
     private var clock = 0.0
 
-    func start() async {}
+    /// The H8 trace runs here too (distance only), so the whole path can be tried in the Simulator.
+    func start() async { RunTrace.shared.begin(source: "simulated") }
     func pause() {}
     func resume() {}
     func end() async {}
 
     func advance(by dt: TimeInterval, kind: SegmentKind) {
+        defer { RunTrace.shared.distance(distance) }
         clock += dt
         let wobble = sin(clock / 17) * 0.08
         let speed: Double

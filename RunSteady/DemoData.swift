@@ -9,7 +9,7 @@ enum DemoData {
         let now = Date()
         func ago(days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
 
-        let entries: [(Date, Int, Int, CheckIn?, Int)] = [
+        var entries: [(Date, Int, Int, CheckIn?, Int)] = [
             (ago(days: 13.1), 0, 1, CheckIn(feeling: .okay, comfortable: true, knee: .none), 0),
             (ago(days: 11.0), 0, 2, CheckIn(feeling: .okay, comfortable: true, knee: .mild, note: "Left knee a bit stiff afterwards."), 0),
             (ago(days: 9.2), 0, 2, CheckIn(feeling: .okay, comfortable: true, knee: .none), 0),
@@ -18,6 +18,13 @@ enum DemoData {
             (ago(days: 2.2), 1, 2, CheckIn(feeling: .great, comfortable: true, knee: .none), 0),
             (ago(days: 0.03), 1, 3, nil, 1),
         ]
+        // -demoSameNext YES (H9): the latest run is week 2 session 2 as planned, so the next session has
+        // the same intervals and the check-in ends with an OK instead of a choice.
+        let sameNext = UserDefaults.standard.bool(forKey: "demoSameNext")
+        if sameNext {
+            entries.remove(at: entries.count - 2)
+            entries[entries.count - 1] = (ago(days: 0.03), 1, 2, nil, 0)
+        }
         for (index, entry) in entries.enumerated() {
             let (date, stage, session, checkIn, extra) = entry
             let record = makeRecord(date: date, stage: stage, session: session, extraRounds: extra, seed: index)
@@ -32,7 +39,8 @@ enum DemoData {
         // Older than three weeks without a mention: resolved on launch.
         context.insert(CoachNote(text: "Busy month at work, runs may slip.", kind: .life, followUp: false,
                                  sessionID: nil, date: ago(days: 25)))
-        context.insert(StoredPlan(ActivePlan(schedule: ProgressionPlan.fiveK[1].schedule, stageIndex: 1, sessionInStage: 3)))
+        context.insert(StoredPlan(ActivePlan(schedule: ProgressionPlan.fiveK[1].schedule, stageIndex: 1,
+                                             sessionInStage: sameNext ? 2 : 3)))
         try? context.save()
     }
 

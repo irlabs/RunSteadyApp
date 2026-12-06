@@ -7,9 +7,10 @@ import SwiftUI
 /// scripted fallback) only words the wrap-up and answers follow-ups. A typed answer instead of a
 /// button counts as no tap for the rules; it goes to the coach and the note extractor (F12).
 ///
-/// Once the answers are in, the conversation is kept on the session (G11). Closing it settles
-/// nothing: while the next session waits for "Use this" / "Keep mine" (G10, pinned at the bottom),
-/// Today offers to reopen it at its end.
+/// Once the answers are in, the conversation lives on the session (G11, H10): closing keeps it, and a
+/// wrap-up that arrives after closing is still there. From then on the next session waits for a
+/// choice: the pinned card at the bottom (H4) with "Use this" / "Keep mine", or "OK" when there is
+/// nothing to choose (H9). Until then Today offers to reopen the conversation at its end.
 struct CheckInView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -21,7 +22,19 @@ struct CheckInView: View {
     private enum Step: Equatable { case effort, comfort, knee, reason(Deviation), easier, wrapUp, chat }
     /// A free-text answer to one of the questions, with the question it answered.
     private struct TypedAnswer { let question: String; let text: String }
+    /// What the pinned card at the bottom offers once the wrap-up is in.
+    private enum NextChoice {
+        case decide(Suggestion)
+        case confirm(ActivePlan)
+        var key: String {
+            switch self {
+            case .decide(let suggestion): "decide-\(suggestion.key)"
+            case .confirm(let plan): "confirm-\(plan.title)"
+            }
+        }
+    }
     @State private var step = Step.effort
+    /// The conversation until the answers are saved; from then on it is `session.chat`.
     @State private var messages: [ChatMessage] = []
     /// G5: nil until the slider is dragged.
     @State private var effort: Int?
@@ -34,49 +47,68 @@ struct CheckInView: View {
     @State private var reasons: [Deviation.ID: DeviationReason] = [:]
     @State private var askEasier = false
     @State private var keepEasier: Bool?
+    /// A chat reply is on its way (the wrap-up is tracked on the model, see `wrappingUp`).
     @State private var thinking = false
     @State private var draft = ""
     @State private var typedAnswer = ""
     @State private var typedAnswers: [TypedAnswer] = []
     @State private var coachContext: CoachContext?
-    @State private var offer: Suggestion?
     @FocusState private var typing: Bool
+    /// `onAppear` can come again (e.g. after the keyboard or a sheet); start or resume only once.
+    @State private var begun = false
+
+    private var transcript: [ChatMessage] { session.checkIn == nil ? messages : session.chat }
+    /// H10: also true when this check-in was closed and reopened while its wrap-up was loading.
+    private var wrappingUp: Bool { model.wrappingUp.contains(session.id) }
+    private var wrapUpDone: Bool { session.checkIn != nil && session.wrapUpPending != true && !wrappingUp }
+
+    /// H4 / H9: the next session, pinned at the bottom until it is chosen or confirmed.
+    private var choice: NextChoice? {
+        guard wrapUpDone, session.openChoice != nil else { return nil }
+        let suggestion = currentSuggestion()
+        let plan = plans.first?.plan ?? .initial
+        // The same test as `AppModel.needsDecision`, on the queried plan so this view follows it.
+        let open = ActivePlan(suggestion) != plan && plans.first?.dismissedSuggestion != suggestion.key
+        return open ? .decide(suggestion) : .confirm(plan)
+    }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(spacing: 10) {
-                            ForEach(messages) { Bubble(message: $0) }
-                            if thinking { TypingBubble() }
-                            if let offer {
-                                // G10: the proposal in the conversation; its buttons are pinned below.
-                                SuggestionCard(suggestion: offer, showsButtons: false)
-                                    .padding(.top, 4)
-                            }
-                            Color.clear.frame(height: 1).id("bottom")
-                        }
-                        .padding(16)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 10) {
+                        ForEach(transcript) { Bubble(message: $0) }
+                        if thinking || wrappingUp { TypingBubble() }
+                        Color.clear.frame(height: 1).id("bottom")
                     }
-                    .defaultScrollAnchor(.bottom, for: .initialOffset)
-                    // G6: at (or near) the bottom, stay there when the content or the room for it changes:
-                    // a new message, answer buttons appearing, the keyboard. Scrolled up: leave it alone.
-                    .onScrollGeometryChange(for: ScrollMetrics.self) { geo in
-                        ScrollMetrics(content: geo.contentSize.height, container: geo.containerSize.height,
-                                      toBottom: geo.contentSize.height - geo.visibleRect.maxY)
-                    } action: { old, new in
-                        guard old.toBottom <= 60, old.content != new.content || old.container != new.container else { return }
-                        withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
-                    }
+                    .padding(16)
                 }
-                inputBar
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .scrollDismissesKeyboard(.interactively)
+                // G6: at (or near) the bottom, stay there when the content or the room for it changes:
+                // a new message, answer buttons or the pinned card appearing, the keyboard.
+                // Scrolled up: leave it alone.
+                .onScrollGeometryChange(for: ScrollMetrics.self) { geo in
+                    ScrollMetrics(content: geo.contentSize.height, container: geo.containerSize.height,
+                                  inset: geo.contentInsets.bottom,
+                                  toBottom: geo.contentSize.height + geo.contentInsets.bottom - geo.visibleRect.maxY)
+                } action: { old, new in
+                    guard old.toBottom <= 60,
+                          old.content != new.content || old.container != new.container || old.inset != new.inset else { return }
+                    withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
+                // H4: the answers, the pinned card and the chat field sit over the end of the
+                // conversation, which scrolls behind them and ends just above them.
+                .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+                // H3: the wrap-up and the next session always come into view, wherever the runner was.
+                .onChange(of: wrapUpDone) { _, done in if done { scrollToEnd(proxy) } }
+                .onChange(of: choice?.key) { _, key in if key != nil { scrollToEnd(proxy) } }
             }
             .background(Color.pageBackground)
             .navigationTitle("Check-in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // G11: closing settles nothing; Today brings the conversation back while a choice is open.
+                // G11 / H10: closing settles nothing; Today brings the conversation back while a choice is open.
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
@@ -96,13 +128,23 @@ struct CheckInView: View {
     private struct ScrollMetrics: Equatable {
         var content: CGFloat
         var container: CGFloat
+        var inset: CGFloat
         var toBottom: CGFloat
+    }
+
+    /// After the layout settled (the pinned card changes the room at the bottom).
+    private func scrollToEnd(_ proxy: ScrollViewProxy) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(150))
+            withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+        }
     }
 
     // MARK: Conversation
 
     private func begin() {
-        guard messages.isEmpty, let record = session.record else { return }
+        guard !begun, let record = session.record else { return }
+        begun = true
         if let checkIn = session.checkIn {
             resume(record: record, checkIn: checkIn)
             return
@@ -114,33 +156,38 @@ struct CheckInView: View {
         say("How hard did it feel? 1 is very easy, 10 is all out.")
     }
 
-    /// G11: back into a finished check-in, at the end of the conversation, with the choice of the
-    /// next session if that is still open.
+    /// G11 / H10: back into a check-in whose answers are saved, at the end of the conversation, with
+    /// the next session pinned while it's still open. Closed before the wrap-up arrived and it isn't
+    /// on its way any more (the app quit): get it now.
     private func resume(record: SessionRecord, checkIn: CheckIn) {
-        messages = session.chat
         effort = checkIn.effort
         feeling = checkIn.feeling
         comfortable = checkIn.comfortable
         knee = checkIn.knee
         reasons = checkIn.reasons ?? [:]
         deviations = RunAnalysis.deviations(in: record, plannedSchedule: plannedSchedule(for: record))
-        let suggestion = currentSuggestion()
-        coachContext = makeContext(record: record, checkIn: checkIn, suggestion: suggestion, asking: [], isWrapUp: false)
-        offer = model.needsDecision(suggestion) ? suggestion : nil
+        coachContext = makeContext(record: record, checkIn: checkIn, suggestion: currentSuggestion(), asking: [], isWrapUp: false)
         step = .chat
-        if messages.isEmpty { say("Your check-in is saved. Anything to add or ask?") }
+        if session.wrapUpPending == true, !wrappingUp {
+            step = .wrapUp
+            Task { await wrapUp(record: record, checkIn: checkIn) }
+        } else if transcript.isEmpty {
+            say("Your check-in is saved. Anything to add or ask?")
+        }
     }
 
     private func say(_ text: String) { post(ChatMessage(role: .coach, text: text)) }
 
     private func answer(_ text: String) { post(ChatMessage(role: .user, text: text)) }
 
-    /// After the answers are saved, every message is kept on the session too (G11). Straight on the
-    /// model object, so a reply that arrives after the sheet was closed is still there next time.
+    /// After the answers are saved, messages go straight onto the session (G11, H10), so a reply that
+    /// arrives after the sheet was closed is there next time, and a reopened sheet shows it as it comes.
     private func post(_ message: ChatMessage) {
-        withAnimation(.snappy) { messages.append(message) }
-        guard session.checkIn != nil else { return }
-        session.chat.append(message)
+        guard session.checkIn != nil else {
+            withAnimation(.snappy) { messages.append(message) }
+            return
+        }
+        withAnimation(.snappy) { session.chat.append(message) }
         try? context.save()
     }
 
@@ -224,19 +271,20 @@ struct CheckInView: View {
         let typed = typedAnswers
         if !typed.isEmpty { checkIn.note = typed.map(\.text).joined(separator: " ") }
         session.checkIn = checkIn
-        // G11: from here on the conversation is kept.
+        // G11 / H10: from here on the conversation is kept, and closing keeps everything.
         session.chat = messages
+        session.wrapUpPending = true
+        // H9: every check-in ends with a choice or an OK; until then Today keeps its card.
+        session.openChoice = currentSuggestion().key
         try? context.save()
         Store.noteKnee(knee, sessionID: session.id, in: context)
         EffortWriter.shared.save(score: score, for: record)
         step = .wrapUp
+        model.wrapUp(session.id, running: true)
         Task {
             // Typed answers first: a note they open (an injury) can still make the plan more careful.
-            if !typed.isEmpty {
-                thinking = true
-                for answer in typed { await extractNotes(from: answer.text, previous: answer.question) }
-            }
-            wrapUp(record: record, checkIn: checkIn)
+            for answer in typed { await extractNotes(from: answer.text, previous: answer.question) }
+            await wrapUp(record: record, checkIn: checkIn)
         }
     }
 
@@ -246,30 +294,32 @@ struct CheckInView: View {
         Store.apply(extraction, sessionID: session.id, in: context)
     }
 
-    private func wrapUp(record: SessionRecord, checkIn: CheckIn) {
-        // The rule layer decides; the coach explains.
+    /// The rule layer decides; the coach explains. Runs on after the sheet is closed (H10): what it
+    /// says lands on the session, and the pinned card follows from the session and the plan.
+    private func wrapUp(record: SessionRecord, checkIn: CheckIn) async {
+        let id = session.id
+        model.wrapUp(id, running: true)
         let suggestion = currentSuggestion()
         switch keepEasier {
         case true?: model.keepCurrent(insteadOf: suggestion, staying: true)
         case false?: model.apply(ActivePlan(suggestion))
         case nil: break
         }
-        let asking = Store.openNotes(in: context).filter { $0.followUp && $0.sessionID != session.id }
-        let coachContext = makeContext(record: record, checkIn: checkIn, suggestion: suggestion, asking: asking, isWrapUp: true)
-        Task {
-            await coachReply(coachContext)
-            // Follow-up notes are asked about once.
-            for note in asking { note.followUp = false }
-            try? context.save()
-            if keepEasier == nil {
-                model.followSilently(suggestion)
-                if model.needsDecision(suggestion) { showOffer(suggestion) }
-            }
-            var chat = coachContext
-            chat.isWrapUp = false
-            self.coachContext = chat
-            step = .chat
-        }
+        let asking = Store.openNotes(in: context).filter { $0.followUp && $0.sessionID != id }
+        let wrapContext = makeContext(record: record, checkIn: checkIn, suggestion: suggestion, asking: asking, isWrapUp: true)
+        let reply = await model.coach.reply(context: wrapContext, transcript: transcript)
+        say(reply)
+        // Follow-up notes are asked about once.
+        for note in asking { note.followUp = false }
+        // Same intervals on the plan: applied without asking; the pinned card then just says OK (H9).
+        if keepEasier == nil { model.followSilently(suggestion) }
+        session.wrapUpPending = nil
+        try? context.save()
+        var chat = wrapContext
+        chat.isWrapUp = false
+        coachContext = chat
+        step = .chat
+        model.wrapUp(id, running: false)
     }
 
     private func makeContext(record: SessionRecord, checkIn: CheckIn, suggestion: Suggestion,
@@ -283,23 +333,16 @@ struct CheckInView: View {
         return result
     }
 
-    /// The choice of the next session; Today keeps it open for this run until it is made (G11).
-    private func showOffer(_ suggestion: Suggestion?) {
-        withAnimation(.snappy) { offer = suggestion }
-        session.openChoice = suggestion?.key
-        try? context.save()
-    }
-
-    /// G10: either choice settles the next session, closes the check-in and goes back to Today.
-    private func decide(_ suggestion: Suggestion, accept: Bool) {
-        if accept { model.accept(suggestion) } else { model.decline(suggestion) }
+    /// H9: nothing to choose; OK locks the next session in, closes the check-in and goes back to Today.
+    private func confirmNext() {
+        model.settleChoice()
         dismiss()
     }
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let coachContext else { return }
-        let previous = messages.last(where: { $0.role == .coach })?.text
+        let previous = transcript.last(where: { $0.role == .coach })?.text
         draft = ""
         answer(text)
         if var checkIn = session.checkIn {
@@ -315,21 +358,20 @@ struct CheckInView: View {
         }
     }
 
-    /// A newly noted injury can withdraw an early step-up that's on the table.
+    /// A newly noted injury can withdraw an early step-up that's on the table; the pinned card follows.
     private func refreshSuggestion() {
         guard var coachContext, keepEasier == nil else { return }
         let updated = currentSuggestion()
         guard updated.key != coachContext.suggestion.key else { return }
         coachContext.suggestion = updated
         self.coachContext = coachContext
-        guard offer != nil else { return }
+        guard session.openChoice != nil else { return }
         model.followSilently(updated)
-        showOffer(model.needsDecision(updated) ? updated : nil)
     }
 
     private func coachReply(_ coachContext: CoachContext) async {
         thinking = true
-        let reply = await model.coach.reply(context: coachContext, transcript: messages)
+        let reply = await model.coach.reply(context: coachContext, transcript: transcript)
         thinking = false
         say(reply)
     }
@@ -357,86 +399,96 @@ struct CheckInView: View {
 
     // MARK: Input
 
-    @ViewBuilder private var inputBar: some View {
+    /// H4: pinned over the end of the conversation: the answer buttons, or the next session's card
+    /// above the chat field.
+    private var bottomBar: some View {
         VStack(spacing: 10) {
-            switch step {
-            case .effort:
-                EffortPicker(effort: $effort, onDone: chooseEffort)
-            case .comfort:
-                HStack(spacing: 8) {
-                    Button("Yes, comfortable") { choose(comfortable: true) }
-                        .buttonStyle(ReplyStyle(color: .brand)).accessibilityIdentifier("comfort-yes")
-                    Button("Not really") { choose(comfortable: false) }
-                        .buttonStyle(ReplyStyle(color: .warmColor)).accessibilityIdentifier("comfort-no")
-                }
-            case .knee:
-                HStack(spacing: 8) {
-                    ForEach(PainLevel.allCases, id: \.self) { value in
-                        Button(value.title) { choose(knee: value) }
-                            .buttonStyle(ReplyStyle(color: value.color))
-                            .accessibilityIdentifier("knee-\(value.rawValue)")
-                    }
-                }
-            case .reason(let deviation):
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    ForEach(CheckInQuestions.reasons(for: deviation.kind), id: \.self) { reason in
-                        Button(reason.title) { choose(reason: reason, for: deviation) }
-                            .buttonStyle(ReplyStyle(color: reason.isPhysical ? .warmColor : .brand))
-                            .accessibilityIdentifier("reason-\(reason.rawValue)")
-                    }
-                    Button("Skip") { choose(reason: nil, for: deviation) }
-                        .buttonStyle(ReplyStyle(color: .secondary))
-                        .accessibilityIdentifier("reason-skip")
-                }
-            case .easier:
-                HStack(spacing: 8) {
-                    Button("One-off") { choose(keepEasier: false) }
-                        .buttonStyle(ReplyStyle(color: .brand)).accessibilityIdentifier("easier-oneoff")
-                    Button("Keep it easier") { choose(keepEasier: true) }
-                        .buttonStyle(ReplyStyle(color: .coolColor)).accessibilityIdentifier("easier-keep")
-                }
-            case .wrapUp:
-                EmptyView()
-            case .chat:
-                if let offer { decisionBar(offer) }
-                HStack(spacing: 8) {
-                    TextField("Anything to add or ask?", text: $draft, axis: .vertical)
-                        .focused($typing)
-                        .padding(.horizontal, 16).padding(.vertical, 12)
-                        .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                        .accessibilityIdentifier("chatField")
-                    Button(action: send) {
-                        Image(systemName: "arrow.up").font(.headline.weight(.heavy)).foregroundStyle(.white)
-                            .frame(width: 44, height: 44).background(Color.brand, in: Circle())
-                    }
-                    .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty || thinking)
-                    .accessibilityIdentifier("chatSend")
-                }
-            }
-            switch step {
-            case .comfort, .knee, .reason, .easier: typedAnswerRow
-            case .effort, .wrapUp, .chat: EmptyView()
-            }
+            if let choice, step == .chat { pinnedCard(choice) }
+            inputBar
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .frame(maxWidth: .infinity)
-        .background(Color.pageBackground)
+        .background {
+            Rectangle().fill(.ultraThinMaterial)
+                .overlay(Color.pageBackground.opacity(0.6))
+                .ignoresSafeArea(edges: .bottom)
+        }
         .animation(.snappy, value: step)
-        .animation(.snappy, value: offer?.key)
+        .animation(.snappy, value: choice?.key)
     }
 
-    /// G10: the choice of the next session, the same labels as the suggestion card.
-    private func decisionBar(_ suggestion: Suggestion) -> some View {
-        let early = suggestion.decision == .advanceEarly
-        return HStack(spacing: 10) {
-            Button(early ? "Stay steady" : "Keep mine") { decide(suggestion, accept: false) }
-                .buttonStyle(early ? PillButtonStyle() : PillButtonStyle.secondary)
-                .accessibilityIdentifier("keepMineButton")
-            Button(early ? "Try it" : "Use this") { decide(suggestion, accept: true) }
-                .buttonStyle(early ? PillButtonStyle.secondary : PillButtonStyle())
-                .accessibilityIdentifier("useSuggestionButton")
+    @ViewBuilder private func pinnedCard(_ choice: NextChoice) -> some View {
+        Group {
+            switch choice {
+            case .decide(let suggestion):
+                // Either choice settles the next session, closes the check-in and goes back to Today.
+                SuggestionCard(suggestion: suggestion, style: .pinned) { dismiss() }
+            case .confirm(let plan):
+                NextSessionConfirmCard(plan: plan, onOK: confirmNext)
+            }
         }
+        .shadow(color: .black.opacity(0.08), radius: 10, y: 2)
         .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    @ViewBuilder private var inputBar: some View {
+        switch step {
+        case .effort:
+            EffortPicker(effort: $effort, onDone: chooseEffort)
+        case .comfort:
+            HStack(spacing: 8) {
+                Button("Yes, comfortable") { choose(comfortable: true) }
+                    .buttonStyle(ReplyStyle(color: .brand)).accessibilityIdentifier("comfort-yes")
+                Button("Not really") { choose(comfortable: false) }
+                    .buttonStyle(ReplyStyle(color: .warmColor)).accessibilityIdentifier("comfort-no")
+            }
+            typedAnswerRow
+        case .knee:
+            HStack(spacing: 8) {
+                ForEach(PainLevel.allCases, id: \.self) { value in
+                    Button(value.title) { choose(knee: value) }
+                        .buttonStyle(ReplyStyle(color: value.color))
+                        .accessibilityIdentifier("knee-\(value.rawValue)")
+                }
+            }
+            typedAnswerRow
+        case .reason(let deviation):
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(CheckInQuestions.reasons(for: deviation.kind), id: \.self) { reason in
+                    Button(reason.title) { choose(reason: reason, for: deviation) }
+                        .buttonStyle(ReplyStyle(color: reason.isPhysical ? .warmColor : .brand))
+                        .accessibilityIdentifier("reason-\(reason.rawValue)")
+                }
+                Button("Skip") { choose(reason: nil, for: deviation) }
+                    .buttonStyle(ReplyStyle(color: .secondary))
+                    .accessibilityIdentifier("reason-skip")
+            }
+            typedAnswerRow
+        case .easier:
+            HStack(spacing: 8) {
+                Button("One-off") { choose(keepEasier: false) }
+                    .buttonStyle(ReplyStyle(color: .brand)).accessibilityIdentifier("easier-oneoff")
+                Button("Keep it easier") { choose(keepEasier: true) }
+                    .buttonStyle(ReplyStyle(color: .coolColor)).accessibilityIdentifier("easier-keep")
+            }
+            typedAnswerRow
+        case .wrapUp:
+            EmptyView()
+        case .chat:
+            HStack(spacing: 8) {
+                TextField("Anything to add or ask?", text: $draft, axis: .vertical)
+                    .focused($typing)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .accessibilityIdentifier("chatField")
+                Button(action: send) {
+                    Image(systemName: "arrow.up").font(.headline.weight(.heavy)).foregroundStyle(.white)
+                        .frame(width: 44, height: 44).background(Color.brand, in: Circle())
+                }
+                .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty || thinking || wrappingUp)
+                .accessibilityIdentifier("chatSend")
+            }
+        }
     }
 
     /// F12: next to the answer buttons, room to say it in your own words.

@@ -86,8 +86,11 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
 
     static func logSettings() {
         UNUserNotificationCenter.current().getNotificationSettings { s in
+            // H6: sound too (a check-in arrived silently on unlock), and where banners may show.
             Diag.log("Notify", "Settings: authorization=\(s.authorizationStatus.rawValue) alert=\(s.alertSetting.rawValue) "
-                     + "lockScreen=\(s.lockScreenSetting.rawValue) (2 = granted/enabled)")
+                     + "sound=\(s.soundSetting.rawValue) lockScreen=\(s.lockScreenSetting.rawValue) "
+                     + "center=\(s.notificationCenterSetting.rawValue) style=\(s.alertStyle.rawValue) "
+                     + "(settings: 2 = enabled; style: 1 = banner)")
         }
     }
 }
@@ -143,7 +146,7 @@ final class HealthObserver: @unchecked Sendable {
         guard first else { return }
         let query = HKObserverQuery(sampleType: .workoutType(), predicate: nil) { [weak self] query, completion, error in
             if let error {
-                Diag.log("HealthKit", "Observer stopped: \(error.localizedDescription)")
+                Diag.log("HealthKit", "Observer stopped: \(error.localizedDescription) (asks again in the foreground)")
                 self?.store.stop(query)
                 self?.lock.withLock { self?.observing = false }
                 completion()
@@ -165,6 +168,18 @@ final class HealthObserver: @unchecked Sendable {
         for type in shareTypes {
             Diag.log("HealthKit", "Share \(type.identifier): \(store.authorizationStatus(for: type).label)")
         }
+    }
+
+    /// Asks only when Health says something is still undetermined, or the observer isn't running
+    /// (it stops while workout access is undetermined, H5). Otherwise nothing to do.
+    func requestIfNeeded() async {
+        let status = await withCheckedContinuation { (done: CheckedContinuation<HKAuthorizationRequestStatus, Never>) in
+            store.getRequestStatusForAuthorization(toShare: shareTypes, read: readTypes) { status, _ in done.resume(returning: status) }
+        }
+        let running = lock.withLock { observing }
+        guard status == .shouldRequest || !running else { return }
+        Diag.log("HealthKit", "Asking in the foreground: request status \(status.label), observer \(running ? "running" : "stopped")")
+        await requestAuthorization()
     }
 
     func requestAuthorization() async {

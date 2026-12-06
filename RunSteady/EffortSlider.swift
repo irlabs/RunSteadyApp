@@ -2,7 +2,8 @@ import RunSteadyKit
 import SwiftUI
 
 /// G5: how hard did it feel, 1–10. Starts empty: only a drag sets a value (a tap alone does nothing),
-/// the number and label follow the finger, and "Next" appears once it has been moved.
+/// the number and label follow the finger, and "Next" appears once it has been moved (in room kept
+/// for it from the start, H2).
 struct EffortPicker: View {
     @Binding var effort: Int?
     var onDone: () -> Void
@@ -24,12 +25,14 @@ struct EffortPicker: View {
             }
             .animation(.snappy, value: effort)
             EffortTrack(value: $effort)
-            if effort != nil {
-                Button("Next", action: onDone)
-                    .buttonStyle(ReplyStyle(color: .brand))
-                    .accessibilityIdentifier("effortDone")
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
+            // H2: the button's room is there from the start, so the first drag doesn't move the
+            // slider up under the finger. It only shows (and counts) once there is a value.
+            Button("Next", action: onDone)
+                .buttonStyle(ReplyStyle(color: .brand))
+                .accessibilityIdentifier("effortDone")
+                .opacity(effort == nil ? 0 : 1)
+                .disabled(effort == nil)
+                .accessibilityHidden(effort == nil)
         }
         .animation(.snappy, value: effort == nil)
     }

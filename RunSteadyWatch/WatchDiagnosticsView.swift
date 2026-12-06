@@ -39,8 +39,13 @@ struct WatchDiagnosticsView: View {
                     .accessibilityIdentifier("logLink")
                 Button("Send log to phone") {
                     if let url = store.snapshot() { Connectivity.shared.sendLog(url) }
+                    // H8: the latest run traces go along.
+                    RunTrace.files().prefix(3).forEach(Connectivity.shared.sendTrace)
                 }
                 .accessibilityIdentifier("sendLog")
+                Text("Run traces (H8): \(RunTrace.files().count)")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("traceCount")
             }
         }
         .navigationTitle("Diagnostics")

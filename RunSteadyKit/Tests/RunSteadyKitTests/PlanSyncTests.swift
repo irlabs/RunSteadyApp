@@ -77,6 +77,38 @@ private let week3 = ActivePlan(schedule: ProgressionPlan.fiveK[2].schedule, stag
         #expect(WatchPlanStatus.evaluate(plan: week3, decidedAt: t0, watch: early, sentAt: nil) == .sending)
     }
 
+    /// H11: a closed watch app may only pick the plan up when it is opened. After a minute, say so calmly.
+    @Test func afterAMinuteWithoutAReportTheWatchGetsItWhenOpened() {
+        let watch = receipt(week2, decidedAt: t0.addingTimeInterval(-86_400), reportedAt: t0.addingTimeInterval(-60))
+        func status(after seconds: TimeInterval) -> WatchPlanStatus {
+            WatchPlanStatus.evaluate(plan: week3, decidedAt: t0, watch: watch, sentAt: t0, now: t0.addingTimeInterval(seconds))
+        }
+        #expect(status(after: 5) == .sending)
+        #expect(status(after: 59) == .sending)
+        #expect(status(after: 60) == .whenOpened)
+        #expect(status(after: 3600) == .whenOpened)
+    }
+
+    @Test func theMinuteCountsFromTheLatestSendOrDecision() {
+        let watch = receipt(week2, decidedAt: nil, reportedAt: t0.addingTimeInterval(-600))
+        // Resent 30 s ago, after a decision long before: still sending.
+        let resent = t0.addingTimeInterval(-30)
+        #expect(WatchPlanStatus.evaluate(plan: week3, decidedAt: t0.addingTimeInterval(-3600), watch: watch,
+                                         sentAt: resent, now: t0) == .sending)
+        // Not sent from this launch: counts from the decision.
+        #expect(WatchPlanStatus.evaluate(plan: week3, decidedAt: t0.addingTimeInterval(-90), watch: watch,
+                                         sentAt: nil, now: t0) == .whenOpened)
+    }
+
+    @Test func aLateReportStillWins() {
+        // On the watch or older are reported facts; the minute only calms "sending".
+        let late = t0.addingTimeInterval(600)
+        let onWatch = receipt(week3, decidedAt: t0, reportedAt: late)
+        #expect(WatchPlanStatus.evaluate(plan: week3, decidedAt: t0, watch: onWatch, sentAt: t0, now: late) == .onWatch)
+        let older = receipt(week2, decidedAt: nil, reportedAt: late)
+        #expect(WatchPlanStatus.evaluate(plan: week3, decidedAt: t0, watch: older, sentAt: t0, now: late) == .older(week2))
+    }
+
     @Test func receiptSurvivesTheTrip() throws {
         let original = receipt(week3, decidedAt: t0, reportedAt: t0.addingTimeInterval(9))
         let decoded = try JSONDecoder().decode(PlanReceipt.self, from: JSONEncoder().encode(original))

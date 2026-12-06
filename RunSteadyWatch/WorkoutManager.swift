@@ -148,6 +148,7 @@ final class WorkoutManager: ObservableObject {
             }
         }
         if distance >= Double(nextKilometre) * 1000 {
+            RunTrace.shared.kilometre(nextKilometre, distance: distance, clock: clock) // H8
             if announceKilometres {
                 cues.announce(kilometre: nextKilometre, paceSecondsPerKm: clock / (distance / 1000))
             }
@@ -173,6 +174,7 @@ final class WorkoutManager: ObservableObject {
             segments: plan.schedule.mergingClosingWalk(engine.completed), distanceMeters: distance,
             averageHeartRate: heartRateTime > 0 ? heartRateSum / heartRateTime : nil)
         lastRecord = record
+        RunTrace.shared.finish(reason: "run ended") // a run shorter than the trace
         savedToHealth = sensor.savesToHealth
         let sensor = sensor
         Task { await sensor.end() }

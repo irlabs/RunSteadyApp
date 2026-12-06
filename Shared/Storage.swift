@@ -13,8 +13,12 @@ final class StoredSession {
     /// The check-in conversation from the answers on (phone only, G11), so it can be reopened at its end.
     /// Optional, so stores from before it still open.
     var chatPayload: Data?
-    /// Key of the suggestion this check-in left to choose (G11). Cleared by any choice of the next session.
+    /// Set once the check-in answers are saved (H9, H10): the next session still waits for OK / Use this /
+    /// Keep mine. Holds the suggestion key at that moment. Cleared by any choice of the next session.
     var openChoice: String?
+    /// H10: the answers are saved but the coach's wrap-up hasn't arrived (closed while it loaded, or the
+    /// app quit). Reopening the check-in gets it then. nil for check-ins from before this field.
+    var wrapUpPending: Bool?
 
     init(_ record: SessionRecord, checkIn: CheckIn? = nil) {
         id = record.id
