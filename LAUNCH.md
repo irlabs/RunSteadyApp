@@ -5,7 +5,7 @@ What has to happen before Run Steady goes live for real, paying users. Developme
 ## Order
 
 1. Developer account and entity decision (O1, O2).
-2. Coach proxy, API key out of the app (C1).
+2. Coach proxy, API key out of the app (C1). The check-in push relay (K2–K4) goes on the same backend.
 3. SwiftData schema versioning (E1).
 4. External TestFlight for a full 8 weeks (B1). In parallel: onboarding, subscription, eval harness, legal docs, website.
 5. App Store submission (S1–S6).
@@ -38,6 +38,16 @@ What has to happen before Run Steady goes live for real, paying users. Developme
 - [ ] A2. **Entitlement check** in the proxy: verify the StoreKit signed transaction (App Store Server API). App Attest alone doesn't prove the user pays. Together they make user accounts unnecessary.
 - [ ] A3. **Limits**: monthly token cap per user (fair use), max message length, max turns per check-in, rate limit, global kill switch that falls back to the scripted coach.
 - [ ] A4. **Measure cost** per check-in from real token logs before setting the price.
+
+## Check-in notification and reminder
+
+Goal: the phone announces the check-in (with sound) as soon as the watch is back in reach, not at the first unlock, and reminds once on the same day if it's forgotten. Today (H12): WatchConnectivity and HealthKit both hold the run until the phone is unlocked, and the watch app is suspended by the time it's back in reach, so nothing on the devices can do it. An APNs alert push is shown by iOS itself, locked or not, without waking the app, so it gets around the hold. Needs a server; it fits on the C1 backend.
+
+- [ ] K1. **Local reminder** (no server; could go into TASKS earlier). When the phone posts the check-in notification, also schedule one reminder about 2 h later (`UNTimeIntervalNotificationTrigger`, id `reminder-<run id>`), same day only (not late in the evening). Remove it when the check-in answers are saved. It fires while locked. Doesn't make the first notification earlier, and doesn't exist if the phone isn't unlocked within the 2 h (K3 covers that).
+- [ ] K2. **Spike: watch → server while suspended.** At run end (app still in front) the watch starts a background `URLSession` upload: install id, run id, end time. The system sends it whenever the watch gets a network: known Wi-Fi, the phone's connection over Bluetooth, or cellular. Measure on the Series 5, phone locked: delay after coming back in reach; whether the locked phone proxies the watch's traffic *(verify)*; how watchOS schedules background transfers of a suspended app *(verify, may be minutes)*. Go/no-go for K3.
+- [ ] K3. **Push relay** on the C1 backend (EU, serverless). The phone registers its APNs device token with an install id and secret; the watch gets them via application context. On "run ended" from the watch: an alert push to the phone (same text as the local one, `apns-collapse-id` = run id), and one reminder push 2 h later unless the phone has reported the check-in done (needs a delayed job: pick with C1). APNs auth key (.p8) only on the server. Endpoint protected (install secret, App Attest A1, rate limit) so nobody can push to other phones. Server down: today's behaviour (local, on unlock).
+- [ ] K4. **No double notification.** When the phone gets the run itself (unlocked, or in reach with the watch app open), it posts its own and the push arrives too. Options to compare in K3: the phone reports "received" to the server first and the server skips the push (race); the phone replaces the push's notification by removing it and posting its own *(verify that a remote notification's identifier can be matched)*; or the push becomes the only notification when the server is reachable. A Notification Service Extension can't drop a push without Apple's filtering entitlement *(verify)*.
+- [ ] K5. **Privacy and limits.** The server gets ids and an end time only, no health data; deleted after a day. Covered in the privacy policy and labels (L1, L6). A cellular watch uploads right at run end, so the push sounds on a phone at home while the runner is still out (acceptable: it's waiting when they're back). APNs delivery is best-effort.
 
 ## Subscription
 
