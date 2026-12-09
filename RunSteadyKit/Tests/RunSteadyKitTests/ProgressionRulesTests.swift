@@ -6,13 +6,14 @@ private let day: TimeInterval = 86_400
 private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
 private func outcome(
-    daysAfterStart: Double, stage: Int?, completed: Bool = true,
+    daysAfterStart: Double, stage: Int?, session: Int? = nil, completed: Bool = true,
     feeling: Feeling = .okay, comfortable: Bool = true, knee: PainLevel = .none,
     checkedIn: Bool = true
 ) -> SessionOutcome {
     SessionOutcome(
         date: t0.addingTimeInterval(daysAfterStart * day),
         stageIndex: stage,
+        sessionInStage: session,
         completedPlannedRounds: completed,
         checkIn: checkedIn ? CheckIn(feeling: feeling, comfortable: comfortable, knee: knee) : nil
     )
@@ -75,6 +76,62 @@ private func outcome(
         let s = ProgressionRules.suggestion(history: [outcome(daysAfterStart: 0, stage: 0, knee: .painful)], now: t0.addingTimeInterval(day))
         #expect(s.stageIndex == 0)
         #expect(s.decision == .stepBack)
+    }
+
+    /// H13 (12-08): week 4 done, step-up to week 5 offered, "Keep mine", then week 4 session 3 again.
+    /// That rerun is no step-back: it must not restart week 4 at session 2.
+    @Test func rerunAfterDecliningAStepUpIsNoStepBack() {
+        let h = [
+            outcome(daysAfterStart: 0, stage: 3, session: 1),
+            outcome(daysAfterStart: 2, stage: 3, session: 2),
+            outcome(daysAfterStart: 5, stage: 3, session: 3),
+            outcome(daysAfterStart: 7, stage: 3, session: 3), // kept after the step-up was declined
+        ]
+        let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(7 * day))
+        #expect(s.stageIndex == 4)
+        #expect(s.sessionInStage == 1)
+        #expect(s.decision == .advance)
+    }
+
+    /// The same rerun when it felt hard: repeat session 3, not session 2.
+    @Test func toughRerunAfterDecliningAStepUpRepeatsIt() {
+        let h = [
+            outcome(daysAfterStart: 0, stage: 3, session: 1),
+            outcome(daysAfterStart: 2, stage: 3, session: 2),
+            outcome(daysAfterStart: 5, stage: 3, session: 3),
+            outcome(daysAfterStart: 7, stage: 3, session: 3, feeling: .tough),
+        ]
+        let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(7 * day))
+        #expect(s.stageIndex == 3)
+        #expect(s.sessionInStage == 3)
+        #expect(s.decision == .repeatSession)
+    }
+
+    /// A gap after a step-up repeats the last session of the week before (session 3); running it
+    /// well moves on to the new week again.
+    @Test func repeatAfterGapThenGoodRunMovesOn() {
+        let h = [
+            outcome(daysAfterStart: 0, stage: 3, session: 1),
+            outcome(daysAfterStart: 2, stage: 3, session: 2),
+            outcome(daysAfterStart: 4, stage: 3, session: 3),
+            outcome(daysAfterStart: 12, stage: 3, session: 3), // the watch's gap repeat
+        ]
+        let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(12 * day))
+        #expect(s.stageIndex == 4)
+        #expect(s.sessionInStage == 1)
+        #expect(s.decision == .advance)
+    }
+
+    /// A real step-back (session 1 of a lower week) still restarts that week.
+    @Test func stepBackToSessionOneRestartsTheWeek() {
+        let h = [
+            outcome(daysAfterStart: 0, stage: 4, session: 1),
+            outcome(daysAfterStart: 2, stage: 3, session: 1),
+        ]
+        let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(3 * day))
+        #expect(s.stageIndex == 3)
+        #expect(s.sessionInStage == 2)
+        #expect(s.decision == .proceed)
     }
 
     @Test func weekGapRepeatsLastSession() {

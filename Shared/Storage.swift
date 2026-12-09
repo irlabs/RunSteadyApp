@@ -167,6 +167,11 @@ enum Store {
 extension Suggestion {
     /// Stable key used to remember "keep mine" decisions.
     var key: String { "\(stageIndex)-\(sessionInStage)-\(decision.rawValue)" }
+
+    /// For the log (H13): "Week 5 · Session 1 (advance)", with the fallback when there is one.
+    var logLabel: String {
+        "\(ActivePlan(self).title) (\(decision.rawValue))" + (alternative.map { ", else \($0.title)" } ?? "")
+    }
 }
 
 extension Array where Element == StoredSession {

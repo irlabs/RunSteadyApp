@@ -109,7 +109,7 @@ struct TodayView: View {
     }
 
     private func followPlanSilently() {
-        if pending == nil { model.followSilently(suggestion) }
+        if pending == nil { model.followSilently(suggestion, source: "Today") }
     }
 
     private var header: some View {

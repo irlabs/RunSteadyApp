@@ -42,6 +42,8 @@ public enum ProgressionPlan {
 public struct SessionOutcome: Hashable, Sendable {
     public var date: Date
     public var stageIndex: Int?
+    /// Which session of its week the watch ran. Places a rerun of a lower week (H13); nil in old records.
+    public var sessionInStage: Int?
     public var completedPlannedRounds: Bool
     public var checkIn: CheckIn?
     /// Notable deviations from the schedule, as found by `RunAnalysis`.
@@ -49,10 +51,11 @@ public struct SessionOutcome: Hashable, Sendable {
     /// The schedule that was run. Only used for manual sessions, to place them on the plan.
     public var schedule: Schedule?
 
-    public init(date: Date, stageIndex: Int?, completedPlannedRounds: Bool, checkIn: CheckIn?,
-                deviations: Set<Deviation.Kind> = [], schedule: Schedule? = nil) {
+    public init(date: Date, stageIndex: Int?, sessionInStage: Int? = nil, completedPlannedRounds: Bool,
+                checkIn: CheckIn?, deviations: Set<Deviation.Kind> = [], schedule: Schedule? = nil) {
         self.date = date
         self.stageIndex = stageIndex
+        self.sessionInStage = sessionInStage
         self.completedPlannedRounds = completedPlannedRounds
         self.checkIn = checkIn
         self.deviations = deviations
@@ -60,7 +63,7 @@ public struct SessionOutcome: Hashable, Sendable {
     }
 
     public init(_ record: SessionRecord, checkIn: CheckIn?) {
-        self.init(date: record.startedAt, stageIndex: record.stageIndex,
+        self.init(date: record.startedAt, stageIndex: record.stageIndex, sessionInStage: record.sessionInStage,
                   completedPlannedRounds: record.completedPlannedRounds, checkIn: checkIn,
                   deviations: Set(RunAnalysis.deviations(in: record).map(\.kind)), schedule: record.schedule)
     }
@@ -182,12 +185,15 @@ public enum ProgressionRules {
         for outcome in sessions {
             var isFirstAfterEarly = false
             if let s = outcome.stageIndex, s != stage {
-                // A lower week than the fold reached means a step-back was applied (gap or accepted offer).
-                if s < stage { sinceStepBack = []; lastStepBack = outcome.date }
+                // The session of that week the watch ran says where in it the runner was (H13): a later
+                // session of a lower week is no step-back but a step-up kept off ("Keep mine") or a gap repeat.
+                let resumed = min(max(0, (outcome.sessionInStage ?? 1) - 1), ProgressionPlan.sessionsPerStage - 1)
+                // A lower week from its first session means a step-back was applied (gap or accepted offer).
+                if s < stage, resumed == 0 { sinceStepBack = []; lastStepBack = outcome.date }
                 // A higher one means an accepted early step-up: the fold advances on its own after three.
                 if s > stage { weeksLeftEarly.insert(stage); isFirstAfterEarly = true }
                 stage = min(max(0, s), lastStage)
-                banked = 0
+                banked = resumed
             }
             if outcome.stageIndex != nil { sinceStepBack.append(outcome) }
             let isManual = outcome.stageIndex == nil

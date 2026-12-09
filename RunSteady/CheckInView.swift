@@ -271,11 +271,19 @@ struct CheckInView: View {
         let typed = typedAnswers
         if !typed.isEmpty { checkIn.note = typed.map(\.text).joined(separator: " ") }
         session.checkIn = checkIn
+        // H13: a "Keep mine" holds for the check-in it was given in. A new run asks again, else a
+        // declined step-up has the same key forever and is never offered again.
+        let stored = model.storedPlan
+        if !stored.plan.isManual { stored.dismissedSuggestion = nil }
+        let suggestion = currentSuggestion()
+        Diag.log("CheckIn", "\(record.shortID) (\(record.stageIndex.map { "week \($0 + 1) session \(record.sessionInStage ?? 1)" } ?? "own schedule")): "
+            + "effort \(score), \(feeling), comfortable \(comfortable), knee \(knee), completed \(record.completedPlannedRounds)"
+            + " → rules say \(suggestion.logLabel): \(suggestion.reason) Plan \(stored.plan.title)")
         // G11 / H10: from here on the conversation is kept, and closing keeps everything.
         session.chat = messages
         session.wrapUpPending = true
         // H9: every check-in ends with a choice or an OK; until then Today keeps its card.
-        session.openChoice = currentSuggestion().key
+        session.openChoice = suggestion.key
         try? context.save()
         Store.noteKnee(knee, sessionID: session.id, in: context)
         EffortWriter.shared.save(score: score, for: record)
@@ -301,8 +309,12 @@ struct CheckInView: View {
         model.wrapUp(id, running: true)
         let suggestion = currentSuggestion()
         switch keepEasier {
-        case true?: model.keepCurrent(insteadOf: suggestion, staying: true)
-        case false?: model.apply(ActivePlan(suggestion))
+        case true?:
+            Diag.log("CheckIn", "\(record.shortID): keep it easier, stays on \(model.storedPlan.plan.title)")
+            model.keepCurrent(insteadOf: suggestion, staying: true)
+        case false?:
+            Diag.log("CheckIn", "\(record.shortID): one-off, back to \(suggestion.logLabel)")
+            model.apply(ActivePlan(suggestion))
         case nil: break
         }
         let asking = Store.openNotes(in: context).filter { $0.followUp && $0.sessionID != id }
@@ -312,7 +324,7 @@ struct CheckInView: View {
         // Follow-up notes are asked about once.
         for note in asking { note.followUp = false }
         // Same intervals on the plan: applied without asking; the pinned card then just says OK (H9).
-        if keepEasier == nil { model.followSilently(suggestion) }
+        if keepEasier == nil { model.followSilently(suggestion, source: "wrap-up") }
         session.wrapUpPending = nil
         try? context.save()
         var chat = wrapContext
@@ -366,7 +378,7 @@ struct CheckInView: View {
         coachContext.suggestion = updated
         self.coachContext = coachContext
         guard session.openChoice != nil else { return }
-        model.followSilently(updated)
+        model.followSilently(updated, source: "new note")
     }
 
     private func coachReply(_ coachContext: CoachContext) async {

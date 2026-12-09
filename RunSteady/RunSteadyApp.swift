@@ -159,6 +159,7 @@ final class AppModel: ObservableObject {
     /// Make `plan` the active one and push it to the watch.
     func apply(_ plan: ActivePlan) {
         let stored = storedPlan
+        Diag.log("Plan", "Apply \(plan.title) (was \(stored.plan.title))")
         stored.plan = plan
         // F14: an ignored suggestion stays ignored while the runner edits their own schedule.
         if !plan.isManual { stored.dismissedSuggestion = nil }
@@ -174,6 +175,7 @@ final class AppModel: ObservableObject {
 
     /// "Use this" / "Try it".
     func accept(_ suggestion: Suggestion) {
+        Diag.log("Plan", "Use this: \(suggestion.logLabel)")
         apply(ActivePlan(suggestion))
         settleChoice()
     }
@@ -181,6 +183,7 @@ final class AppModel: ObservableObject {
     /// "Keep mine" / "Stay steady" / "Ignore". With a schedule of their own, the runner keeps it
     /// even when the offer has a fallback.
     func decline(_ suggestion: Suggestion) {
+        Diag.log("Plan", "Keep mine: \(suggestion.logLabel), staying on \(storedPlan.plan.title)")
         keepCurrent(insteadOf: suggestion, staying: storedPlan.plan.isManual)
         settleChoice()
     }
@@ -191,6 +194,7 @@ final class AppModel: ObservableObject {
         let open = (try? container.mainContext.fetch(
             FetchDescriptor<StoredSession>(predicate: #Predicate { $0.openChoice != nil }))) ?? []
         guard !open.isEmpty else { return }
+        Diag.log("Plan", "Choice settled for \(open.map(\.id.short).joined(separator: ",")) on \(storedPlan.plan.title)")
         open.forEach { $0.openChoice = nil }
         try? container.mainContext.save()
     }
@@ -213,18 +217,27 @@ final class AppModel: ObservableObject {
     /// On the automatic plan, moving on with identical intervals needs no decision. For an offer with a
     /// fallback, the fallback is applied quietly, so ignoring the card means "Keep mine" / "Stay steady".
     /// - Returns: whether the suggestion still needs the runner's decision.
+    /// - Parameter source: who asks, for the log (H13).
     @discardableResult
-    func followSilently(_ suggestion: Suggestion) -> Bool {
+    func followSilently(_ suggestion: Suggestion, source: String) -> Bool {
         let current = storedPlan.plan
         let next = ActivePlan(suggestion)
         guard next != current else { return false }
-        guard !current.isManual else { return true }
+        let what = "Follow (\(source)): rules say \(suggestion.logLabel), plan \(current.title)"
+        guard !current.isManual else {
+            Diag.log("Plan", "\(what): own schedule, asks")
+            return true
+        }
         if next.schedule == current.schedule {
+            Diag.log("Plan", "\(what): same intervals, applied silently")
             apply(next)
             return false
         }
         if let fallback = suggestion.alternative, fallback != current, fallback.schedule == current.schedule {
+            Diag.log("Plan", "\(what): fallback \(fallback.title) has the same intervals, applied silently")
             apply(fallback)
+        } else {
+            Diag.log("Plan", "\(what): \(needsDecision(suggestion) ? "asks" : "declined before, stays")")
         }
         return true
     }
