@@ -81,7 +81,8 @@ final class Connectivity: NSObject, WCSessionDelegate {
         if viaMessage {
             #if os(watchOS)
             // H6: kept until the phone confirms it, and resent when the phone comes back in reach.
-            if !record.isTestRun { remember(record.id, data: data, sentAt: Date()) }
+            // Test runs too, so the diagnostics fake run checks the same delivery path.
+            remember(record.id, data: data, sentAt: Date())
             #endif
             if session.isReachable {
                 sendMessage(payload, id: record.id, label: "Session \(record.shortID)")
@@ -131,6 +132,11 @@ final class Connectivity: NSObject, WCSessionDelegate {
             return had
         }
         if had { Diag.log("WC", "Session \(id.short) confirmed by \(how)") }
+    }
+
+    /// H6 (B): whether the phone can get a live message now; the run summary says where the check-in waits.
+    var phoneReachable: Bool {
+        WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isReachable
     }
 
     /// H6: the phone is reachable again (or the app came back): resend what it hasn't confirmed. The
@@ -368,7 +374,8 @@ final class Connectivity: NSObject, WCSessionDelegate {
                 Diag.log("WC", "Session \(record.shortID)\(record.isTestRun ? " (test)" : "") via \(path)\(resend), "
                          + "\(Diag.delay(since: sentAt)) after send, app \(Diag.phase)")
                 if record.isTestRun {
-                    Task { @MainActor in self.onTestRun?(record, path, sentAt) }
+                    let via = message["resend"] == nil ? path : "\(path)\(resend)"
+                    Task { @MainActor in self.onTestRun?(record, via, sentAt) }
                 } else {
                     Task { @MainActor in self.deliver(record) }
                 }

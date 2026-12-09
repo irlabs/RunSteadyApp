@@ -275,6 +275,9 @@ private struct ControlsPage: View {
 
 struct SummaryView: View {
     @EnvironmentObject private var manager: WorkoutManager
+    /// H6 (B): read when the summary appears. Out of reach, the phone only shows the check-in once
+    /// it's unlocked, so the hint tells the runner where to look.
+    @State private var phoneReachable = Connectivity.shared.phoneReachable
 
     var body: some View {
         ScrollView {
@@ -282,6 +285,11 @@ struct SummaryView: View {
                 VStack(spacing: 8) {
                     TortoiseView().frame(width: 64)
                     Text("Steady does it!").font(.headline)
+                    Label(phoneReachable ? "Your check-in is waiting on your iPhone."
+                                         : "Check in on your iPhone when you're home.",
+                          systemImage: "iphone")
+                        .font(.footnote).multilineTextAlignment(.center)
+                        .accessibilityIdentifier("checkInHint")
                     SegmentTimeline(records: record.segments, height: 10)
 
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible())], spacing: 6) {
@@ -296,9 +304,6 @@ struct SummaryView: View {
                     Label(manager.savedToHealth ? "Saved to Apple Health" : "Simulated run · not saved to Health",
                           systemImage: manager.savedToHealth ? "heart.fill" : "info.circle")
                         .font(.caption2).foregroundStyle(.secondary)
-
-                    Text("Check in on your iPhone when you're home.")
-                        .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
 
                     Button { manager.dismissSummary() } label: {
                         Text("Done").font(.headline).frame(maxWidth: .infinity)

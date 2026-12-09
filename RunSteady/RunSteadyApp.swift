@@ -242,7 +242,7 @@ final class AppModel: ObservableObject {
         Store.upsert(record, in: container.mainContext)
         let content = UNMutableNotificationContent()
         content.title = "Welcome back!"
-        content.body = "How was your run? Three quick questions from Steady."
+        content.body = "How was your run? Three quick questions from Steady on your iPhone."
         content.sound = .default
         // G4: tapping it opens this run's summary.
         content.userInfo = [RunRouter.sessionKey: record.id.uuidString]
