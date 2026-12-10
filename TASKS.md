@@ -20,13 +20,13 @@ Principle: code computes the facts, taps give the reasons, Haiku asks and talks.
   - **Card:** chip "Settle in"; reason "Your walk breaks ran long in 3 of your last 5 runs (or: in your last 3 runs). A week back lets the running catch up. Prefer to carry on with week N? Tap Keep mine."
 - **Extended run, "felt good":** feeds the early step-up (`.advanceEarly`) below. It never speeds up the plan on its own.
 - **Early step-up (`.advanceEarly`):**
-  - **Trigger:** a run extended with "felt good" in 2 of the last 3 planned sessions; none of those runs had knee issues, an uncomfortable pace or a "Tough" rating; no open injury note; no step-back in the last 2 weeks.
+  - **Trigger** (tightened in Phase 1d, see "Early step-up gets stricter"): a run extended with "felt good" in 2 of the last 3 planned sessions; none of those runs had knee issues, an uncomfortable pace or a "Tough" rating; no open injury note; no step-back in the last 2 weeks.
   - **Effect:** step up after 2 comfortable sessions instead of 3. Offered on the card (Try it / Stay steady, default Stay steady).
   - **Limits:** at most once per week of the plan, never skips a week, never early into week 8.
   - **Safety net:** if the run after an early step-up is Tough, uncomfortable or sore, repeat the session and allow no early step-ups for about 2 weeks.
 - **Manual sessions** (an easier run with a friend, for example):
   - Reset the gap clock.
-  - Never bank sessions. A checked-in, completed, comfortable, not-Tough, pain-free manual run **above** the plan moves the plan up one week (`.advanceFromManual`, "Catching up"), never past the run's own level. Tough/incomplete ones are ignored.
+  - Never bank sessions (changed in Phase 1d: a manual run at the plan's level now counts as a session of that week). A checked-in, completed, comfortable, not-Tough, pain-free manual run **above** the plan moves the plan up one week (`.advanceFromManual`, "Catching up"), never past the run's own level. Tough/incomplete ones are ignored.
   - Level of a manual schedule (`ProgressionPlan.level(of:)`): midpoint of the week matched by total running time and the week matched by run-block length, rounded toward the block-length week.
   - The card then offers Use this / Keep mine. Treated like `.advance` in the gap handling.
   - Pain reported on them still counts.
@@ -125,6 +125,53 @@ From the R2 device round (v0.8.6, fresh install with the new app identifiers). D
 - [x] H12. **Check-in arrives on unlock; say so on the watch.** 12-07 device tests (fake run, 150 m away, no Wi-Fi, phone locked): with the watch app closed or in the background, nothing (message resend, userInfo, HealthKit) shows on the phone until it's unlocked; only with the watch app still open does the resend get through while locked (then all four test notifications arrive together). Nothing on the phone wakes it, and `WKExtendedRuntimeSession` has no session type for this, so H6 settles on (c): the check-in comes on unlock. Done: fake runs go through the resend too (were excluded); the watch summary says "Check in on your iPhone when you're home." when the phone was out of reach, else "Your check-in is waiting on your iPhone."; the notification reads "How was your run? Three quick questions from Steady on your iPhone." (works when it's forwarded to the watch too). Notification forwarding to the watch can't be read or changed by the app. Device check 12-08 (run 30e05ef1, forwarding to the watch on): back home in range ~3 min after the run, but the run came only with the first Face ID unlock 2 h later (userInfo 7178.6 s after send; the phone app was relaunched in the background at that moment); the notification sounded on the watch with the new text (`sound=2`). As expected. Idea for Phase 2: answer the three questions on the watch.
 - [x] H13. **Check-in stepped back unasked.** 12-08: after run 30e05ef1 (Week 4 · Session 3) the check-in sent Week 4 · Session 2, 3 ms after "Effort score 3 written" (phone log `logs/RunSteady-phone-log-1796811147.jsonl`, 08:40:44 UTC); Dirk chose no step back. The log has no check-in decision lines; add them. Cause: on 12-06 run 0a2b3e34 (Week 4 · Session 3) completed week 4, the rules offered Week 5 · Session 1 and Dirk chose Keep mine (12:40:41: Week 4 · Session 3 sent again). Run 30e05ef1 then ran Week 4 · Session 3 a second time. The rule layer's fold read any planned run of a lower week than it had reached as a step-back and restarted that week at 0 banked, so it suggested Week 4 · Session 2 ("proceed"). Session 2 has the same intervals as Session 3, so Today's `followSilently` (its `.task` runs as soon as the answers are saved, hence the 3 ms) applied and sent it without asking. A gap repeat after a step-up (the watch runs session 3 of the week before) had the same flaw. Fix: `SessionOutcome` carries the run's `sessionInStage`; on a week change the fold resumes at that session, and only session 1 of a lower week counts as a step-back (structural window, early step-up cooldown). The 12-08 history now gives Week 5 · Session 1 (step up) again (TDD: 4 tests in `ProgressionRulesTests`). Also: a "Keep mine" now holds only for the check-in it was given in; saving a new check-in's answers clears `dismissedSuggestion` (automatic plan only; F14 keeps it for an own schedule), else the step-up declined on 12-06 has the same key and would never be offered again. Log: `CheckIn` line with the answers, the rules' suggestion and reason and the active plan; `Plan` lines for each `followSilently` (source: Today / wrap-up / new note; applied silently, fallback, asks, or declined before), Apply (from → to), Use this, Keep mine, and Choice settled.
 - [ ] R3. **Device test round** (phone + Series 5, v0.8.7). Check: (H5) fresh install: Health asked once in the foreground, never twice; (H6/H12) run out of range: the watch summary shows the "when you're home" hint; the check-in arrives on unlock, with sound (log: `Settings: … sound=`); (H7) with music: it dips only at each chime and km cue and comes straight back after next; (H8) after the run, the trace reaches the phone (diagnostics → Watch run traces); compare with Fitness's km splits; (H9/H10) close the check-in while Steady is typing, reopen from Today; (H11) after a check-in with the watch app closed, Today says "Your watch gets it when you open Run Steady" after a minute.
+
+## Phase 1d: mixed sessions and "Taste of next week"
+
+Goal: a session can mix interval groups (e.g. 2 × 5 min run / 2 min walk, then 2 × 8 min run / 3 min walk) and hold a free exercise block (playground strength, tabata) between running. The plan can offer a "Taste of next week" as a gentler step-up. Discussed 2026-12-10.
+
+### Decisions
+
+- **Foundation stays:** warm-up → blocks → cool-down, always. Old schedules = one run-walk block; old stored/synced data decodes into that.
+- **Blocks:** a schedule holds a list of blocks. Kinds:
+  - **Run-walk:** `rounds × run / walk` (today's schedule). The last run of the last block has no walk after it (cool-down follows).
+  - **Exercise:** free, soft-timed (e.g. 5 min), open-ended. Replaces the walk before it. Always uses the soft reminder (see below), plus a "+1 min" button on the watch. Running follows.
+- **Reminders:** two global intervals, not per block: `reminderInterval` (6 s) for warm-up/run/walk/cool-down, `softReminderInterval` (30 s) for exercise.
+- **Cool-down +1 min:** the cool-down screen gets a "+1 min" button next to Finish (same as exercise): it extends the target by 1 min, so the reminders wait until the new target.
+- **Exercise blocks never count** in run analysis, structural walking, early step-up or `level(of:)`.
+- **Mixed sessions count toward progression:** a good mix run is scored by `level(of:)` (2 × 5 + 2 × 8 = week 5) and can step the plan up.
+- **Coach never builds schedules.** The plan offers a taste (code), or the runner asks for one in chat; the model only detects the request. Code builds the session; the runner's tap applies it.
+- **When the plan offers a taste:**
+  - (a) **earned by running extra:** after a run in the current week, the plan suggests a taste as *the* suggestion (Try it / Stay steady), not as a third option.
+    - **Halfway:** a run block counts when it reached at least halfway from this week's run length to the taste's longer run length (= next week's run, except week 7 → 8: 20 min). Week 4: 5 min + 50% of 3 min = 6:30. Week 7: 15 min + 50% of 5 min = 17:30.
+    - **Enough blocks:** at least half of the session's run blocks (rounded up) or at least 2, whichever is fewer: `min(2, ⌈rounds/2⌉)`.
+    - **Same gate as the early step-up:** the runs were extended with "Felt good"; pain, discomfort or Tough block it.
+    - **Versus the early step-up:** a full next-week run length (week 4: 8 min) in enough blocks → early step-up (`.advanceEarly`); halfway or more → taste.
+    - **Early step-up gets stricter (changes the Phase 1 rule):** a session counts toward it only when enough blocks (`min(2, ⌈rounds/2⌉)`) reached a full next-week run length with "Felt good"; still 2 of the last 3 planned sessions, same blocks and limits. Smaller "Felt good" extensions now lead to a taste instead.
+  - (b) after the runner declined the step-up to the next week twice in a row ("Maybe just a taste of 8 min?").
+  - (b) is derived from history, nothing stored: the last 2 sessions of the current week each earned the step-up, yet the week stayed (declined or edited back). Sessions that didn't earn it (Tough, incomplete, pain) don't count.
+- **Manual runs at the plan's level count:** a good run on your own schedule whose `level(of:)` equals the current week counts as a session of that week, for the step-up, early step-up and taste triggers. Below the plan: still ignored. Above: unchanged (`.advanceFromManual`).
+- **Taste recipe** (`ProgressionPlan.taste(of:)`): keep the first half of the current week's rounds (rounded up). The rest use next week's run length, with walks 1 min longer than this week's. Week 4 → 2 × 5/2 + 2 × 8/3. Week 7 → 8 is special: 15 min run / 5 min walk / 20 min run.
+- **After a taste:** a good taste run (completed, comfortable, not Tough, pain-free) offers the normal step-up to next week. A Tough or incomplete one keeps the current week, with no step-back. The taste is a plan session, not a manual one, so the step-up comes from this rule, not from `level(of:)` (15/5/20 scores only week 7 there).
+- **Exercise transitions:** the walk before an exercise block drops; the exercise is the break.
+- **Exercise in the record:** one segment with its actual length, shown in the run summary, inside the same running workout in Health.
+- **Chat request limits:** at most one week ahead, never with pain or an open injury note. Into week 8 only as the special 15/5/20 taste.
+
+### Steps
+
+- [ ] M1. Model (TDD): `Schedule` = warm-up + `[Block]` + cool-down, `Block` = `.runWalk(rounds, run, walk)` | `.exercise(target)`. Backward-compatible Codable (old `run`/`walk`/`rounds` → one block). `plannedSegments`, totals, `summary` ("2 × 5 min / 2 min, then 2 × 8 min / 3 min"), `mergingClosingWalk`. Add `SegmentKind.exercise`.
+- [ ] M2. `WorkoutEngine` (TDD): per-round targets from the blocks; second global `softReminderInterval` (30 s) next to `reminderInterval` (6 s): exercise always soft, run-walk always normal, not configurable per block; `+1 min` extends the exercise or cool-down target; extra rounds use the last run-walk block.
+- [ ] M3. `RunAnalysis`, `StructuralWalking`, `EarlyStepUp`, `CheckInQuestions` (TDD): per-segment targets instead of `schedule.run` / `schedule.walk`; skip exercise segments.
+- [ ] M4. `ProgressionPlan.level(of:)` (TDD): longest run block + total run time over run-walk blocks; test the mix = week 5.
+- [ ] M5. Sync: bump `SyncProtocol.current` and `minimumWatch`.
+- [ ] M6. Phone editor: one card per block, "Add run-walk block" / "Add exercise", delete/reorder; warm-up and cool-down fixed at the ends. Plan tab, Today, History and run summary show blocks.
+- [ ] M7. Watch: run screen shows block progress, exercise screen (soft timer, +1 min, Next), cool-down screen gets +1 min next to Finish, next-up preview across blocks.
+- [ ] M8b. Manual runs at the plan's level count as sessions of that week (TDD, `Progression.swift`); update existing tests.
+- [ ] M8a. Early step-up (TDD): tighten `EarlyStepUp.swift` to the full next-week run length rule above; update existing tests.
+- [ ] M8. Taste rule (TDD): `ProgressionPlan.taste(of:)` per the recipe above, incl. the special week 7 → 8 taste; good taste → step-up offer, Tough/incomplete → stay; derive declined step-ups from history; offer (a) (halfway-to-next-week trigger) and (b) as the card's suggestion, two options only; a new `Decision` "A taste" with a reason text.
+- [ ] M9. Coach: prompt knows taste sessions and exercise blocks. The extractor returns `wants_taste`; code checks the chat-request limits and shows a tap card in the chat.
+- [ ] M10. Demo data and UI tests: a mix session and an exercise block in `-demoSeed`; update both XCUITest walkthroughs.
+- [ ] M11. Verify: `swift test`, both `xcodebuild test` schemes, a device run with an exercise block.
 
 ## Phase 2: design and polish
 
