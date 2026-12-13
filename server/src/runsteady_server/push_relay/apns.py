@@ -94,7 +94,9 @@ class ApnsClient:
 
     def send_alert(self, device_token: str, environment: str, payload: dict,
                    apns_id: str) -> ApnsResult:
-        """An alert push (priority 10: right away). `apns_id` must be a lowercase UUID."""
+        """An alert push (priority 10: right away). `apns_id` must be a lowercase UUID; it's also the
+        collapse id. K2 showed the phone gives the push a random identifier, not the apns-id; whether
+        it takes the collapse id instead is the next check (K4 needs a known identifier)."""
         if environment not in ENVIRONMENTS:
             raise ValueError(f"unknown APNs environment {environment!r}")
         result = self._post(device_token, environment, payload, apns_id, fresh=False)
@@ -112,6 +114,7 @@ class ApnsClient:
                 "apns-push-type": "alert",
                 "apns-priority": "10",
                 "apns-id": apns_id,
+                "apns-collapse-id": apns_id,  # at most 64 bytes; a UUID is 36
             },
             content=json.dumps(payload, separators=(",", ":")).encode(),
         )

@@ -65,6 +65,7 @@ def test_alert_request(config):
     (request,) = fake.requests
     assert str(request.url) == f"https://api.sandbox.push.apple.com/3/device/{DEVICE}"
     assert request.headers["apns-id"] == RUN_ID
+    assert request.headers["apns-collapse-id"] == RUN_ID
     assert request.headers["apns-push-type"] == "alert"
     assert request.headers["apns-priority"] == "10"
     assert request.headers["apns-topic"] == "nl.irlabs.runsteady"

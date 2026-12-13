@@ -30,7 +30,7 @@ Pieces: the watch's background upload (K2c, watch diagnostics), `POST /run-ended
 2. Watch: long-press the tortoise → **Run ended upload**.
 3. The phone should sound within seconds: "Welcome back! How was your run? …"
 4. Watch log (Spike): `upload queued`, then `sent, N s after the end …: 200 {"delay_s": …, "pushes": [{"status": 200, …}]}`.
-5. Unlock and open Run Steady. The phone log (Push): `Delivered: id=… run=… id==run: yes`. **`NO` breaks the K4 plan**: note both values. Tapping it opens "Run not found" (the spike's run id has no run), which is expected.
+5. Unlock and open Run Steady. The phone log (Push): `Delivered: id=… run=… id==run: yes/NO`. First smoke test (2026-12-13, `apns-id` only): `NO`, the phone gave a random id. The push now also carries `apns-collapse-id` = run id: does the id match now? Note both values. Tapping it opens "Run not found" (the spike's run id has no run), which is expected.
 
 ## 2. Trials (phone locked, watch app suspended)
 
