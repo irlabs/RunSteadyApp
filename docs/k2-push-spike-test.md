@@ -12,11 +12,14 @@ Pieces: the watch's background upload (K2c, watch diagnostics), `POST /run-ended
    ```
    New: a **schema** step (creates `spike_devices` with the deploy key). Then check auth and the delay log (token from `deploy/dev.env`):
    ```bash
-   T=$(grep ^RUNSTEADY_SPIKE_TOKEN= deploy/dev.env | cut -d= -f2-)
-   curl -s https://api.runsteady.irlabs.nl/run-ended -H "Authorization: Bearer $T" -H 'Content-Type: application/json' \
-     -d "{\"run_id\":\"$(uuidgen)\",\"ended_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+   T=$(grep '^RUNSTEADY_SPIKE_TOKEN=' deploy/dev.env | cut -d= -f2-)
+   B="{\"run_id\":\"$(uuidgen)\",\"ended_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+   U=https://api.runsteady.irlabs.nl/run-ended
+   curl -s -w ' %{http_code}\n' $U -H 'Content-Type: application/json' -d "$B"                                 # no token
+   curl -s -w ' %{http_code}\n' $U -H 'Authorization: Bearer wrong' -H 'Content-Type: application/json' -d "$B" # wrong token
+   curl -s -w ' %{http_code}\n' $U -H "Authorization: Bearer $T" -H 'Content-Type: application/json' -d "$B"    # spike token
    ```
-   Expect `{"delay_s": 0.x, "devices": 0, "pushes": []}` (no phone registered yet). A 500 here, with `permission denied` or `relation … does not exist` in the logs, means the schema step didn't take.
+   (Quote the grep pattern: zsh reads a bare `^…` as a glob.) Expect `401`, `401`, then `{"delay_s": 0.x, "devices": 0, "pushes": []} 200` (no phone registered yet). A 500 here, with `permission denied` or `relation … does not exist` in the logs, means the schema step didn't take.
 2. `Shared/SpikeSecrets.plist` (gitignored) holds the spike token. Both apps need it; without it the logs say `no spike token`.
 3. Install on the iPhone and the **Series 11**: `scripts/deploy`, watch by the usual ritual.
 4. Phone: open Run Steady, allow notifications. Diagnostics (long-press the title on Today) → **Push (K2)** must say `Registered …xxxxxxxx (sandbox)`. If it doesn't, the log says why.
