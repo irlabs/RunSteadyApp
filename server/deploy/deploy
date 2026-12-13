@@ -61,6 +61,14 @@ wait_ready "sdb-sql database" "$DB_ID"
 DB_ENDPOINT=$(scwj sdb-sql database get "$DB_ID" | jq -r .endpoint)
 log "database $NAME ready"
 
+# --- Schema --------------------------------------------------------------------
+# schema.sql (idempotent) with the deploy key: it logs in as role_admin, the functions' runsteady-db
+# can't CREATE TABLE. Postgres user = application id of runsteady-deploy, password = its secret key.
+DEPLOY_APP_ID=${DEPLOY_APP_ID:-8ffd380f-c8e5-41ae-ba79-e8858c0d36d5}
+ADMIN_SECRET=$(command scw -p "$PROFILE" config get secret-key)
+log "schema"
+DATABASE_URL="${DB_ENDPOINT/postgres:\/\//postgres://$DEPLOY_APP_ID:$ADMIN_SECRET@}" uv run scripts/migrate.py
+
 # --- Secrets for the namespace -------------------------------------------------
 SECRETS=(
   "secret-environment-variables.0.key=APNS_KEY_P8"

@@ -34,6 +34,14 @@ struct WatchDiagnosticsView: View {
                     .accessibilityIdentifier("fakeRun")
                 Button("Delete test workouts") { spike.deleteAllTestWorkouts() }
             }
+            Section {
+                Button("Run ended upload") { RunEndedUpload.shared.start() }
+                    .accessibilityIdentifier("runEndedUpload")
+            } header: {
+                Text("Push (K2)")
+            } footer: {
+                Text("Background upload to the relay: fresh run id, end time now. The phone should get a push. Results in the log under Spike.")
+            }
             Section("Log") {
                 NavigationLink("Log (\(store.entries.count))") { WatchLogView() }
                     .accessibilityIdentifier("logLink")

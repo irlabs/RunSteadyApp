@@ -15,8 +15,8 @@ enum CheckInReminder {
             return
         }
         let content = UNMutableNotificationContent()
-        content.title = "How was your run?"
-        content.body = "Don't forget to check in with Steady."
+        content.title = NSString.localizedUserNotificationString(forKey: "checkin.reminder.title", arguments: nil)
+        content.body = NSString.localizedUserNotificationString(forKey: "checkin.reminder.body", arguments: nil)
         content.sound = .default
         content.userInfo = [RunRouter.sessionKey: record.id.uuidString]
         let when = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: remindAt)

@@ -4,6 +4,7 @@ import WatchConnectivity
 /// Hidden device-check screen (long-press the title on Today). Phase 0 spike, kept for later checks.
 struct PhoneDiagnosticsView: View {
     @ObservedObject private var store = DiagStore.shared
+    @ObservedObject private var push = PushRegistration.shared
     @Environment(\.dismiss) private var dismiss
     @State private var showWatchLog = false
     @State private var sharing: [URL]?
@@ -20,6 +21,17 @@ struct PhoneDiagnosticsView: View {
                     Text("Permissions (F1)")
                 } footer: {
                     Text("Asks for workouts, date of birth and effort score. Then recheck on the watch.")
+                }
+
+                Section {
+                    Text(push.status).font(.footnote)
+                        .accessibilityIdentifier("pushStatus")
+                    Button("Register again") { UIApplication.shared.registerForRemoteNotifications() }
+                    Button("Log delivered pushes") { PushRegistration.logDelivered() }
+                } header: {
+                    Text("Push (K2)")
+                } footer: {
+                    Text("Token to the relay (\(PushRegistration.environment)). Each push's id is logged with whether it equals the run id. Start a run-ended upload from the watch's diagnostics.")
                 }
 
                 Section {

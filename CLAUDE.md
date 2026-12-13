@@ -41,6 +41,7 @@ Run Steady: iPhone + standalone Apple Watch app for run-walk progression. Produc
 - Launch arguments: phone `-demoSeed YES` (in-memory sample history), `-demoOpenRun YES` (with demoSeed: as if the check-in notification was tapped), `-demoSameNext YES` (with demoSeed: the next session keeps its intervals, so the check-in ends with OK); watch `-timeScale <n>` (fast-forward), `-demoStage <i> -demoSession <n>`, `-inMemory YES`, `-useHealthKit YES` (Simulator defaults to simulated sensors), `-fakeRunOnLaunch YES` (diagnostics fake run 5 s after launch), `-welcomeDone YES|NO` (skip or force the first-launch welcome + permission prompts), `-demoAge <n>` (heart rate zones without a date of birth), `-demoGapDays <n>` (pretend the last run was n days ago: "Welcome back" step-back).
 - Hidden diagnostics (device checks, log): phone long-press the title on Today; watch long-press the tortoise. Device test steps: `docs/spike-test-instructions.md`.
 - LLM coach: copy `RunSteady/Secrets.example.plist` to `Secrets.plist` (gitignored) and add the key; without it a scripted coach is used.
+- K2 push spike: both apps read the relay token from `Shared/SpikeSecrets.plist` (gitignored, copy the `.example`; token = `RUNSTEADY_SPIKE_TOKEN` in `server/deploy/dev.env`). Device test: `docs/k2-push-spike-test.md`.
 
 ## Workflow
 - Keep overhead low. No GitHub issues needed.

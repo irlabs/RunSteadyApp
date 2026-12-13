@@ -21,7 +21,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // F11: effort scores waiting for their watch workout to reach Health.
         Task { await EffortWriter.shared.writePending() }
         observeLifecycle()
+        // K2b spike: the APNs token goes to the relay.
+        Task { @MainActor in PushRegistration.shared.start(application) }
         return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { @MainActor in PushRegistration.shared.didRegister(token: deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Task { @MainActor in PushRegistration.shared.didFail(error) }
     }
 
     private func observeLifecycle() {
@@ -37,6 +47,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
                 if label != "locked" && label != "unlocked" { Diag.phase = label }
                 Diag.log("App", "→ \(label)")
+                // K2: pushes that arrived while locked or in the background are only in Notification Center.
+                if label == "foreground" { PushRegistration.logDelivered() }
             }
         }
     }
@@ -60,12 +72,14 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         Diag.log("Notify", "Shown in foreground: \(notification.request.content.title)")
+        PushRegistration.logIfRemote(notification, "Shown in foreground")
         completionHandler([.banner, .list, .sound])
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         Diag.log("Notify", "Tapped: \(response.notification.request.content.title)")
+        PushRegistration.logIfRemote(response.notification, "Tapped")
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
            let id = RunRouter.sessionID(in: response.notification.request) {
             Task { @MainActor in RunRouter.shared.open(id) }

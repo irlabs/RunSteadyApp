@@ -12,6 +12,8 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
             WatchSpike.shared.receiveAck(id, kind: kind, path: path)
         }
         Connectivity.shared.activate()
+        // K2c: events of spike uploads that finished while the app wasn't running.
+        RunEndedUpload.shared.reconnect()
         // Scripted checks (paired Simulators): -fakeRunOnLaunch YES sends a fake run a few seconds after launch.
         if UserDefaults.standard.bool(forKey: "fakeRunOnLaunch") {
             Task { @MainActor in
@@ -37,7 +39,12 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
     func handle(_ backgroundTasks: Set<WKRefreshBackgroundTask>) {
         for task in backgroundTasks {
             Diag.log("App", "Background task: \(type(of: task))")
-            task.setTaskCompletedWithSnapshot(false)
+            if let upload = task as? WKURLSessionRefreshBackgroundTask,
+               upload.sessionIdentifier == RunEndedUpload.identifier {
+                RunEndedUpload.shared.hold(upload) // completed once the session's events are in
+            } else {
+                task.setTaskCompletedWithSnapshot(false)
+            }
         }
     }
 }

@@ -1,0 +1,10 @@
+/* Check-in notification texts. Used by the local notifications and, by key (loc-key), by the
+   relay's pushes (server/src/runsteady_server/push_relay/handler.py): keep the keys in step. */
+
+/* Posted when a run arrives (phone) or the watch reports its end (push). */
+"checkin.prompt.title" = "Welcome back!";
+"checkin.prompt.body" = "How was your run? Three quick questions from Steady on your iPhone.";
+
+/* One reminder when the check-in waits (K1 local, K3 push). */
+"checkin.reminder.title" = "How was your run?";
+"checkin.reminder.body" = "Don't forget to check in with Steady.";
