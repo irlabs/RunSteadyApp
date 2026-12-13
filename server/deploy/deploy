@@ -1,5 +1,5 @@
 #!/bin/bash
-# Deploy the backend to Scaleway (K0c). Idempotent: finds resources by name, creates what's missing, updates the rest.
+# Deploy the backend to Scaleway (K0c, O5). Idempotent: finds resources by name, creates what's missing, updates the rest.
 #
 #   deploy/deploy dev            package + deploy namespace runsteady-dev
 #   deploy/deploy dev --no-package
@@ -115,8 +115,15 @@ ensure_function() {
   echo "$id"
 }
 
-RELAY_ID=$(ensure_function push-relay push_relay.handle public)
-CRON_FN_ID=$(ensure_function push-cron push_relay.handle_cron private)
+API_ID=$(ensure_function api api.handle public)
+CRON_FN_ID=$(ensure_function push-cron api.handle_cron private)
+
+# Before the merge into `api` (O5) the HTTP routes lived in `push-relay`.
+OLD_ID=$(scwj function function list namespace-id="$NS_ID" | jq -r '.[] | select(.name=="push-relay") | .id')
+if [[ -n $OLD_ID ]]; then
+  log "delete obsolete function push-relay"
+  scwj function function delete "$OLD_ID" > /dev/null
+fi
 
 CRON_ID=$(scwj function cron list function-id="$CRON_FN_ID" | jq -r '.[0].id // empty')
 if [[ -z $CRON_ID ]]; then
@@ -126,7 +133,35 @@ else
   scwj function cron update "$CRON_ID" schedule="$CRON_SCHEDULE" args='{}' > /dev/null
 fi
 
+# --- Custom domain -------------------------------------------------------------
+# The api function carries exactly the hostname in API_HOSTNAME (deploy/<env>.env), or none.
+# A hostname binds to one function only: to move it (dev → prod), take it out of dev.env and
+# rerun dev first. Scaleway checks the CNAME and then issues the TLS certificate itself.
+API_DOMAIN=$(scwj function function get "$API_ID" | jq -r .domain_name)
+BINDINGS=$(scwj function domain list function-id="$API_ID")
+for id in $(jq -r --arg h "${API_HOSTNAME:-}" '.[] | select(.hostname != $h) | .id' <<< "$BINDINGS"); do
+  log "remove domain binding $(jq -r --arg i "$id" '.[] | select(.id==$i) | .hostname' <<< "$BINDINGS")"
+  scwj function domain delete "$id" > /dev/null
+done
+if [[ -n ${API_HOSTNAME:-} ]]; then
+  if ! jq -e --arg h "$API_HOSTNAME" '.[] | select(.hostname==$h)' <<< "$BINDINGS" > /dev/null; then
+    # Ask a public resolver: the Mac caches the "no such name" from before the record existed.
+    CNAME=$(dig +short @1.1.1.1 CNAME "$API_HOSTNAME" | sed 's/\.$//')
+    if [[ $CNAME == "$API_DOMAIN" ]]; then
+      log "bind $API_HOSTNAME"
+      scwj function domain create function-id="$API_ID" hostname="$API_HOSTNAME" > /dev/null
+    else
+      log "DNS first (Intention panel): $API_HOSTNAME CNAME $API_DOMAIN (now: '${CNAME:-none}'), then rerun"
+    fi
+  fi
+  scwj function domain list function-id="$API_ID" \
+    | jq -r '.[] | "▸ domain \(.hostname): \(.status) \(.error_message // "")"' >&2
+fi
+
 # --- Check ---------------------------------------------------------------------
-RELAY_URL=https://$(scwj function function get "$RELAY_ID" | jq -r .domain_name)
-log "push-relay: $RELAY_URL"
-curl -fsS "$RELAY_URL/health" && echo
+log "api: https://$API_DOMAIN"
+curl -fsS "https://$API_DOMAIN/health" && echo
+if [[ -n ${API_HOSTNAME:-} ]]; then
+  curl -fsS --max-time 10 "https://$API_HOSTNAME/health" && echo \
+    || log "https://$API_HOSTNAME not answering yet (DNS or certificate still pending?)"
+fi

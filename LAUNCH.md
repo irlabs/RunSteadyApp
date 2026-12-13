@@ -24,9 +24,10 @@ What has to happen before Run Steady goes live for real, paying users. Developme
 - [ ] O3. **App Store Small Business Program**: 15% commission instead of 30%. Apply once the Paid Apps Agreement is active *(verify)*.
 - [x] O4. **Name check**: App Store record "Run Steady" created (bundle ID `nl.irlabs.runsteady`, primary language English (U.K.)). Trademark search 2026-12-01: nothing in BOIP; only non-exact, unrelated matches in TMview.
 - [ ] O5. **Domain + support email** (also needed for the website and App Store URLs). Decided 2026-12-13: stays under irlabs.nl (DNS at Intention). `runsteady.irlabs.nl` = static site on the existing irlabs host (87.239.9.35, Let's Encrypt there); `api.runsteady.irlabs.nl` = CNAME to one public Scaleway `api` function (coach proxy + push relay merged; custom domain is per function), TLS by Scaleway. Waitlist (W2) = `POST /waitlist` on that API, stored in the Serverless SQL DB.
-  - [ ] DNS: explicit A/AAAA for `runsteady` (the `*` wildcard stops covering it once `api.runsteady` exists).
+  - [x] DNS: explicit A/AAAA for `runsteady` (the `*` wildcard stops covering it once `api.runsteady` exists).
   - [x] Subdomain in the Intention panel; covered by the `*.irlabs.nl` Let's Encrypt cert. Web root `p19231@s935.whserver.nl:domains/runsteady.irlabs.nl/public_html/` (SSH + rsync, IP allowlist in the panel; same as `~/Projects/IRLabsite/scripts/deploy.sh`).
-  - [ ] Merge functions into `api`, deploy, CNAME `api.runsteady`, add custom domain in Scaleway (deploy script).
+  - [x] Merge functions into `api`; `deploy/deploy` binds `API_HOSTNAME` (2026-12-13).
+  - [x] Deploy, CNAME `api.runsteady` in Intention, rerun to bind (steps in server/deploy/README.md). Done 2026-12-13: /health 200, POST /coach 401.
   - [ ] Support email address.
 - [ ] O6. **China mainland**: exclude in Pricing and Availability (the AI coach would need an AIGC filing and a security assessment there).
 

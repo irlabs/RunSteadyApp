@@ -5,11 +5,7 @@ Logs leave out message content.
 """
 
 from ..auth import require_caller
-from ..http import Event, Response, Route, dispatch, json_body, json_response
-
-
-def _health(_event: Event) -> Response:
-    return json_response(200, {"ok": True, "service": "coach-proxy"})
+from ..http import Event, Response, Route, json_body, json_response
 
 
 def _coach(event: Event) -> Response:
@@ -20,10 +16,5 @@ def _coach(event: Event) -> Response:
 
 
 ROUTES: dict[tuple[str, str], Route] = {
-    ("GET", "/health"): _health,
     ("POST", "/coach"): _coach,
 }
-
-
-def handle(event: Event, _context: dict) -> Response:
-    return dispatch(event, ROUTES)

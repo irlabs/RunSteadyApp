@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build dist/functions.zip for Scaleway Functions (one zip, several functions).
-#   zip root:  coach_proxy.py, push_relay.py   (handlers "coach_proxy.handle", ...)
+#   zip root:  api.py   (handlers "api.handle", "api.handle_cron")
 #   package/:  runsteady_server + runtime deps, built for Linux
 # Scaleway adds package/ to the import path (verify on first deploy).
 set -euo pipefail

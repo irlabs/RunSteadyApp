@@ -10,11 +10,7 @@ no health data, deleted after a day (K5).
 """
 
 from ..auth import require_caller
-from ..http import Event, Response, Route, dispatch, json_body, json_response
-
-
-def _health(_event: Event) -> Response:
-    return json_response(200, {"ok": True, "service": "push-relay"})
+from ..http import Event, Response, Route, json_body, json_response
 
 
 def _not_yet(event: Event) -> Response:
@@ -25,18 +21,13 @@ def _not_yet(event: Event) -> Response:
 
 
 ROUTES: dict[tuple[str, str], Route] = {
-    ("GET", "/health"): _health,
     ("POST", "/register"): _not_yet,
     ("POST", "/run-ended"): _not_yet,
     ("POST", "/checkin-done"): _not_yet,
 }
 
 
-def handle(event: Event, _context: dict) -> Response:
-    return dispatch(event, ROUTES)
-
-
 def handle_cron(_event: Event, _context: dict) -> Response:
-    """Entry point for the CRON trigger (separate function, same zip)."""
+    """Entry point for the CRON trigger (function `push-cron`, same zip)."""
     # TODO(K3): send reminder pushes that are due and not cancelled.
     return json_response(200, {"sent": 0})

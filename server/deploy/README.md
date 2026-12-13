@@ -8,7 +8,7 @@ cp deploy/env.example deploy/dev.env     # once; fill in, gitignored
 deploy/deploy dev                        # from server/; --no-package to skip the zip build
 ```
 
-Run it in your own terminal (Claude's sandboxed shell can't read `~/.config/scw`). It finds everything by name, creates what's missing and updates the rest, so a rerun is safe. A full run takes a few minutes (mostly the function builds). At the end it prints the push-relay URL and calls `/health`.
+Run it in your own terminal (Claude's sandboxed shell can't read `~/.config/scw`). It finds everything by name, creates what's missing and updates the rest, so a rerun is safe. A full run takes a few minutes (mostly the function builds). At the end it prints the api URL and calls `/health` (also on `API_HOSTNAME`, if set).
 
 Per environment (`runsteady-<env>`):
 
@@ -16,16 +16,21 @@ Per environment (`runsteady-<env>`):
 |---|---|
 | Serverless SQL Database `runsteady-<env>` | CPU 0–1 (idle costs storage only) |
 | Namespace `runsteady-<env>` | env: `RUNSTEADY_ENV`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`; secret env: `APNS_KEY_P8` (base64 of the .p8), `RUNSTEADY_SPIKE_TOKEN`, `DATABASE_URL` (once `DB_APP_*` is set) |
-| Function `push-relay` | `push_relay.handle`, public, scale 0–1, 256 MB, 30 s |
-| Function `push-cron` | `push_relay.handle_cron`, private, same limits; cron `reminders` every 5 min |
+| Function `api` | `api.handle`, public, scale 0–1, 256 MB, 30 s; all HTTP routes (coach proxy + push relay); custom domain `API_HOSTNAME` |
+| Function `push-cron` | `api.handle_cron`, private, same limits; cron `reminders` every 5 min |
 
-All functions come from one `dist/functions.zip` (`scripts/package`), runtime `python312`. `coach-proxy` (`coach_proxy.handle`) joins with C1.
+All functions come from one `dist/functions.zip` (`scripts/package`), runtime `python312`. One HTTP function because Scaleway binds a custom domain to a single function; services only export `ROUTES`, merged in `runsteady_server/api.py`. The script deletes the old `push-relay` function (before O5) if it still exists.
 
 Secrets: Scaleway's secret environment variables on the namespace (encrypted, set by the script), not Secret Manager. Locally they come from `server/.env` (APNs) and `deploy/<env>.env` (spike token, DB key), both gitignored.
 
 **DB access**: the functions log in with their own IAM application `runsteady-db` (create by hand, the deploy key can't manage IAM): policy on project `runsteady` with `ServerlessSQLDatabaseDataReadWrite` (Postgres role `role_readwrite`), an API key, its application id and secret into `deploy/<env>.env`. Schema changes run with the deploy key (admin), not from the functions (K3a).
 
-Dev push-relay URL: `https://runsteadydevgqz4idsc-push-relay.functions.fnc.fr-par.scw.cloud`
+**Custom domain** (O5): `api.runsteady.irlabs.nl`, for now on dev (`API_HOSTNAME` in `deploy/dev.env`), moves to prod with K3f. The function then carries exactly that hostname; bindings for other names are removed.
+1. Deploy once: the script prints the CNAME target (the api function's `…functions.fnc.fr-par.scw.cloud` name).
+2. Intention panel → Instellingen → DNS beheer: `api.runsteady` · CNAME · that target.
+3. Rerun `deploy/deploy dev --no-package`: it checks the CNAME, binds the hostname, and Scaleway issues the TLS certificate (status shows `pending` until then).
+
+To move it to prod: empty `API_HOSTNAME` in `dev.env`, rerun dev, set it in `prod.env`, point the CNAME at the prod api function, rerun prod. The app keeps the same URL.
 
 ## One-time account setup (K0a)
 

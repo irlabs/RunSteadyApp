@@ -11,6 +11,7 @@ src/runsteady_server/
   auth.py            deny by default; install secret / App Attest later
   coach_proxy/       LLM proxy, key only on the server
   push_relay/        APNs "check-in waiting" push + reminder (CRON)
+  api.py             the one HTTP function: merges every service's ROUTES (api.runsteady.irlabs.nl)
 entrypoints/         zip-root modules Scaleway points its handlers at
 tests/               pytest
 scripts/serve.py     run one function locally (Scaleway runtime emulation)
@@ -25,7 +26,7 @@ cd server
 uv sync                                   # venv + dev deps
 cp .env.example .env                      # local settings, gitignored
 uv run pytest
-uv run scripts/serve.py coach-proxy       # http://localhost:8080
+uv run scripts/serve.py                   # api on http://localhost:8080
 curl localhost:8080/health
 scripts/package                           # dist/functions.zip
 ```

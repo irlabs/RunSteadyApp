@@ -1,7 +1,7 @@
-"""Run one function locally with Scaleway's runtime emulation.
+"""Run the api function locally with Scaleway's runtime emulation.
 
-    uv run scripts/serve.py coach-proxy        # http://localhost:8080
-    uv run scripts/serve.py push-relay --port 8081
+    uv run scripts/serve.py                    # http://localhost:8080
+    uv run scripts/serve.py --port 8081
 
 Reads server/.env (gitignored) into the environment first.
 Simulator reaches it at localhost; a real device at this Mac's LAN IP.
@@ -13,10 +13,7 @@ from pathlib import Path
 
 from scaleway_functions_python import local
 
-from runsteady_server.coach_proxy.handler import handle as coach_proxy
-from runsteady_server.push_relay.handler import handle as push_relay
-
-FUNCTIONS = {"coach-proxy": coach_proxy, "push-relay": push_relay}
+from runsteady_server.api import handle
 
 
 def load_env(path: Path) -> None:
@@ -31,11 +28,10 @@ def load_env(path: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("function", choices=FUNCTIONS)
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
     load_env(Path(__file__).resolve().parent.parent / ".env")
-    local.serve_handler(FUNCTIONS[args.function], port=args.port)
+    local.serve_handler(handle, port=args.port)
 
 
 if __name__ == "__main__":
