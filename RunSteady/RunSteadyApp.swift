@@ -262,6 +262,7 @@ final class AppModel: ObservableObject {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: record.id.uuidString, content: content, trigger: nil)) { error in
             Diag.log("Notify", "Check-in prompt for \(record.shortID) (app \(Diag.phase)): \(error.map { "failed: \($0.localizedDescription)" } ?? "ok")")
         }
+        CheckInReminder.schedule(for: record)
         NotificationDelegate.logSettings()
     }
 }
@@ -270,7 +271,7 @@ final class AppModel: ObservableObject {
 @MainActor
 final class RunRouter: ObservableObject {
     static let shared = RunRouter()
-    static let sessionKey = "sessionID"
+    nonisolated static let sessionKey = "sessionID"
 
     struct Request: Identifiable, Equatable { let id: UUID }
     @Published var request: Request?

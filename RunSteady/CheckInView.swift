@@ -271,6 +271,7 @@ struct CheckInView: View {
         let typed = typedAnswers
         if !typed.isEmpty { checkIn.note = typed.map(\.text).joined(separator: " ") }
         session.checkIn = checkIn
+        CheckInReminder.cancel(for: session.id)
         // H13: a "Keep mine" holds for the check-in it was given in. A new run asks again, else a
         // declined step-up has the same key forever and is never offered again.
         let stored = model.storedPlan
