@@ -180,7 +180,7 @@ Goal: the phone announces the check-in (with sound) as soon as the watch is back
 ### Decisions (interview 2026-12-13)
 
 - **Order:** spike first (K2: the watch upload plus a real push, end to end), go/no-go, then the full relay (K3). K1 (local reminder) alongside. Scope is end to end: server, phone and watch.
-- **Infra:** Scaleway `fr-par` (Paris; Serverless SQL Database isn't offered in `nl-ams`), deployed with `scw` CLI scripts in `server/deploy/`. Storage is a Serverless SQL Database (Postgres). A CRON function every ~5 min sends due reminders and purges old rows. Default function URLs for now (no domain yet, O5).
+- **Infra:** Scaleway `fr-par` (Paris; Serverless SQL Database isn't offered in `nl-ams`), deployed with `scw` CLI scripts in `server/deploy/`. Storage is a Serverless SQL Database (Postgres). A CRON function every ~5 min sends due reminders and purges old rows. One public function `api` at `api.runsteady.irlabs.nl` (O5).
 - **Spike auth:** dev namespace only, a static spike token in the gitignored `Secrets.plist` and the server env. The spike uses the real routes (`/register`, `/run-ended`), so little of it is thrown away.
 - **Install credentials (K3):** the phone generates an install id and a random secret (Keychain) and registers on first use. The server stores only a hash of the secret. The watch gets both via application context. Requests send the secret as a bearer token over TLS. Rate limit per install and global. App Attest stays in A1.
 - **No double notification (K4):** the push uses `apns-id` = run id. When the phone gets the run itself, it skips its own notification if one with that identifier is already delivered. Assumption to verify in K2: a remote notification's request identifier is its `apns-id`.

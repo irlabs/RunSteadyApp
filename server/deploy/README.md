@@ -23,7 +23,7 @@ All functions come from one `dist/functions.zip` (`scripts/package`), runtime `p
 
 Secrets: Scaleway's secret environment variables on the namespace (encrypted, set by the script), not Secret Manager. Locally they come from `server/.env` (APNs) and `deploy/<env>.env` (spike token, DB key), both gitignored.
 
-**DB access**: the functions log in with their own IAM application `runsteady-db` (create by hand, the deploy key can't manage IAM): policy on project `runsteady` with `ServerlessSQLDatabaseDataReadWrite` (Postgres role `role_readwrite`), an API key, its application id and secret into `deploy/<env>.env`. Schema changes run with the deploy key (admin), not from the functions (K3a).
+**DB access**: the functions log in with their own IAM application `runsteady-db` (create by hand, the deploy key can't manage IAM): policy on project `runsteady` with `ServerlessSQLDatabaseDataReadWrite` (Postgres role `role_readwrite`), an API key, its application id and secret into `deploy/<env>.env`. Schema changes run with the deploy key, not from the functions (K3a): Postgres user = application id of `runsteady-deploy` (`8ffd380f-c8e5-41ae-ba79-e8858c0d36d5`, not secret; the key can't look it up itself), password = `scw -p runsteady config get secret-key`. Checked 2026-12-13: it logs in as `role_admin` and may `CREATE TABLE`; `runsteady-db` is refused (permission denied for schema public).
 
 **Custom domain** (O5): `api.runsteady.irlabs.nl`, for now on dev (`API_HOSTNAME` in `deploy/dev.env`), moves to prod with K3f. The function then carries exactly that hostname; bindings for other names are removed.
 1. Deploy once: the script prints the CNAME target (the api function's `…functions.fnc.fr-par.scw.cloud` name).
