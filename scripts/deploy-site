@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+#
+# Sync site/ to https://runsteady.irlabs.nl (Intention hosting, same server
+# as irlabs.nl; see ~/Projects/IRLabsite/scripts/deploy.sh).
+#
+#   scripts/deploy-site          preview the changes, ask, upload
+#   scripts/deploy-site --yes    skip the question
+#
+# Deploys site/ from the last commit, never the working tree, so the live
+# site matches a commit (https://runsteady.irlabs.nl/version.txt).
+# SSH needs your current IP on the allowlist in the Intention panel.
+
+set -euo pipefail
+
+HOST="s935.whserver.nl"
+SSH_USER="p19231"
+REMOTE_DIR="domains/runsteady.irlabs.nl/public_html"
+
+cd "$(dirname "$0")/.."
+
+ASSUME_YES=false
+[[ "${1:-}" == "--yes" ]] && ASSUME_YES=true
+
+if ! ssh -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$HOST" true 2>/dev/null; then
+  echo "Cannot log in to $SSH_USER@$HOST over SSH."
+  echo "If ssh says 'Connection refused', add this IP to the allowlist in the panel:"
+  echo "  IPv4: $(curl -4 -s --max-time 5 https://ifconfig.me || echo none)"
+  echo "  IPv6: $(curl -6 -s --max-time 5 https://ifconfig.me || echo none)"
+  exit 1
+fi
+
+if [[ -n "$(git status --porcelain -- site)" ]]; then
+  echo "Warning: uncommitted changes in site/, these will NOT be deployed:"
+  git status --short -- site
+  echo
+fi
+echo "Deploying site/ from $(git rev-parse --short HEAD): $(git log -1 --format=%s)"
+
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+git archive HEAD site | tar -x -C "$OUT"
+git rev-parse HEAD > "$OUT/site/version.txt"
+
+sync() {
+  rsync -rlz --checksum --delete --itemize-changes "$@" "$OUT/site/" "$SSH_USER@$HOST:$REMOTE_DIR/"
+}
+
+echo; echo "Changes (dry run):"
+sync --dry-run
+if ! $ASSUME_YES; then
+  read -r -p "Upload these changes? [y/N] " answer
+  [[ "$answer" == [yY] ]] || exit 1
+fi
+sync
+echo; echo "Deployed: https://runsteady.irlabs.nl/"

@@ -1,0 +1,12 @@
+# Served by Intention (s935.whserver.nl). Canonical host is https://runsteady.irlabs.nl.
+
+RewriteEngine On
+
+# http -> https.
+RewriteCond %{HTTPS} off
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+# Pretty URLs: /privacy serves privacy.html.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME}.html -f
+RewriteRule ^(.+?)/?$ $1.html [L]

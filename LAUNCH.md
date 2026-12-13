@@ -23,7 +23,11 @@ What has to happen before Run Steady goes live for real, paying users. Developme
 - [ ] O2c. **DSA trader status** (App Store Connect → Business). Address, phone and email become public on the EU App Store. Do it after the address change; consider a business phone and email.
 - [ ] O3. **App Store Small Business Program**: 15% commission instead of 30%. Apply once the Paid Apps Agreement is active *(verify)*.
 - [x] O4. **Name check**: App Store record "Run Steady" created (bundle ID `nl.irlabs.runsteady`, primary language English (U.K.)). Trademark search 2026-12-01: nothing in BOIP; only non-exact, unrelated matches in TMview.
-- [ ] O5. **Domain + support email** (also needed for the website and App Store URLs).
+- [ ] O5. **Domain + support email** (also needed for the website and App Store URLs). Decided 2026-12-13: stays under irlabs.nl (DNS at Intention). `runsteady.irlabs.nl` = static site on the existing irlabs host (87.239.9.35, Let's Encrypt there); `api.runsteady.irlabs.nl` = CNAME to one public Scaleway `api` function (coach proxy + push relay merged; custom domain is per function), TLS by Scaleway. Waitlist (W2) = `POST /waitlist` on that API, stored in the Serverless SQL DB.
+  - [ ] DNS: explicit A/AAAA for `runsteady` (the `*` wildcard stops covering it once `api.runsteady` exists).
+  - [x] Subdomain in the Intention panel; covered by the `*.irlabs.nl` Let's Encrypt cert. Web root `p19231@s935.whserver.nl:domains/runsteady.irlabs.nl/public_html/` (SSH + rsync, IP allowlist in the panel; same as `~/Projects/IRLabsite/scripts/deploy.sh`).
+  - [ ] Merge functions into `api`, deploy, CNAME `api.runsteady`, add custom domain in Scaleway (deploy script).
+  - [ ] Support email address.
 - [ ] O6. **China mainland**: exclude in Pricing and Availability (the AI coach would need an AIGC filing and a security assessment there).
 
 ## Coach model and harness
@@ -94,7 +98,7 @@ Not legal advice; get the medical-device question (L4) checked by someone who kn
 
 ## Website and marketing
 
-- [ ] W1. **One-page site**: what Run Steady is, screenshots, App Store link. Also hosts the privacy policy, terms and support page.
+- [ ] W1. **One-page site** (`site/`, placeholder; deploy `scripts/deploy-site`): what Run Steady is, screenshots, App Store link. Also hosts the privacy policy, terms and support page.
 - [ ] W2. **Waitlist** form (privacy-friendly) for TestFlight testers and the launch.
 - [ ] W3. **LinkedIn post**.
 - [ ] W4. Short video of the watch timer and the check-in.
