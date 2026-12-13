@@ -26,12 +26,12 @@ struct PhoneDiagnosticsView: View {
                 Section {
                     Text(push.status).font(.footnote)
                         .accessibilityIdentifier("pushStatus")
-                    Button("Register again") { UIApplication.shared.registerForRemoteNotifications() }
-                    Button("Log delivered pushes") { PushRegistration.logDelivered() }
+                    Button("Register again") { push.registerAgain() }
+                    Button("Log delivered notifications") { PushRegistration.logDelivered() }
                 } header: {
-                    Text("Push (K2)")
+                    Text("Push relay (K3)")
                 } footer: {
-                    Text("Token to the relay (\(PushRegistration.environment)). Each push's id is logged with whether it equals the run id. Start a run-ended upload from the watch's diagnostics.")
+                    Text("Install credentials and the APNs token (\(PushRegistration.environment)) to \(Relay.api.host() ?? "?"); the watch gets the credentials with the plan. Test push: \"Run ended upload\" in the watch's diagnostics. Log lines under Push and Notify.")
                 }
 
                 Section {

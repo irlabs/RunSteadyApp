@@ -7,11 +7,17 @@ import UserNotifications
 /// the check-in is finished at the plan choice, not when the answers are saved).
 /// K1b: once the check-in is started, the same reminder (same id and time) says "finish" instead.
 enum CheckInReminder {
-    static func schedule(for record: SessionRecord, now: Date = .now) {
+    /// - Parameter delivered: identifiers in Notification Center. The relay's reminder push (K3c, same
+    ///   identifier) may be there already; then the phone adds no second one.
+    static func schedule(for record: SessionRecord, delivered: Set<String> = [], now: Date = .now) {
         // The record has no end time; start + moving time is close enough for a 2 h reminder.
         let runEnd = record.startedAt.addingTimeInterval(TimeInterval(record.duration))
         let remindAt = ReminderRule.remindAt(runEnd: runEnd)
         let id = ReminderRule.identifier(for: record.id)
+        guard !delivered.contains(id) else {
+            Diag.log("Notify", "Reminder for \(record.shortID) skipped: the relay's reminder is already there")
+            return
+        }
         guard remindAt > now else {
             Diag.log("Notify", "Reminder for \(record.shortID) skipped: due \(remindAt.formatted(date: .omitted, time: .shortened)) already passed")
             return
@@ -51,11 +57,13 @@ enum CheckInReminder {
         }
     }
 
+    /// Also removes the relay's reminder push from Notification Center (same identifier, K3c).
     static func cancel(for sessionID: UUID) {
-        let id = ReminderRule.identifier(for: sessionID)
+        // Before K3 the identifier had the run id in uppercase; those may still be pending.
+        let ids = [ReminderRule.identifier(for: sessionID), "reminder-\(sessionID.uuidString)"]
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [id])
-        center.removeDeliveredNotifications(withIdentifiers: [id])
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        center.removeDeliveredNotifications(withIdentifiers: ids)
         Diag.log("Notify", "Reminder for \(sessionID.short) removed (next session chosen)")
     }
 

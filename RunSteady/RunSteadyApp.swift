@@ -96,6 +96,8 @@ final class AppModel: ObservableObject {
         // Effort scores waiting for their workout: on their own, not behind the requests (AppDelegate
         // starts them at launch too).
         Task { await EffortWriter.shared.writePending() }
+        // K3d: "received" reports that didn't get through yet.
+        Task { await RunReceipts.shared.flush() }
     }
 
     func recheckWatch() { Connectivity.shared.refreshWatchState() }
@@ -255,17 +257,35 @@ final class AppModel: ObservableObject {
             return
         }
         Store.upsert(record, in: container.mainContext)
-        let content = UNMutableNotificationContent()
-        // Same keys as the relay's push (K2/K3), so both say the same.
-        content.title = NSString.localizedUserNotificationString(forKey: "checkin.prompt.title", arguments: nil)
-        content.body = NSString.localizedUserNotificationString(forKey: "checkin.prompt.body", arguments: nil)
-        content.sound = .default
-        // G4: tapping it opens this run's summary.
-        content.userInfo = [RunRouter.sessionKey: record.id.uuidString]
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: record.id.uuidString, content: content, trigger: nil)) { error in
-            Diag.log("Notify", "Check-in prompt for \(record.shortID) (app \(Diag.phase)): \(error.map { "failed: \($0.localizedDescription)" } ?? "ok")")
+        // K3d first: when this reaches the relay before the watch's upload, there's no push at all.
+        RunReceipts.shared.report(record.id)
+        Task { await announce(record) }
+    }
+
+    /// The check-in prompt and its reminder, unless the relay's push already announced the run
+    /// (K4: the push's identifier is the run id, lowercase, and so is the local one's).
+    private func announce(_ record: SessionRecord) async {
+        let center = UNUserNotificationCenter.current()
+        let delivered = Set(await center.deliveredNotifications().map(\.request.identifier))
+        let id = ReminderRule.promptIdentifier(for: record.id)
+        if delivered.contains(id) {
+            Diag.log("Notify", "Check-in prompt for \(record.shortID) skipped: the relay's push is already there")
+        } else {
+            let content = UNMutableNotificationContent()
+            // Same keys as the relay's push (K2/K3), so both say the same.
+            content.title = NSString.localizedUserNotificationString(forKey: "checkin.prompt.title", arguments: nil)
+            content.body = NSString.localizedUserNotificationString(forKey: "checkin.prompt.body", arguments: nil)
+            content.sound = .default
+            // G4: tapping it opens this run's summary.
+            content.userInfo = [RunRouter.sessionKey: record.id.uuidString]
+            do {
+                try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+                Diag.log("Notify", "Check-in prompt for \(record.shortID) (app \(Diag.phase)): ok")
+            } catch {
+                Diag.log("Notify", "Check-in prompt for \(record.shortID) (app \(Diag.phase)): failed: \(error.localizedDescription)")
+            }
         }
-        CheckInReminder.schedule(for: record)
+        CheckInReminder.schedule(for: record, delivered: delivered)
         NotificationDelegate.logSettings()
     }
 }
@@ -287,7 +307,7 @@ final class RunRouter: ObservableObject {
     /// The session id a check-in notification carries. Older ones only had it as their identifier.
     nonisolated static func sessionID(in request: UNNotificationRequest) -> UUID? {
         if let id = (request.content.userInfo[sessionKey] as? String).flatMap(UUID.init(uuidString:)) { return id }
-        return UUID(uuidString: request.identifier)
+        return ReminderRule.runID(inPromptIdentifier: request.identifier)
     }
 }
 

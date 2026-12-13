@@ -20,6 +20,14 @@ public enum ReminderRule {
         return calendar.date(bySettingHour: morningHour, minute: 0, second: 0, of: morningDay) ?? candidate
     }
 
-    /// The local notification's identifier, so it can be removed once the check-in is answered.
-    public static func identifier(for runID: UUID) -> String { "reminder-\(runID.uuidString)" }
+    /// The reminder's notification identifier, so it can be removed once the check-in is answered.
+    /// Lowercase like the relay's (`apns-collapse-id` = `reminder-<run id>` becomes the identifier on
+    /// the phone, K4), so the local reminder and the pushed one are recognisably the same.
+    public static func identifier(for runID: UUID) -> String { "reminder-\(promptIdentifier(for: runID))" }
+
+    /// The check-in prompt's identifier: the run id, lowercase, as the relay's push carries it.
+    public static func promptIdentifier(for runID: UUID) -> String { runID.uuidString.lowercased() }
+
+    /// The run a check-in prompt is about, from its identifier (either case); nil for anything else.
+    public static func runID(inPromptIdentifier identifier: String) -> UUID? { UUID(uuidString: identifier) }
 }

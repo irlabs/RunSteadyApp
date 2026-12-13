@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // F11: effort scores waiting for their watch workout to reach Health.
         Task { await EffortWriter.shared.writePending() }
         observeLifecycle()
-        // K2b spike: the APNs token goes to the relay.
+        // K3d: the APNs token goes to the relay, the install credentials to the watch.
         Task { @MainActor in PushRegistration.shared.start(application) }
         return true
     }
@@ -71,8 +71,21 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        // K4: a push about a run this phone already announced itself adds nothing.
+        if notification.request.trigger is UNPushNotificationTrigger,
+           let runID = RunRouter.sessionID(in: notification.request) {
+            Task { @MainActor in
+                if RunReceipts.shared.has(runID) {
+                    PushRegistration.logIfRemote(notification, "Not shown (phone has the run)")
+                    completionHandler([])
+                } else {
+                    PushRegistration.logIfRemote(notification, "Shown in foreground")
+                    completionHandler([.banner, .list, .sound])
+                }
+            }
+            return
+        }
         Diag.log("Notify", "Shown in foreground: \(notification.request.content.title)")
-        PushRegistration.logIfRemote(notification, "Shown in foreground")
         completionHandler([.banner, .list, .sound])
     }
 

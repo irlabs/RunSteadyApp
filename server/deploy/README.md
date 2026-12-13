@@ -15,15 +15,15 @@ Per environment (`runsteady-<env>`):
 | Resource | Settings |
 |---|---|
 | Serverless SQL Database `runsteady-<env>` | CPU 0–1 (idle costs storage only) |
-| Namespace `runsteady-<env>` | env: `RUNSTEADY_ENV`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`; secret env: `APNS_KEY_P8` (base64 of the .p8), `RUNSTEADY_SPIKE_TOKEN`, `DATABASE_URL` (once `DB_APP_*` is set) |
+| Namespace `runsteady-<env>` | env: `RUNSTEADY_ENV`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`; secret env: `APNS_KEY_P8` (base64 of the .p8), `DATABASE_URL` (once `DB_APP_*` is set) |
 | Function `api` | `api.handle`, public, scale 0–1, 256 MB, 30 s; all HTTP routes (coach proxy + push relay); custom domain `API_HOSTNAME` |
 | Function `push-cron` | `api.handle_cron`, private, same limits; cron `reminders` every 5 min |
 
 All functions come from one `dist/functions.zip` (`scripts/package`), runtime `python312`. One HTTP function because Scaleway binds a custom domain to a single function; services only export `ROUTES`, merged in `runsteady_server/api.py`. The script deletes the old `push-relay` function (before O5) if it still exists.
 
-Secrets: Scaleway's secret environment variables on the namespace (encrypted, set by the script), not Secret Manager. Locally they come from `server/.env` (APNs) and `deploy/<env>.env` (spike token, DB key), both gitignored.
+Secrets: Scaleway's secret environment variables on the namespace (encrypted, set by the script), not Secret Manager. Locally they come from `server/.env` (APNs) and `deploy/<env>.env` (DB key, hostname), both gitignored. The K2 spike token is gone (K3b); a namespace deployed before still carries `RUNSTEADY_SPIKE_TOKEN`, which nothing reads (remove it in the console if you like).
 
-**Schema**: every run applies `schema.sql` (`scripts/migrate.py`) with the deploy key, before the functions.
+**Schema**: every run applies the migrations in `migrations/` that haven't run yet (`scripts/migrate.py`, recorded in `schema_migrations`) with the deploy key, before the functions. A schema change is a new `NNN_name.sql`, never an edit of one that ran.
 
 **DB access**: the functions log in with their own IAM application `runsteady-db` (create by hand, the deploy key can't manage IAM): policy on project `runsteady` with `ServerlessSQLDatabaseDataReadWrite` (Postgres role `role_readwrite`), an API key, its application id and secret into `deploy/<env>.env`. Schema changes run with the deploy key, not from the functions (K3a): Postgres user = application id of `runsteady-deploy` (`8ffd380f-c8e5-41ae-ba79-e8858c0d36d5`, not secret; the key can't look it up itself), password = `scw -p runsteady config get secret-key`. Checked 2026-12-13: it logs in as `role_admin` and may `CREATE TABLE`; `runsteady-db` is refused (permission denied for schema public).
 
@@ -33,6 +33,19 @@ Secrets: Scaleway's secret environment variables on the namespace (encrypted, se
 3. Rerun `deploy/deploy dev --no-package`: it checks the CNAME, binds the hostname, and Scaleway issues the TLS certificate (status shows `pending` until then).
 
 To move it to prod: empty `API_HOSTNAME` in `dev.env`, rerun dev, set it in `prod.env`, point the CNAME at the prod api function, rerun prod. The app keeps the same URL.
+
+## Production (K3f)
+
+Same script, `deploy/deploy prod`. Checklist, in your own terminal:
+
+1. `cp deploy/env.example deploy/prod.env`: the same `DB_APP_ID` / `DB_APP_SECRET` as dev (the `runsteady-db` policy covers the whole project), `API_HOSTNAME` empty for now.
+2. `deploy/deploy prod`: creates database, namespace (`RUNSTEADY_ENV=prod`), functions and the CRON. Note the api function's own `…functions.fnc.fr-par.scw.cloud` name it prints; `/health` must answer there.
+3. Move the hostname: in `dev.env` empty `API_HOSTNAME`, run `deploy/deploy dev --no-package` (unbinds it). Intention panel → DNS: `api.runsteady` CNAME → the prod name from step 2. In `prod.env` set `API_HOSTNAME=api.runsteady.irlabs.nl`, rerun `deploy/deploy prod --no-package` (binds it; the certificate takes a few minutes). The apps keep the same URL; dev stays reachable on its own Scaleway name (`Shared/RelayConfig.plist` to point a build at it).
+4. Check: `curl https://api.runsteady.irlabs.nl/health`; `POST /run-ended` without credentials → `401`.
+5. Logs: Cockpit → Logs, the `runsteady-prod` functions (lines `register`, `run-ended`, `push`, `reminder`, `cron`, `rate-limit`). They hold shortened ids and times only.
+6. Cost: the billing alert (K0a, €10/month, 50% and 100%) covers prod too. Expected: cents (functions and Serverless SQL scale to zero; the CRON wakes the database every 5 min, check the first invoice and widen the schedule if it adds up).
+
+Both APNs environments go through prod: each install says `sandbox` (Xcode / `scripts/deploy` builds) or `production` (TestFlight, App Store) when it registers.
 
 ## One-time account setup (K0a)
 

@@ -12,7 +12,7 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
             WatchSpike.shared.receiveAck(id, kind: kind, path: path)
         }
         Connectivity.shared.activate()
-        // K2c: events of spike uploads that finished while the app wasn't running.
+        // K3e: events of run-ended uploads that finished while the app wasn't running.
         RunEndedUpload.shared.reconnect()
         // Scripted checks (paired Simulators): -fakeRunOnLaunch YES sends a fake run a few seconds after launch.
         if UserDefaults.standard.bool(forKey: "fakeRunOnLaunch") {

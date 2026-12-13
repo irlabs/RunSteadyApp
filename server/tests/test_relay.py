@@ -1,19 +1,22 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from conftest import make_event
+from conftest import App, call
 from ecdsa import NIST256p, SigningKey
 
-from runsteady_server.api import handle
+from runsteady_server import ratelimit
+from runsteady_server.api import handle_cron
 from runsteady_server.push_relay import handler
 from runsteady_server.push_relay.apns import ApnsClient, ApnsConfig
-from runsteady_server.push_relay.store import Device, MemoryStore
 
 RUN_ID = "0F8E2C1A-3B4D-4E5F-8A9B-0C1D2E3F4A5B"  # as Swift's uuidString sends it
+RUN = RUN_ID.lower()  # APNs wants a canonical (lowercase) UUID
 TOKEN = "ab" * 32
 NOW = datetime(2026, 12, 13, 12, 0, 0, tzinfo=UTC)
+ENDED = "2026-12-13T11:58:30Z"
+REMIND = "2026-12-13T13:58:30Z"
 
 
 class FakeApns:
@@ -25,19 +28,18 @@ class FakeApns:
         self.requests.append(request)
         if self.status != 200:
             return httpx.Response(self.status, json={"reason": self.reason})
-        return httpx.Response(200, headers={"apns-id": request.headers["apns-id"]})
+        return httpx.Response(200, headers={"apns-id": request.headers.get("apns-id", "x")})
 
 
 @pytest.fixture
-def store(monkeypatch):
-    store = MemoryStore()
-    monkeypatch.setattr(handler, "get_store", lambda: store)
-    monkeypatch.setattr(handler, "now", lambda: NOW)
-    return store
+def clock(monkeypatch):
+    now = [NOW]
+    monkeypatch.setattr(handler, "now", lambda: now[0])
+    return now
 
 
 @pytest.fixture
-def fake_apns(monkeypatch):
+def apns(monkeypatch, clock):
     fake = FakeApns()
     key = SigningKey.generate(curve=NIST256p).to_pem(format="pkcs8").decode()
     config = ApnsConfig(key_id="K", team_id="T", topic="nl.irlabs.runsteady", key_pem=key)
@@ -46,25 +48,46 @@ def fake_apns(monkeypatch):
     return fake
 
 
-def post(path, body):
-    response = handle(make_event("POST", path, body), {})
-    return response["statusCode"], json.loads(response["body"])
+def register(app, token=TOKEN, environment="sandbox"):
+    return call("/register", {"device_token": token, "environment": environment}, app.headers)
 
 
-def run_ended(ended_at="2026-12-13T11:58:30Z", run_id=RUN_ID):
-    return post("/run-ended", {"run_id": run_id, "ended_at": ended_at})
+def run_ended(app, run_id=RUN_ID, ended_at=ENDED, remind_at=REMIND):
+    body = {"run_id": run_id, "ended_at": ended_at}
+    if remind_at is not None:
+        body["remind_at"] = remind_at
+    return call("/run-ended", body, app.headers)
 
 
-def test_register_stores_token_and_environment(allow_unauthenticated, store):
-    status, _ = post("/register", {"device_token": TOKEN.upper(), "environment": "sandbox"})
-    assert status == 200
-    assert store.all() == [Device(TOKEN, "sandbox")]
+def received(app, run_id=RUN_ID):
+    return call("/run-received", {"run_id": run_id}, app.headers)
 
 
-def test_register_again_updates_the_environment(allow_unauthenticated, store):
-    post("/register", {"device_token": TOKEN, "environment": "sandbox"})
-    post("/register", {"device_token": TOKEN, "environment": "production"})
-    assert store.all() == [Device(TOKEN, "production")]
+def payload(request):
+    return json.loads(request.content)
+
+
+# --- /register ---------------------------------------------------------------
+
+
+def test_register_stores_token_and_environment(app, store, clock):
+    status, body = register(app, TOKEN.upper())
+    assert (status, body["new"]) == (200, True)
+    install = store.install(app.id)
+    assert (install.device_token, install.environment) == (TOKEN, "sandbox")
+    status, body = register(app, "cd" * 32, "production")
+    assert (status, body["new"]) == (200, False)
+    install = store.install(app.id)
+    assert (install.device_token, install.environment) == ("cd" * 32, "production")
+
+
+def test_a_token_belongs_to_one_install(app, store, clock):
+    """The app reinstalled: a new install, the same phone. Only the newest gets the pushes."""
+    register(app)
+    again = App()
+    register(again)
+    assert store.install(app.id).device_token is None
+    assert store.install(again.id).device_token == TOKEN
 
 
 @pytest.mark.parametrize("body", [
@@ -73,67 +96,116 @@ def test_register_again_updates_the_environment(allow_unauthenticated, store):
     {"device_token": TOKEN, "environment": "staging"},
     {"device_token": TOKEN},
 ])
-def test_register_refuses_bad_input(allow_unauthenticated, store, body):
-    assert post("/register", body)[0] == 400
-    assert store.all() == []
+def test_register_refuses_bad_input(app, store, clock, body):
+    assert call("/register", body, app.headers)[0] == 400
+    assert store.install(app.id).device_token is None
 
 
-def test_run_ended_reports_the_delay(allow_unauthenticated, store, fake_apns):
-    status, body = run_ended()
+def test_routes_need_credentials(store, clock, apns):
+    assert call("/register", {"device_token": TOKEN, "environment": "sandbox"})[0] == 401
+    assert run_ended(App())[0] == 401  # unknown install
+    assert received(App())[0] == 401
+    assert store.installs == {} and store.runs == {}
+    assert apns.requests == []
+
+
+# --- /run-ended ----------------------------------------------------------------
+
+
+def test_run_ended_pushes_with_the_run_id(app, store, clock, apns):
+    register(app)
+    status, body = run_ended(app)
     assert status == 200
-    assert body["delay_s"] == 90.0
-    assert body["pushes"] == []
-
-
-def test_run_ended_pushes_to_each_device_with_the_run_id(allow_unauthenticated, store, fake_apns):
-    store.save(Device(TOKEN, "sandbox"))
-    store.save(Device("cd" * 32, "production"))
-    status, body = run_ended()
-    assert status == 200
-    assert [p["status"] for p in body["pushes"]] == [200, 200]
-    run_id = RUN_ID.lower()  # APNs wants a canonical (lowercase) UUID
-    assert {r.headers["apns-id"] for r in fake_apns.requests} == {run_id}
-    assert {r.url.host for r in fake_apns.requests} == {"api.sandbox.push.apple.com",
-                                                        "api.push.apple.com"}
-    payload = json.loads(fake_apns.requests[0].content)
-    assert payload == {
+    assert body == {"delay_s": 90.0, "pushed": True, "push_status": 200, "reminder": REMIND[:-1]
+                    + "+00:00"}
+    (request,) = apns.requests
+    assert request.headers["apns-id"] == RUN
+    assert request.headers["apns-collapse-id"] == RUN
+    assert request.url.host == "api.sandbox.push.apple.com"
+    assert payload(request) == {
         "aps": {"alert": {"title-loc-key": "checkin.prompt.title",
                           "loc-key": "checkin.prompt.body"}, "sound": "default"},
-        "sessionID": run_id,
+        "sessionID": RUN,
     }
 
 
-def test_run_ended_returns_the_apns_error(allow_unauthenticated, store, fake_apns):
-    store.save(Device(TOKEN, "sandbox"))
-    fake_apns.status, fake_apns.reason = 400, "BadDeviceToken"
-    _, body = run_ended()
-    assert body["pushes"][0]["status"] == 400
-    assert body["pushes"][0]["reason"] == "BadDeviceToken"
+def test_production_install_goes_to_the_production_host(app, store, clock, apns):
+    register(app, environment="production")
+    run_ended(app)
+    assert apns.requests[0].url.host == "api.push.apple.com"
 
 
-def test_run_ended_without_apns_config_still_logs_the_delay(allow_unauthenticated, store,
-                                                            monkeypatch):
-    store.save(Device(TOKEN, "sandbox"))
+def test_a_repeated_upload_pushes_once(app, store, clock, apns):
+    register(app)
+    run_ended(app)
+    status, body = run_ended(app)
+    assert (status, body["pushed"]) == (200, False)
+    assert len(apns.requests) == 1
+
+
+def test_no_push_when_the_phone_already_has_the_run(app, store, clock, apns):
+    register(app)
+    received(app)
+    status, body = run_ended(app)
+    assert (status, body["pushed"], body["reminder"]) == (200, False, None)
+    assert apns.requests == []
+
+
+def test_another_install_cant_claim_a_run(app, store, clock, apns):
+    register(app)
+    run_ended(app)
+    other = App()
+    register(other, "cd" * 32)
+    received(other)  # doesn't cancel app's reminder
+    assert run_ended(other)[1]["pushed"] is False
+    assert store.runs[RUN].install_id == app.id and store.runs[RUN].received_at is None
+
+
+def test_run_ended_without_a_device_token(app, store, clock, apns):
+    call("/register", {}, app.headers)  # 400, but the install exists
+    status, body = run_ended(app)
+    assert (status, body["pushed"]) == (200, False)
+    assert apns.requests == []
+
+
+def test_run_ended_without_apns_config(app, store, clock, monkeypatch):
+    register(app)
     monkeypatch.setattr(handler, "get_apns", lambda: None)
-    status, body = run_ended()
-    assert (status, body["devices"], body["pushes"]) == (200, 1, [])
+    assert run_ended(app)[1]["pushed"] is False
+
+
+def test_late_upload_gets_no_reminder(app, store, clock, apns):
+    register(app)
+    clock[0] = NOW + timedelta(hours=3)
+    status, body = run_ended(app)
+    assert (status, body["pushed"], body["reminder"]) == (200, True, None)
+    assert store.runs[RUN].remind_at is None
+
+
+def test_without_remind_at_there_is_no_reminder(app, store, clock, apns):
+    register(app)
+    assert run_ended(app, remind_at=None)[1]["reminder"] is None
 
 
 @pytest.mark.parametrize("body", [
-    {"run_id": "nope", "ended_at": "2026-12-13T11:58:30Z"},
+    {"run_id": "nope", "ended_at": ENDED},
     {"run_id": RUN_ID, "ended_at": "yesterday"},
     {"run_id": RUN_ID, "ended_at": "2026-12-13T11:58:30"},  # no time zone
     {"run_id": RUN_ID},
+    {"run_id": RUN_ID, "ended_at": ENDED, "remind_at": "2026-12-13T11:00:00Z"},  # before the end
+    {"run_id": RUN_ID, "ended_at": ENDED, "remind_at": "2026-12-15T08:00:00Z"},  # days later
 ])
-def test_run_ended_refuses_bad_input(allow_unauthenticated, store, fake_apns, body):
-    assert post("/run-ended", body)[0] == 400
-    assert fake_apns.requests == []
+def test_run_ended_refuses_bad_input(app, store, clock, apns, body):
+    register(app)
+    assert call("/run-ended", body, app.headers)[0] == 400
+    assert apns.requests == [] and store.runs == {}
 
 
-def test_relay_routes_need_a_caller(store):
-    assert post("/register", {"device_token": TOKEN, "environment": "sandbox"})[0] == 401
-    assert run_ended()[0] == 401
-    assert store.all() == []
+def test_run_pushes_are_capped_globally(app, store, clock, apns, monkeypatch):
+    monkeypatch.setattr(ratelimit, "RUN_PUSHES", 1)
+    register(app)
+    run_ended(app)
+    assert run_ended(app, run_id="11111111-2222-4333-8444-555555555555")[0] == 429
 
 
 @pytest.mark.parametrize("status, reason, kept", [
@@ -144,8 +216,79 @@ def test_relay_routes_need_a_caller(store):
     (429, "TooManyRequests", True),
     (500, "InternalServerError", True),
 ])
-def test_only_a_410_drops_the_token(allow_unauthenticated, store, fake_apns, status, reason, kept):
-    store.save(Device(TOKEN, "sandbox"))
-    fake_apns.status, fake_apns.reason = status, reason
-    run_ended()
-    assert (store.all() == [Device(TOKEN, "sandbox")]) is kept
+def test_only_a_410_drops_the_token(app, store, clock, apns, status, reason, kept):
+    register(app)
+    apns.status, apns.reason = status, reason
+    run_ended(app)
+    assert (store.install(app.id).device_token == TOKEN) is kept
+
+
+# --- CRON: reminders and purge --------------------------------------------------
+
+
+def cron():
+    response = handle_cron({}, {})
+    assert response["statusCode"] == 200
+    return json.loads(response["body"])
+
+
+def test_reminder_is_sent_once_when_due(app, store, clock, apns):
+    register(app)
+    run_ended(app)
+    clock[0] = NOW + timedelta(hours=1, minutes=50)
+    assert cron()["sent"] == 0
+    clock[0] = NOW + timedelta(hours=2)
+    assert cron()["sent"] == 1
+    assert cron()["sent"] == 0
+    _first, reminder = apns.requests
+    assert reminder.headers["apns-collapse-id"] == f"reminder-{RUN}"
+    assert "apns-id" not in reminder.headers  # the run id is the first push's
+    assert payload(reminder)["aps"]["alert"] == {"title-loc-key": "checkin.reminder.title",
+                                                 "loc-key": "checkin.reminder.body"}
+    assert payload(reminder)["sessionID"] == RUN
+
+
+def test_received_run_drops_the_reminder(app, store, clock, apns):
+    register(app)
+    run_ended(app)
+    received(app)
+    clock[0] = NOW + timedelta(hours=3)
+    assert cron()["sent"] == 0
+    assert len(apns.requests) == 1
+
+
+def test_reminder_retried_when_apns_says_later(app, store, clock, apns):
+    register(app)
+    run_ended(app)
+    clock[0] = NOW + timedelta(hours=3)
+    apns.status, apns.reason = 503, "ServiceUnavailable"
+    assert cron()["sent"] == 0
+    apns.status = 200
+    assert cron()["sent"] == 1
+
+
+def test_reminder_not_retried_after_a_permanent_error(app, store, clock, apns):
+    register(app)
+    run_ended(app)
+    clock[0] = NOW + timedelta(hours=3)
+    apns.status, apns.reason = 400, "BadDeviceToken"
+    cron()
+    apns.status = 200
+    assert cron()["sent"] == 0
+
+
+def test_purge_after_a_day_and_idle_installs_after_90_days(app, store, clock, apns):
+    register(app)
+    run_ended(app)
+    clock[0] = NOW + timedelta(hours=23)
+    assert cron()["purged"]["runs"] == 0
+    clock[0] = NOW + timedelta(hours=25)
+    # three counters: new installs, this install, run pushes
+    assert cron()["purged"] == {"runs": 1, "installs": 0, "rate_limits": 3}
+    clock[0] = NOW + timedelta(days=91)
+    assert cron()["purged"]["installs"] == 1
+    assert store.installs == {}
+
+
+def test_cron_without_anything_to_do():
+    assert handle_cron({}, {})["statusCode"] == 200

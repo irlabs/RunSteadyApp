@@ -34,7 +34,7 @@ load_env() {  # KEY=value lines, comments on their own lines only
 }
 load_env .env
 load_env "deploy/$ENV_NAME.env"
-: "${APNS_KEY_ID:?} ${APNS_TEAM_ID:?} ${APNS_KEY_PATH:?} ${APNS_TOPIC:?} ${RUNSTEADY_SPIKE_TOKEN:?}"
+: "${APNS_KEY_ID:?} ${APNS_TEAM_ID:?} ${APNS_KEY_PATH:?} ${APNS_TOPIC:?}"
 PROJECT_ID=$(command scw -p "$PROFILE" config get default-project-id)
 
 # Polls `scw <get-cmd> <id>` until .status is ready (fails on error).
@@ -62,7 +62,7 @@ DB_ENDPOINT=$(scwj sdb-sql database get "$DB_ID" | jq -r .endpoint)
 log "database $NAME ready"
 
 # --- Schema --------------------------------------------------------------------
-# schema.sql (idempotent) with the deploy key: it logs in as role_admin, the functions' runsteady-db
+# migrations/ (scripts/migrate.py, each file once) with the deploy key: it logs in as role_admin, runsteady-db
 # can't CREATE TABLE. Postgres user = application id of runsteady-deploy, password = its secret key.
 DEPLOY_APP_ID=${DEPLOY_APP_ID:-8ffd380f-c8e5-41ae-ba79-e8858c0d36d5}
 ADMIN_SECRET=$(command scw -p "$PROFILE" config get secret-key)
@@ -73,14 +73,12 @@ DATABASE_URL="${DB_ENDPOINT/postgres:\/\//postgres://$DEPLOY_APP_ID:$ADMIN_SECRE
 SECRETS=(
   "secret-environment-variables.0.key=APNS_KEY_P8"
   "secret-environment-variables.0.value=$(base64 < "$APNS_KEY_PATH" | tr -d '\n')"
-  "secret-environment-variables.1.key=RUNSTEADY_SPIKE_TOKEN"
-  "secret-environment-variables.1.value=$RUNSTEADY_SPIKE_TOKEN"
 )
 if [[ -n ${DB_APP_ID:-} && -n ${DB_APP_SECRET:-} ]]; then
   # postgres://host:5432/db?sslmode=require → postgres://app-id:secret@host:5432/db?sslmode=require
   SECRETS+=(
-    "secret-environment-variables.2.key=DATABASE_URL"
-    "secret-environment-variables.2.value=${DB_ENDPOINT/postgres:\/\//postgres://$DB_APP_ID:$DB_APP_SECRET@}"
+    "secret-environment-variables.1.key=DATABASE_URL"
+    "secret-environment-variables.1.value=${DB_ENDPOINT/postgres:\/\//postgres://$DB_APP_ID:$DB_APP_SECRET@}"
   )
 else
   log "no DB_APP_ID/DB_APP_SECRET in deploy/$ENV_NAME.env: functions get no DATABASE_URL yet"

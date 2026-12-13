@@ -1,0 +1,45 @@
+"""Rate limits (K3b): fixed one-hour windows counted in the database (`rate_limits`), so they hold
+across function instances and cold starts. Per install for every authenticated request, plus global
+caps on what costs or could be abused: new installs and run pushes. Over a limit: 429.
+
+Counted only after the caller is known (a request with wrong credentials is refused before it
+counts), so strangers can't use up a real install's budget. Old windows are purged by the CRON.
+"""
+
+from datetime import datetime, timedelta
+
+from .http import HTTPError
+from .store import RelayStore
+
+WINDOW = timedelta(hours=1)
+
+# A phone registers on token changes and weekly, reports each run once (plus retries); the watch
+# uploads once per run. 60 an hour is far above that, and low enough to stop a runaway client.
+PER_INSTALL = 60
+# Global caps, sized for the beta; raise them when the numbers say so (logs: "rate-limit").
+NEW_INSTALLS = 200
+RUN_PUSHES = 1000
+
+
+def window_start(now: datetime, window: timedelta = WINDOW) -> datetime:
+    seconds = int(window.total_seconds())
+    return datetime.fromtimestamp(int(now.timestamp()) // seconds * seconds, tz=now.tzinfo)
+
+
+def check(store: RelayStore, bucket: str, limit: int, now: datetime) -> None:
+    hits = store.hit(bucket, window_start(now))
+    if hits > limit:
+        print("rate-limit", f"bucket={bucket}", f"hits={hits}", flush=True)
+        raise HTTPError(429, "too many requests")
+
+
+def per_install(store: RelayStore, install_id: str, now: datetime) -> None:
+    check(store, f"install:{install_id}", PER_INSTALL, now)
+
+
+def new_install(store: RelayStore, now: datetime) -> None:
+    check(store, "new-installs", NEW_INSTALLS, now)
+
+
+def run_push(store: RelayStore, now: datetime) -> None:
+    check(store, "run-pushes", RUN_PUSHES, now)

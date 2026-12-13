@@ -44,6 +44,7 @@ What has to happen before Run Steady goes live for real, paying users. Developme
 - [ ] A2. **Entitlement check** in the proxy: verify the StoreKit signed transaction (App Store Server API). App Attest alone doesn't prove the user pays. Together they make user accounts unnecessary.
 - [ ] A3. **Limits**: monthly token cap per user (fair use), max message length, max turns per check-in, rate limit, global kill switch that falls back to the scripted coach.
 - [ ] A4. **Measure cost** per check-in from real token logs before setting the price.
+- [ ] A5. **Relay rate limits, sized for the beta** (K3b, `server/src/runsteady_server/ratelimit.py`): per hour 60 requests per install, 200 new installs and 1000 run pushes (the last two across all users). Guesses, far above beta use, not derived from cost. Before the public launch, check Cockpit for `rate-limit` lines and real traffic, and raise the global caps: a launch-day spike could exceed 200 new installs an hour, and a refused run upload means no push for that run.
 
 ## Check-in notification and reminder
 
@@ -75,12 +76,12 @@ Goal: the phone announces the check-in (with sound) as soon as the watch is back
 
 Not legal advice; get the medical-device question (L4) checked by someone who knows it.
 
-- [ ] L1. **Privacy policy** and **terms of use** at a URL (subscriptions need terms; Apple's standard EULA may do *(verify)*).
+- [ ] L1. **Privacy policy** and **terms of use** at a URL (subscriptions need terms; Apple's standard EULA may do *(verify)*). Include the push relay (K5): per install a random id, a hash of its secret, the APNs token and environment (deleted after 90 days without use); per run its id, end time and reminder time (deleted a day later); logs with shortened ids and times. EU (Scaleway, Paris).
 - [ ] L2. **GDPR**: health data is a special category → explicit consent, data minimisation, data deletion (and export) for the coach data on the proxy side, processing agreement with the model provider.
 - [ ] L3. **App Store 5.1.2**: clearly disclose and get explicit permission before sending personal data to a third-party AI (added in late 2025, I believe *(verify)*). **5.1.3**: HealthKit data never for ads, not stored in iCloud.
 - [ ] L4. **EU medical device rules (MDR)**: position as fitness/wellness, not medical. Check the wording around pain and injury.
 - [ ] L5. **EU AI Act transparency**: make clear the Steady chat is an AI.
-- [ ] L6. **App privacy labels** in App Store Connect, matching what the proxy actually stores.
+- [ ] L6. **App privacy labels** in App Store Connect, matching what the proxy actually stores. Push relay (K5): device id (install id, APNs token) and usage data (run end times), for app functionality, not linked to identity, no tracking *(verify the categories)*.
 
 ## Engineering before 1.0
 
@@ -93,7 +94,7 @@ Not legal advice; get the medical-device question (L4) checked by someone who kn
 
 ## Beta
 
-- [ ] B1. **External TestFlight** with about 10–20 real beginners for the **full 8 weeks**: gap, structural-walking and early-step-up rules only show up over weeks. Needs Beta App Review and C1 first. Start as early as possible.
+- [ ] B1. **External TestFlight** with about 10–20 real beginners for the **full 8 weeks**: gap, structural-walking and early-step-up rules only show up over weeks. Needs Beta App Review, C1 and the prod relay (TASKS K3f: `runsteady-prod`, hostname moved from dev) first. Start as early as possible.
 - [ ] B2. **Recruit testers** via the website waitlist (W2) and personal network.
 - [ ] B3. **Review coach transcripts** from testers (with consent) and add bad cases to the C2 scenario set.
 

@@ -40,7 +40,7 @@ class FakeApns:
         if self.replies:
             status, reason = self.replies.pop(0)
             return httpx.Response(status, json={"reason": reason})
-        return httpx.Response(200, headers={"apns-id": request.headers["apns-id"]})
+        return httpx.Response(200, headers={"apns-id": request.headers.get("apns-id", "made-by-apns")})
 
 
 def client(config, fake, clock=lambda: 1_700_000_000):
@@ -60,7 +60,7 @@ def test_provider_token_is_a_valid_es256_jwt(key):
 
 def test_alert_request(config):
     fake = FakeApns()
-    result = client(config, fake).send_alert(DEVICE, "sandbox", {"aps": {}}, RUN_ID)
+    result = client(config, fake).send_alert(DEVICE, "sandbox", {"aps": {}}, RUN_ID, apns_id=RUN_ID)
     assert result.ok and result.apns_id == RUN_ID
     (request,) = fake.requests
     assert str(request.url) == f"https://api.sandbox.push.apple.com/3/device/{DEVICE}"
@@ -71,6 +71,19 @@ def test_alert_request(config):
     assert request.headers["apns-topic"] == "nl.irlabs.runsteady"
     assert request.headers["authorization"].startswith("bearer ")
     assert json.loads(request.content) == {"aps": {}}
+
+
+def test_without_apns_id_only_the_collapse_id_is_sent(config):
+    fake = FakeApns()
+    client(config, fake).send_alert(DEVICE, "sandbox", {}, f"reminder-{RUN_ID}")
+    (request,) = fake.requests
+    assert "apns-id" not in request.headers
+    assert request.headers["apns-collapse-id"] == f"reminder-{RUN_ID}"
+
+
+def test_collapse_id_over_64_bytes_is_refused(config):
+    with pytest.raises(ValueError):
+        client(config, FakeApns()).send_alert(DEVICE, "sandbox", {}, "x" * 65)
 
 
 def test_production_host(config):

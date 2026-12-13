@@ -15,6 +15,9 @@ import WatchConnectivity
 /// (watch → phone application context), so the phone always knows what the watch app last had,
 /// even when it is out of range.
 ///
+/// K3d: the phone's relay install credentials ride along in that context, so the watch can report
+/// the end of a run to the relay itself (K3e).
+///
 /// Plans and receipts land in an `Inbox` (G8): the app delegate activates the session at launch,
 /// before the app model listens, and a plan delivered in that moment used to be dropped.
 ///
@@ -25,6 +28,7 @@ final class Connectivity: NSObject, WCSessionDelegate {
     private let lock = NSLock()
     private var latestPlan: ActivePlan?
     private var latestInfo: PlanInfo?
+    private var latestCredentials: InstallCredentials?
     private var activationRequested = false
 
     /// Real sessions that arrived before anyone listened (e.g. a background launch before the
@@ -125,7 +129,22 @@ final class Connectivity: NSObject, WCSessionDelegate {
         updateUnconfirmed { $0.add(id, payload: data, at: sentAt) }
     }
 
+    /// Runs the phone confirmed while this app ran (K3e).
+    private var confirmedRuns: Set<UUID> = []
+
+    /// K3e: waits up to `timeout` for the phone to confirm run `id` (a reply to its message). True:
+    /// the phone has it and announces the check-in itself.
+    func waitForConfirmation(of id: UUID, timeout: Duration) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if lock.withLock({ confirmedRuns.contains(id) }) { return true }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return lock.withLock { confirmedRuns.contains(id) }
+    }
+
     private func confirm(_ id: UUID, how: String) {
+        lock.withLock { _ = confirmedRuns.insert(id) }
         let had = updateUnconfirmed { runs -> Bool in
             let had = runs.contains(id)
             runs.confirm(id)
@@ -209,8 +228,19 @@ final class Connectivity: NSObject, WCSessionDelegate {
         pushLatestPlan(viaMessage: viaMessage)
     }
 
+    #if os(iOS)
+    /// K3d: the relay credentials for the watch, sent with the plan (now, if they changed).
+    func send(_ credentials: InstallCredentials) {
+        let changed = lock.withLock { () -> Bool in
+            defer { latestCredentials = credentials }
+            return latestCredentials != credentials
+        }
+        if changed { pushLatestPlan() }
+    }
+    #endif
+
     private func pushLatestPlan(viaMessage: Bool = false) {
-        let (latest, info) = lock.withLock { (latestPlan, latestInfo) }
+        let (latest, info, credentials) = lock.withLock { (latestPlan, latestInfo, latestCredentials) }
         guard let plan = latest, WCSession.isSupported() else { return }
         let session = WCSession.default
         guard session.activationState == .activated else {
@@ -226,10 +256,11 @@ final class Connectivity: NSObject, WCSessionDelegate {
         do {
             var context: [String: Any] = ["plan": try JSONEncoder().encode(plan)]
             if let info { context["planInfo"] = try JSONEncoder().encode(info) }
+            if let credentials { context["install"] = try JSONEncoder().encode(credentials) }
             // Every push differs, so the watch gets it (and confirms it) even when the plan is unchanged.
             context["sentAt"] = Date().timeIntervalSince1970
             try session.updateApplicationContext(context)
-            Diag.log("WC", "Plan sent: \(plan.title)")
+            Diag.log("WC", "Plan sent: \(plan.title)\(credentials.map { ", install \($0.shortID)" } ?? "")")
             if viaMessage, session.isReachable {
                 session.sendMessage(context, replyHandler: nil) { error in
                     Diag.log("WC", "Plan message failed: \(error.localizedDescription)")
@@ -392,6 +423,13 @@ final class Connectivity: NSObject, WCSessionDelegate {
             Diag.log("WC", "Plan via \(path): \(plan.title)\(info?.zones == nil ? "" : ", with zones")")
             Task { @MainActor in self.plans.receive(ReceivedPlan(plan: plan, info: info)) }
         }
+        #if os(watchOS)
+        if let data = message["install"] as? Data, let credentials = try? JSONDecoder().decode(InstallCredentials.self, from: data),
+           credentials != InstallCredentials.load() {
+            let saved = credentials.save()
+            Diag.log("WC", "Relay install \(credentials.shortID) via \(path)\(saved ? "" : ": Keychain save failed")")
+        }
+        #endif
         #if os(iOS)
         if let data = message["appVersion"] as? Data, let version = try? JSONDecoder().decode(AppVersion.self, from: data) {
             Diag.log("WC", "Watch version via \(path): \(version.label)")

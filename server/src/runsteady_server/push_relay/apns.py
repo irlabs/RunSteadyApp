@@ -92,30 +92,35 @@ class ApnsClient:
             self._token = (token, now)
         return self._token[0]
 
-    def send_alert(self, device_token: str, environment: str, payload: dict,
-                   apns_id: str) -> ApnsResult:
-        """An alert push (priority 10: right away). `apns_id` must be a lowercase UUID; it's also the
-        collapse id. K2 showed the phone gives the push a random identifier, not the apns-id; whether
-        it takes the collapse id instead is the next check (K4 needs a known identifier)."""
+    def send_alert(self, device_token: str, environment: str, payload: dict, collapse_id: str,
+                   apns_id: str | None = None) -> ApnsResult:
+        """An alert push (priority 10: right away). `collapse_id` (at most 64 bytes) becomes the
+        notification's identifier on the phone (K2, 2026-12-13), and a later push with the same one
+        replaces it. `apns_id` (a lowercase UUID) only names the push in APNs' answer; without it
+        APNs makes one up."""
         if environment not in ENVIRONMENTS:
             raise ValueError(f"unknown APNs environment {environment!r}")
-        result = self._post(device_token, environment, payload, apns_id, fresh=False)
+        if len(collapse_id.encode()) > 64:
+            raise ValueError("collapse id longer than 64 bytes")
+        result = self._post(device_token, environment, payload, collapse_id, apns_id, fresh=False)
         if result.status == 403 and result.reason == "ExpiredProviderToken":
-            result = self._post(device_token, environment, payload, apns_id, fresh=True)
+            result = self._post(device_token, environment, payload, collapse_id, apns_id, fresh=True)
         return result
 
-    def _post(self, device_token: str, environment: str, payload: dict, apns_id: str,
-              *, fresh: bool) -> ApnsResult:
+    def _post(self, device_token: str, environment: str, payload: dict, collapse_id: str,
+              apns_id: str | None, *, fresh: bool) -> ApnsResult:
+        headers = {
+            "authorization": f"bearer {self._bearer(fresh=fresh)}",
+            "apns-topic": self.config.topic,
+            "apns-push-type": "alert",
+            "apns-priority": "10",
+            "apns-collapse-id": collapse_id,
+        }
+        if apns_id:
+            headers["apns-id"] = apns_id
         response = self._http.post(
             f"{HOSTS[environment]}/3/device/{device_token}",
-            headers={
-                "authorization": f"bearer {self._bearer(fresh=fresh)}",
-                "apns-topic": self.config.topic,
-                "apns-push-type": "alert",
-                "apns-priority": "10",
-                "apns-id": apns_id,
-                "apns-collapse-id": apns_id,  # at most 64 bytes; a UUID is 36
-            },
+            headers=headers,
             content=json.dumps(payload, separators=(",", ":")).encode(),
         )
         reason = None

@@ -1,31 +1,38 @@
-"""Check-in push relay (LAUNCH K3). K2 spike state:
+"""Check-in push relay (LAUNCH K3). Every route needs install credentials (auth.py).
 
-- POST /register      phone: {device_token, environment} → stored (spike: no install id yet)
-- POST /run-ended     watch (background URLSession): {run_id, ended_at} → logs the delay,
-                      alert push to every registered phone (spike), apns-id = run id
-- POST /checkin-done  not yet; becomes /run-received in K3c
-- handle_cron         Scaleway CRON trigger: sends due reminders (K3c)
+- POST /register      phone: {device_token, environment}. Creates the install on first use,
+                      stores its APNs token and environment (sandbox / production).
+- POST /run-ended     watch (background URLSession, at the end of a run): {run_id, ended_at,
+                      remind_at?}. An alert push right away (collapse id = run id, K4) unless the
+                      phone already reported the run; the reminder waits for the CRON.
+- POST /run-received  phone, as soon as it has the run: {run_id}. No push for it any more, and
+                      its reminder is dropped (from then on the phone's own reminder covers it, K1).
+- handle_cron         Scaleway CRON (function `push-cron`, every 5 min): sends due reminders
+                      (collapse id `reminder-<run id>`), then purges old rows.
 
-APNs auth key (.p8) only on the server. Stores ids and an end time only,
-no health data, deleted after a day (K5). Logs: ids and times only.
+APNs auth key (.p8) only on the server. Stores ids and times only, no health data, deleted a day
+after the run (K5). Logs: shortened ids and times only.
 """
 
-import re
 import uuid
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
-from ..auth import require_caller
+from .. import ratelimit
+from ..auth import register_install, require_install
 from ..http import Event, HTTPError, Response, Route, json_body, json_response
+from ..store import Install, RelayStore, store_from_env
 from .apns import ENVIRONMENTS, ApnsClient, ApnsConfig, ApnsResult
-from .store import Device, DeviceStore, store_from_env
 
-# Text stays in the app (RunSteady/en.lproj/Localizable.strings), same as the local notification.
-TITLE_KEY = "checkin.prompt.title"
-BODY_KEY = "checkin.prompt.body"
+# Text stays in the app (RunSteady/en.lproj/Localizable.strings), same as its local notifications.
+PROMPT_KEYS = ("checkin.prompt.title", "checkin.prompt.body")
+REMINDER_KEYS = ("checkin.reminder.title", "checkin.reminder.body")
 # RunRouter.sessionKey on the phone: tapping the notification opens this run.
 SESSION_KEY = "sessionID"
+# ReminderRule puts a reminder at most ~13 h after the run; anything past this is a client bug.
+MAX_REMINDER_DELAY = timedelta(hours=24)
 
-_TOKEN = re.compile(r"^[0-9a-f]{64,200}$")
+_TOKEN_CHARS = frozenset("0123456789abcdef")
 
 
 def log(what: str, **fields) -> None:
@@ -37,7 +44,7 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
-def get_store() -> DeviceStore:
+def get_store() -> RelayStore:
     return store_from_env()
 
 
@@ -52,14 +59,18 @@ def get_apns() -> ApnsClient | None:
     return _apns
 
 
-def alert_payload(run_id: str) -> dict:
+def alert_payload(run_id: str, keys: tuple[str, str]) -> dict:
+    title, body = keys
     return {
-        "aps": {
-            "alert": {"title-loc-key": TITLE_KEY, "loc-key": BODY_KEY},
-            "sound": "default",
-        },
+        "aps": {"alert": {"title-loc-key": title, "loc-key": body}, "sound": "default"},
         SESSION_KEY: run_id,
     }
+
+
+def reminder_collapse_id(run_id: str) -> str:
+    """Its own collapse id, or the reminder would replace the first notification. The phone's local
+    reminder (K1) uses the same, with the run id in Swift's uppercase."""
+    return f"reminder-{run_id}"
 
 
 def should_forget(result: ApnsResult) -> bool:
@@ -68,79 +79,144 @@ def should_forget(result: ApnsResult) -> bool:
     Statuses: https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns
     """
     # Only 410 (Unregistered / ExpiredToken): the token is dead. BadDeviceToken stays, since it
-    # usually means a sandbox/production mismatch, which the spike should show, not hide.
+    # usually means a sandbox/production mismatch, which the logs should show, not hide.
     return result.status == 410
 
 
-def _register(event: Event) -> Response:
-    require_caller(event)
-    body = json_body(event)
-    token = str(body.get("device_token", "")).lower()
-    environment = body.get("environment")
-    if not _TOKEN.match(token):
-        raise HTTPError(400, "device_token must be hex")
-    if environment not in ENVIRONMENTS:
-        raise HTTPError(400, f"environment must be one of {sorted(ENVIRONMENTS)}")
-    get_store().save(Device(token, environment))
-    log("register", env=environment, token=f"…{token[-8:]}")
-    return json_response(200, {"ok": True})
+def short(an_id: str) -> str:
+    return an_id[:8]
 
 
-def _parse_time(value: object) -> datetime:
+def _with_store(route: Callable[[Event, RelayStore], Response]) -> Route:
+    """One store (one database connection) per request, closed afterwards."""
+    def wrapped(event: Event) -> Response:
+        store = get_store()
+        try:
+            return route(event, store)
+        finally:
+            store.close()
+    return wrapped
+
+
+def _push(store: RelayStore, install: Install, run_id: str, *, reminder: bool) -> ApnsResult | None:
+    """Sends the check-in push (or its reminder) to the install's phone. None: nothing to send to."""
+    if not install.device_token:
+        log("push", run=short(run_id), install=short(install.install_id), skipped="no device token")
+        return None
+    apns = get_apns()
+    if apns is None:
+        log("push", run=short(run_id), skipped="APNs not configured")
+        return None
+    if reminder:
+        result = apns.send_alert(install.device_token, install.environment,
+                                 alert_payload(run_id, REMINDER_KEYS), reminder_collapse_id(run_id))
+    else:
+        result = apns.send_alert(install.device_token, install.environment,
+                                 alert_payload(run_id, PROMPT_KEYS), run_id, apns_id=run_id)
+    log("reminder" if reminder else "push", run=short(run_id), install=short(install.install_id),
+        env=install.environment, status=result.status, reason=result.reason or "-")
+    if should_forget(result):
+        store.forget_device(install.install_id)
+        log("forget", install=short(install.install_id), reason=result.reason)
+    return result
+
+
+def _run_id(body: dict) -> str:
     try:
-        parsed = datetime.fromisoformat(str(value))
+        return str(uuid.UUID(str(body.get("run_id", ""))))  # canonical lowercase: a valid apns-id
     except ValueError as e:
-        raise HTTPError(400, "ended_at must be ISO 8601") from e
+        raise HTTPError(400, "run_id must be a UUID") from e
+
+
+def _time(body: dict, field: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(str(body.get(field)))
+    except ValueError as e:
+        raise HTTPError(400, f"{field} must be ISO 8601") from e
     if parsed.tzinfo is None:
-        raise HTTPError(400, "ended_at needs a time zone")
+        raise HTTPError(400, f"{field} needs a time zone")
     return parsed
 
 
-def _run_ended(event: Event) -> Response:
-    require_caller(event)
+@_with_store
+def _register(event: Event, store: RelayStore) -> Response:
+    t = now()
+    install, created = register_install(event, store, t)
     body = json_body(event)
-    try:
-        run_id = str(uuid.UUID(str(body.get("run_id", ""))))  # canonical lowercase: a valid apns-id
-    except ValueError as e:
-        raise HTTPError(400, "run_id must be a UUID") from e
-    ended_at = _parse_time(body.get("ended_at"))
-    delay = (now() - ended_at).total_seconds()
-    log("run-ended", run=run_id[:8], ended_at=ended_at.isoformat(), delay_s=f"{delay:.1f}")
-
-    store = get_store()
-    devices = store.all()
-    apns = get_apns() if devices else None
-    pushes = []
-    if devices and apns is None:
-        log("run-ended", run=run_id[:8], apns="not configured")
-    for device in devices if apns else []:
-        result = apns.send_alert(device.token, device.environment, alert_payload(run_id), run_id)
-        log("push", run=run_id[:8], env=device.environment, token=f"…{device.token[-8:]}",
-            status=result.status, reason=result.reason or "-")
-        if should_forget(result):
-            store.forget(device.token)
-            log("forget", token=f"…{device.token[-8:]}", reason=result.reason)
-        pushes.append({"environment": device.environment, "status": result.status,
-                       "apns_id": result.apns_id, "reason": result.reason})
-    return json_response(200, {"delay_s": round(delay, 1), "devices": len(devices),
-                               "pushes": pushes})
+    token = str(body.get("device_token", "")).lower()
+    environment = body.get("environment")
+    if not (64 <= len(token) <= 200 and set(token) <= _TOKEN_CHARS):
+        raise HTTPError(400, "device_token must be hex")
+    if environment not in ENVIRONMENTS:
+        raise HTTPError(400, f"environment must be one of {sorted(ENVIRONMENTS)}")
+    store.set_device(install.install_id, token, environment)
+    log("register", install=short(install.install_id), new=created, env=environment,
+        token=f"…{token[-8:]}")
+    return json_response(200, {"ok": True, "new": created})
 
 
-def _not_yet(event: Event) -> Response:
-    require_caller(event)
-    json_body(event)
-    # TODO(K3c): becomes /run-received.
-    return json_response(501, {"error": "not implemented yet"})
+@_with_store
+def _run_ended(event: Event, store: RelayStore) -> Response:
+    t = now()
+    install = require_install(event, store, t)
+    body = json_body(event)
+    run_id = _run_id(body)
+    ended_at = _time(body, "ended_at")
+    remind_at = _time(body, "remind_at") if body.get("remind_at") is not None else None
+    if remind_at and not ended_at < remind_at <= ended_at + MAX_REMINDER_DELAY:
+        raise HTTPError(400, "remind_at must fall within a day after ended_at")
+    if remind_at and remind_at <= t:
+        remind_at = None  # a late upload: the push itself is the reminder
+    ratelimit.run_push(store, t)
+
+    delay = (t - ended_at).total_seconds()
+    fresh = store.run_ended(run_id, install.install_id, ended_at, remind_at, t)
+    log("run-ended", run=short(run_id), install=short(install.install_id), delay_s=f"{delay:.1f}",
+        remind_at=remind_at.isoformat() if remind_at else "-",
+        state="new" if fresh else "received or repeated")
+    result = _push(store, install, run_id, reminder=False) if fresh else None
+    return json_response(200, {
+        "delay_s": round(delay, 1),
+        "pushed": bool(result and result.ok),
+        "push_status": result.status if result else None,
+        "reminder": (remind_at.isoformat() if remind_at and fresh else None),
+    })
+
+
+@_with_store
+def _run_received(event: Event, store: RelayStore) -> Response:
+    t = now()
+    install = require_install(event, store, t)
+    run_id = _run_id(json_body(event))
+    store.run_received(run_id, install.install_id, t)
+    log("run-received", run=short(run_id), install=short(install.install_id))
+    return json_response(200, {"ok": True})
 
 
 ROUTES: dict[tuple[str, str], Route] = {
     ("POST", "/register"): _register,
     ("POST", "/run-ended"): _run_ended,
-    ("POST", "/checkin-done"): _not_yet,
+    ("POST", "/run-received"): _run_received,
 }
 
 
 def handle_cron(_event: Event, _context: dict) -> Response:
-    """Entry point for the CRON trigger (function `push-cron`, same zip)."""
-    # TODO(K3c): send reminder pushes that are due and not cancelled.
-    return json_response(200, {"sent": 0})
+    """Entry point for the CRON trigger (function `push-cron`, same zip): due reminders, then purge.
+
+    A reminder is marked sent unless APNs asks to try again later (429, 5xx): then the next run
+    retries it, until the run is purged."""
+    t = now()
+    store = get_store()
+    try:
+        sent = 0
+        for due in store.due_reminders(t):
+            install = Install(due.install_id, "", due.device_token, due.environment)
+            result = _push(store, install, due.run_id, reminder=True)
+            if result is None or not (result.status == 429 or result.status >= 500):
+                store.mark_reminded(due.run_id, t)
+            sent += bool(result and result.ok)
+        purged = store.purge(t)
+        log("cron", reminders=sent, **{f"purged_{k}": v for k, v in purged.items()})
+        return json_response(200, {"sent": sent, "purged": purged})
+    finally:
+        store.close()

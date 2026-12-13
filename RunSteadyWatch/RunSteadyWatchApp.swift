@@ -67,6 +67,8 @@ final class WatchModel: ObservableObject {
             // F10: a message wakes the phone app right away when it's reachable; the queued userInfo
             // arrives in every other case. The phone dedupes by id. Never resend based on the reply.
             Connectivity.shared.send(record, viaMessage: true)
+            // K3e: the relay announces the check-in on the phone, also while it's locked.
+            Task { await RunEndedUpload.shared.runEnded(record) }
         }
         // G8: a plan that arrived while the app was launching waits in the inbox and lands here.
         Connectivity.shared.plans.handler = { [weak self] received in

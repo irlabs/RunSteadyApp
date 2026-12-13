@@ -35,12 +35,12 @@ struct WatchDiagnosticsView: View {
                 Button("Delete test workouts") { spike.deleteAllTestWorkouts() }
             }
             Section {
-                Button("Run ended upload") { RunEndedUpload.shared.start() }
+                Button("Run ended upload") { RunEndedUpload.shared.test(reminderIn: 10 * 60) }
                     .accessibilityIdentifier("runEndedUpload")
             } header: {
-                Text("Push (K2)")
+                Text("Push relay (K3)")
             } footer: {
-                Text("Background upload to the relay: fresh run id, end time now. The phone should get a push. Results in the log under Spike.")
+                Text("Background upload to the relay as at the end of a run: made-up run id, end time now, reminder in 10 min. The phone should get the push, then the reminder. Needs the credentials from the phone. Log: Relay.")
             }
             Section("Log") {
                 NavigationLink("Log (\(store.entries.count))") { WatchLogView() }

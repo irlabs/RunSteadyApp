@@ -61,8 +61,18 @@ private func at(_ hour: Int, _ minute: Int = 0, days: Int = 0) -> Date {
         #expect(ReminderRule.remindAt(runEnd: end, calendar: amsterdam) == eight)
     }
 
-    @Test func identifierPerRun() {
-        let id = UUID(uuidString: "6E1C2B9A-0000-4000-8000-000000000001")!
-        #expect(ReminderRule.identifier(for: id) == "reminder-6E1C2B9A-0000-4000-8000-000000000001")
+    /// Lowercase, as the relay sends them (its apns-collapse-id becomes the identifier, K4): a
+    /// local notification and a push for the same run then share an identifier.
+    @Test func identifiersPerRunMatchTheRelay() {
+        let id = UUID(uuidString: "6E1C2B9A-0000-4000-8000-00000000000A")!
+        #expect(ReminderRule.identifier(for: id) == "reminder-6e1c2b9a-0000-4000-8000-00000000000a")
+        #expect(ReminderRule.promptIdentifier(for: id) == "6e1c2b9a-0000-4000-8000-00000000000a")
+    }
+
+    @Test func runIDFromAnIdentifier() {
+        let id = UUID(uuidString: "6E1C2B9A-0000-4000-8000-00000000000A")!
+        #expect(ReminderRule.runID(inPromptIdentifier: "6e1c2b9a-0000-4000-8000-00000000000a") == id)
+        #expect(ReminderRule.runID(inPromptIdentifier: id.uuidString) == id) // older, uppercase
+        #expect(ReminderRule.runID(inPromptIdentifier: "reminder-6e1c2b9a-0000-4000-8000-00000000000a") == nil)
     }
 }

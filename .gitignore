@@ -8,6 +8,7 @@ xcuserdata/
 # Secrets
 Secrets.plist
 SpikeSecrets.plist
+RelayConfig.plist
 scripts/local.env
 
 # OS generated files #

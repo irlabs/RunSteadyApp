@@ -1,4 +1,6 @@
 import json
+import secrets
+import uuid
 from typing import Any
 
 import pytest
@@ -14,11 +16,40 @@ def make_event(method: str, path: str, body: Any = None, headers: dict | None = 
     }
 
 
+class App:
+    """An app install's credentials, as the phone makes them (and the watch gets them)."""
+
+    def __init__(self) -> None:
+        self.install_id = str(uuid.uuid4()).upper()  # Swift's uuidString
+        self.secret = secrets.token_urlsafe(32)
+
+    @property
+    def headers(self) -> dict:
+        return {"X-Install-Id": self.install_id, "Authorization": f"Bearer {self.secret}"}
+
+    @property
+    def id(self) -> str:
+        return self.install_id.lower()
+
+
 @pytest.fixture
-def allow_unauthenticated(monkeypatch):
-    monkeypatch.setenv("RUNSTEADY_ALLOW_UNAUTHENTICATED", "1")
+def app() -> App:
+    return App()
 
 
 @pytest.fixture(autouse=True)
-def deny_by_default(monkeypatch):
-    monkeypatch.delenv("RUNSTEADY_ALLOW_UNAUTHENTICATED", raising=False)
+def store(monkeypatch):
+    """A fresh memory store behind every route (no DATABASE_URL in tests)."""
+    from runsteady_server import store as store_module
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    fresh = store_module.MemoryStore()
+    monkeypatch.setattr(store_module, "_memory", fresh)
+    return fresh
+
+
+def call(path: str, body: Any = None, headers: dict | None = None) -> tuple[int, dict]:
+    from runsteady_server.api import handle
+
+    response = handle(make_event("POST", path, body, headers), {})
+    return response["statusCode"], json.loads(response["body"])
