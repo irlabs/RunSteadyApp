@@ -195,6 +195,7 @@ struct CheckInView: View {
     private func chooseEffort() {
         guard let score = effort else { return }
         feeling = Feeling(effort: score)
+        CheckInReminder.markStarted(sessionID: session.id)
         answer("\(score) · \(Effort.label(score))")
         say("Was the pace comfortable? Could you have kept chatting?")
         step = .comfort
@@ -271,7 +272,6 @@ struct CheckInView: View {
         let typed = typedAnswers
         if !typed.isEmpty { checkIn.note = typed.map(\.text).joined(separator: " ") }
         session.checkIn = checkIn
-        CheckInReminder.cancel(for: session.id)
         // H13: a "Keep mine" holds for the check-in it was given in. A new run asks again, else a
         // declined step-up has the same key forever and is never offered again.
         let stored = model.storedPlan

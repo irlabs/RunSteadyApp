@@ -197,6 +197,8 @@ final class AppModel: ObservableObject {
         Diag.log("Plan", "Choice settled for \(open.map(\.id.short).joined(separator: ",")) on \(storedPlan.plan.title)")
         open.forEach { $0.openChoice = nil }
         try? container.mainContext.save()
+        // K1b: the check-in is finished at this choice, so its reminder goes now.
+        open.forEach { CheckInReminder.cancel(for: $0.id) }
     }
 
     /// - Parameter staying: keep the active plan exactly as it is (e.g. "Keep it easier" after a manual run),

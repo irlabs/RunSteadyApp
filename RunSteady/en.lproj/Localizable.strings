@@ -5,6 +5,10 @@
 "checkin.prompt.title" = "Welcome back!";
 "checkin.prompt.body" = "How was your run? Three quick questions from Steady on your iPhone.";
 
-/* One reminder when the check-in waits (K1 local, K3 push). */
+/* One reminder when the check-in waits and hasn't been started (K1 local, K3 push). */
 "checkin.reminder.title" = "How was your run?";
-"checkin.reminder.body" = "Don't forget to check in with Steady.";
+"checkin.reminder.body" = "Steady has three quick questions for you. It takes a minute.";
+
+/* The same reminder once the check-in is started but the next session isn't chosen (K1b, local only). */
+"checkin.unfinished.title" = "Finish your check-in";
+"checkin.unfinished.body" = "You're almost done. Round off your check-in with Steady to set up your next run.";
