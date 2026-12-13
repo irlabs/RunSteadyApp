@@ -173,6 +173,42 @@ Goal: a session can mix interval groups (e.g. 2 × 5 min run / 2 min walk, then 
 - [ ] M10. Demo data and UI tests: a mix session and an exercise block in `-demoSeed`; update both XCUITest walkthroughs.
 - [ ] M11. Verify: `swift test`, both `xcodebuild test` schemes, a device run with an exercise block.
 
+## Phase K: check-in push (LAUNCH K1–K5)
+
+Goal: the phone announces the check-in (with sound) as soon as the watch is back in reach, locked or not, and reminds once if it's forgotten. Background in [LAUNCH.md](LAUNCH.md) K1–K5 and H12 above. Server code in [server/](server/README.md).
+
+### Decisions (interview 2026-12-13)
+
+- **Order:** spike first (K2: the watch upload plus a real push, end to end), go/no-go, then the full relay (K3). K1 (local reminder) alongside. Scope is end to end: server, phone and watch.
+- **Infra:** Scaleway `fr-par` (Paris; Serverless SQL Database isn't offered in `nl-ams`), deployed with `scw` CLI scripts in `server/deploy/`. Storage is a Serverless SQL Database (Postgres). A CRON function every ~5 min sends due reminders and purges old rows. Default function URLs for now (no domain yet, O5).
+- **Spike auth:** dev namespace only, a static spike token in the gitignored `Secrets.plist` and the server env. The spike uses the real routes (`/register`, `/run-ended`), so little of it is thrown away.
+- **Install credentials (K3):** the phone generates an install id and a random secret (Keychain) and registers on first use. The server stores only a hash of the secret. The watch gets both via application context. Requests send the secret as a bearer token over TLS. Rate limit per install and global. App Attest stays in A1.
+- **No double notification (K4):** the push uses `apns-id` = run id. When the phone gets the run itself, it skips its own notification if one with that identifier is already delivered. Assumption to verify in K2: a remote notification's request identifier is its `apns-id`.
+- **Push text:** `aps.alert.loc-key`, so the text stays in the app's strings (same text as the local notification).
+- **APNs environment:** the phone sends `sandbox` or `production` with `/register`, and the server picks the APNs host per install.
+- **Reminder rule** (RunSteadyKit, TDD, shared by K1 and K3): run end + 2 h, if that falls between 07:00 and 21:00 local. Otherwise the reminder moves to 08:00 (the next morning when it's late in the evening). The "run ended" push itself is always sent right away. The watch computes `remindAt` and sends it, so the server only obeys.
+- **Two reminder sources:** as soon as the phone has the run, it reports "received" and the server drops its reminder. From then on K1's local reminder covers it. The server reminder only covers "phone never unlocked". This replaces the skeleton's `/checkin-done` with `/run-received` (the check-in can't happen before the phone has the run).
+- **Retention:** run rows are purged 24 h after run end. Install rows are deleted after 90 days without activity. Logs contain ids and times only.
+- **Devices:** spike on the Series 11 (GPS only). The Series 5 (also GPS only) is optional. No cellular watch, so the "push while still out running" case (K5) can't be tested.
+
+### Steps
+
+- [x] K0a. **Scaleway setup** (Dirk, guided): account, project `runsteady`, API key for the `scw` CLI (kept outside the repo), billing alert. Done 2026-12-13: region `fr-par` (Serverless SQL is Paris-only), IAM app `runsteady-deploy`, CLI profile `runsteady`; Functions, SQL, Secret Manager and Cockpit all reachable. Steps in [server/deploy/README.md](server/deploy/README.md).
+- [ ] K0b. **APNs setup** (Dirk, guided): Push Notifications capability on App ID `nl.irlabs.runsteady`, an APNs auth key (.p8) for team `C9RNNUMNBG`, kept outside the repo. Key id → `server/.env`.
+- [ ] K0c. **Deploy scripts** (`server/deploy/`, `scw` CLI): namespace `runsteady-dev`, Serverless SQL Database, functions `push-relay` + `push-cron` (CRON every ~5 min), secrets. Idempotent where possible.
+- [ ] K1. **Local reminder.** Reminder rule in RunSteadyKit (TDD). The phone schedules `reminder-<run id>` when it posts the check-in notification and removes it when the check-in answers are saved.
+- [ ] K2a. **Spike server:** spike-token auth (dev only). `/register` stores token + environment. `/run-ended` logs the delay (arrival − end time) and sends an alert push (`apns-id` = run id, `loc-key`). APNs client: ES256 JWT, HTTP/2. Tests against a fake APNs.
+- [ ] K2b. **Spike phone:** `aps-environment` entitlement, register for remote notifications, send the token to `/register`. Log each remote notification's identifier (checks the K4 assumption).
+- [ ] K2c. **Spike watch:** at run end (app still in front), a background `URLSession` upload: run id, end time, spike token. Logged in watch diagnostics.
+- [ ] K2d. **Device test** (Series 11, phone locked, watch app suspended): run out of reach, then back (a) on known Wi-Fi, (b) in reach of the phone only. Measure the delay. **Go:** in most trials the push sounds within 5 min of being back in reach. Also check: the notification identifier matches the run id, and sound while locked.
+- [ ] K3a. **Storage:** SQL schema (installs, runs), simple migrations, purge in the CRON function.
+- [ ] K3b. **Auth:** install id + hashed secret, `/register`, rate limits. Remove the spike token.
+- [ ] K3c. **Relay:** `/run-ended` with `remindAt`, `/run-received` (drops the reminder), CRON sends due reminders (same `loc-key`, own `apns-id`).
+- [ ] K3d. **Phone:** install credentials in the Keychain, register (and on token change), credentials to the watch via application context, report "received" (retried), K4 skip-if-delivered.
+- [ ] K3e. **Watch:** credentials from the context, upload with `remindAt`. No credentials (phone app never opened): no upload, today's behaviour.
+- [ ] K3f. **Prod:** namespace `runsteady-prod`, logs and cost alerts, privacy (K5) noted for L1/L6.
+- [ ] K3g. **Device test round** with the full relay: the push while locked, no double notification when the phone is open, reminder once (server or local, never both).
+
 ## Phase 2: design and polish
 
 Needs design work and decisions from Dirk first. Source: [docs/design-ideas-v1.md](docs/design-ideas-v1.md).

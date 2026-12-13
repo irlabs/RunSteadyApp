@@ -1,6 +1,6 @@
 # Run Steady server
 
-Serverless backend on Scaleway Functions, region `nl-ams` (Amsterdam), Python 3.12, managed with `uv`.
+Serverless backend on Scaleway Functions, region `fr-par` (Paris; Serverless SQL Database is only offered there), Python 3.12, managed with `uv`.
 Plan and requirements: [LAUNCH.md](../LAUNCH.md) C1 (coach proxy), K2–K5 (check-in push relay), A1–A2 (App Attest, entitlement).
 
 ## Layout
