@@ -13,6 +13,7 @@ Run Steady: iPhone + standalone Apple Watch app for run-walk progression. Produc
 - One Xcode project, iOS app target + watchOS app target
 - Shared local Swift package for models and the schedule rule layer (no UI, no platform APIs) — used by both apps
 - Watch app must work fully without the phone
+- `server/`: Python 3.12 backend on Scaleway Functions (EU): coach proxy (LAUNCH C1) and check-in push relay (K3). Not part of the Xcode project. Endpoints deny by default until auth (K3/A1) exists. See [server/README.md](server/README.md).
 
 ## Rules
 - Schedule/progression logic is deterministic code in the shared package. LLM never decides schedules; it only talks and explains.
@@ -28,6 +29,7 @@ Run Steady: iPhone + standalone Apple Watch app for run-walk progression. Produc
 ## Build & test
 - Claude builds and runs tests via `xcodebuild` CLI.
 - Shared package: `swift test` from the package directory.
+- Server (from `server/`, uv): `uv run pytest`, `uv run ruff check .`, local run `uv run scripts/serve.py coach-proxy|push-relay [--port n]` (reads gitignored `server/.env`), deploy zip `scripts/package`. Don't add a `.python-version` (breaks the pyenv shim).
 - App targets (each scheme also runs its XCUITest demo walkthrough):
   - `xcodebuild test -project RunSteady.xcodeproj -scheme RunSteady -derivedDataPath build/dd -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.3.1'`
   - `xcodebuild test -project RunSteady.xcodeproj -scheme RunSteadyWatch -derivedDataPath build/dd -destination 'platform=watchOS Simulator,id=18F51A38-41C5-454E-9F08-6A9A7326F0B1'` (Series 10 46mm, watchOS 11.2; by name, xcodebuild also matches the 11.1 one paired to an iPhone 16 Plus and gives up)

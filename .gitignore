@@ -25,3 +25,12 @@ DesignInpirations/
 
 # Device diagnostics logs
 logs/
+
+# Server (Python)
+server/.env
+server/.venv/
+server/dist/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.p8

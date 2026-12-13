@@ -1,0 +1,28 @@
+[project]
+name = "runsteady-server"
+version = "0.1.0"
+description = "Run Steady serverless backend (Scaleway Functions): coach proxy and check-in push relay"
+requires-python = ">=3.12,<3.14"
+# Runtime deps go here; `scripts/package` vendors them into the deploy zip.
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "scaleway-functions-python>=0.2.3",  # local emulation of the Functions runtime
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/runsteady_server"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

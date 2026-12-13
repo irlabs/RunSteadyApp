@@ -1,0 +1,31 @@
+# Run Steady server
+
+Serverless backend on Scaleway Functions, region `nl-ams` (Amsterdam), Python 3.12, managed with `uv`.
+Plan and requirements: [LAUNCH.md](../LAUNCH.md) C1 (coach proxy), K2–K5 (check-in push relay), A1–A2 (App Attest, entitlement).
+
+## Layout
+
+```
+src/runsteady_server/
+  http.py            event/response helpers, routing on (method, path)
+  auth.py            deny by default; install secret / App Attest later
+  coach_proxy/       LLM proxy, key only on the server
+  push_relay/        APNs "check-in waiting" push + reminder (CRON)
+entrypoints/         zip-root modules Scaleway points its handlers at
+tests/               pytest
+scripts/serve.py     run one function locally (Scaleway runtime emulation)
+scripts/package      build dist/functions.zip
+deploy/              namespaces, functions, triggers (to do)
+```
+
+## Develop
+
+```bash
+cd server
+uv sync                                   # venv + dev deps
+cp .env.example .env                      # local settings, gitignored
+uv run pytest
+uv run scripts/serve.py coach-proxy       # http://localhost:8080
+curl localhost:8080/health
+scripts/package                           # dist/functions.zip
+```

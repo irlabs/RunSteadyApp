@@ -1,0 +1,22 @@
+#!/bin/bash
+# Build dist/functions.zip for Scaleway Functions (one zip, several functions).
+#   zip root:  coach_proxy.py, push_relay.py   (handlers "coach_proxy.handle", ...)
+#   package/:  runsteady_server + runtime deps, built for Linux
+# Scaleway adds package/ to the import path (verify on first deploy).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PY=3.12
+rm -rf dist && mkdir -p dist/build/package
+
+uv export --no-dev --no-hashes --no-emit-project --format requirements-txt > dist/requirements.txt
+if grep -qv '^#' dist/requirements.txt; then
+  uv pip install -r dist/requirements.txt --target dist/build/package \
+    --python-platform x86_64-manylinux_2_28 --python-version "$PY" --quiet
+fi
+cp -R src/runsteady_server dist/build/package/
+cp entrypoints/*.py dist/build/
+find dist/build -name __pycache__ -type d -prune -exec rm -rf {} +
+
+(cd dist/build && zip -qr ../functions.zip .)
+echo "dist/functions.zip ($(du -h dist/functions.zip | cut -f1))"
