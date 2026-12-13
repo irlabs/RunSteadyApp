@@ -28,6 +28,7 @@ logs/
 
 # Server (Python)
 server/.env
+server/deploy/*.env
 server/.venv/
 server/dist/
 __pycache__/

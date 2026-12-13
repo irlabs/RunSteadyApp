@@ -15,7 +15,7 @@ entrypoints/         zip-root modules Scaleway points its handlers at
 tests/               pytest
 scripts/serve.py     run one function locally (Scaleway runtime emulation)
 scripts/package      build dist/functions.zip
-deploy/              namespaces, functions, triggers (to do)
+deploy/              deploy script (scw CLI) + Scaleway/APNs setup, see deploy/README.md
 ```
 
 ## Develop

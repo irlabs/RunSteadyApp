@@ -1,0 +1,132 @@
+#!/bin/bash
+# Deploy the backend to Scaleway (K0c). Idempotent: finds resources by name, creates what's missing, updates the rest.
+#
+#   deploy/deploy dev            package + deploy namespace runsteady-dev
+#   deploy/deploy dev --no-package
+#
+# Needs: scw CLI profile "runsteady" (see README), jq, server/.env (APNs settings),
+# server/deploy/<env>.env (secrets, gitignored; copy from env.example).
+# Claude's sandboxed shell can't read ~/.config/scw: run this outside the sandbox.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ENV_NAME=${1:?usage: deploy/deploy dev|prod [--no-package]}
+PACKAGE=1
+[[ ${2:-} == --no-package ]] && PACKAGE=0
+[[ $ENV_NAME == dev || $ENV_NAME == prod ]] || { echo "env must be dev or prod" >&2; exit 1; }
+
+PROFILE=runsteady
+REGION=fr-par
+NAME=runsteady-$ENV_NAME
+CRON_SCHEDULE="*/5 * * * *"
+
+scw() { command scw -p "$PROFILE" "$@" region="$REGION"; }
+scwj() { scw -o json "$@"; }
+log() { echo "▸ $*" >&2; }
+
+load_env() {  # KEY=value lines, comments on their own lines only
+  local file=$1 line
+  [[ -f $file ]] || { echo "missing $file" >&2; exit 1; }
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ -z $line || $line == \#* || $line != *=* ]] && continue
+    export "${line%%=*}=${line#*=}"
+  done < "$file"
+}
+load_env .env
+load_env "deploy/$ENV_NAME.env"
+: "${APNS_KEY_ID:?} ${APNS_TEAM_ID:?} ${APNS_KEY_PATH:?} ${APNS_TOPIC:?} ${RUNSTEADY_SPIKE_TOKEN:?}"
+PROJECT_ID=$(command scw -p "$PROFILE" config get default-project-id)
+
+# Polls `scw <get-cmd> <id>` until .status is ready (fails on error).
+wait_ready() {
+  local what=$1 id=$2 status
+  for _ in $(seq 1 120); do
+    status=$(scwj $what get "$id" | jq -r .status)
+    case $status in
+      ready) return 0 ;;
+      error|locked) echo "$what $id: $status" >&2; scwj $what get "$id" | jq -r '.error_message // empty' >&2; exit 1 ;;
+    esac
+    sleep 5
+  done
+  echo "$what $id: still $status after 10 min" >&2; exit 1
+}
+
+# --- Serverless SQL Database ---------------------------------------------------
+DB_ID=$(scwj sdb-sql database list project-id="$PROJECT_ID" | jq -r --arg n "$NAME" '.[] | select(.name==$n) | .id')
+if [[ -z $DB_ID ]]; then
+  log "create database $NAME"
+  DB_ID=$(scwj sdb-sql database create project-id="$PROJECT_ID" name="$NAME" cpu-min=0 cpu-max=1 | jq -r .id)
+fi
+wait_ready "sdb-sql database" "$DB_ID"
+DB_ENDPOINT=$(scwj sdb-sql database get "$DB_ID" | jq -r .endpoint)
+log "database $NAME ready"
+
+# --- Secrets for the namespace -------------------------------------------------
+SECRETS=(
+  "secret-environment-variables.0.key=APNS_KEY_P8"
+  "secret-environment-variables.0.value=$(base64 < "$APNS_KEY_PATH" | tr -d '\n')"
+  "secret-environment-variables.1.key=RUNSTEADY_SPIKE_TOKEN"
+  "secret-environment-variables.1.value=$RUNSTEADY_SPIKE_TOKEN"
+)
+if [[ -n ${DB_APP_ID:-} && -n ${DB_APP_SECRET:-} ]]; then
+  # postgres://host:5432/db?sslmode=require → postgres://app-id:secret@host:5432/db?sslmode=require
+  SECRETS+=(
+    "secret-environment-variables.2.key=DATABASE_URL"
+    "secret-environment-variables.2.value=${DB_ENDPOINT/postgres:\/\//postgres://$DB_APP_ID:$DB_APP_SECRET@}"
+  )
+else
+  log "no DB_APP_ID/DB_APP_SECRET in deploy/$ENV_NAME.env: functions get no DATABASE_URL yet"
+fi
+ENV_VARS=(
+  "environment-variables.RUNSTEADY_ENV=$ENV_NAME"
+  "environment-variables.APNS_KEY_ID=$APNS_KEY_ID"
+  "environment-variables.APNS_TEAM_ID=$APNS_TEAM_ID"
+  "environment-variables.APNS_TOPIC=$APNS_TOPIC"
+)
+
+# --- Function namespace --------------------------------------------------------
+NS_ID=$(scwj function namespace list project-id="$PROJECT_ID" | jq -r --arg n "$NAME" '.[] | select(.name==$n) | .id')
+if [[ -z $NS_ID ]]; then
+  log "create namespace $NAME"
+  NS_ID=$(scwj function namespace create project-id="$PROJECT_ID" name="$NAME" "${ENV_VARS[@]}" "${SECRETS[@]}" | jq -r .id)
+else
+  log "update namespace $NAME"
+  scwj function namespace update "$NS_ID" "${ENV_VARS[@]}" "${SECRETS[@]}" > /dev/null
+fi
+wait_ready "function namespace" "$NS_ID"
+
+# --- Functions -----------------------------------------------------------------
+[[ $PACKAGE == 1 ]] && scripts/package
+
+# ensure_function <name> <handler> <privacy>: settings first, then upload + deploy the zip.
+ensure_function() {
+  local fn=$1 handler=$2 privacy=$3 id
+  local settings=(handler="$handler" privacy="$privacy" min-scale=0 max-scale=1 memory-limit=256 timeout=30s)
+  id=$(scwj function function list namespace-id="$NS_ID" | jq -r --arg n "$fn" '.[] | select(.name==$n) | .id')
+  if [[ -z $id ]]; then
+    log "create function $fn"
+    id=$(scwj function function create namespace-id="$NS_ID" name="$fn" runtime=python312 "${settings[@]}" | jq -r .id)
+  else
+    scwj function function update "$id" runtime=python312 "${settings[@]}" > /dev/null
+  fi
+  log "deploy $fn"
+  scwj function deploy namespace-id="$NS_ID" name="$fn" runtime=python312 zip-file=dist/functions.zip > /dev/null
+  wait_ready "function function" "$id"
+  echo "$id"
+}
+
+RELAY_ID=$(ensure_function push-relay push_relay.handle public)
+CRON_FN_ID=$(ensure_function push-cron push_relay.handle_cron private)
+
+CRON_ID=$(scwj function cron list function-id="$CRON_FN_ID" | jq -r '.[0].id // empty')
+if [[ -z $CRON_ID ]]; then
+  log "create cron ($CRON_SCHEDULE)"
+  scwj function cron create function-id="$CRON_FN_ID" name=reminders schedule="$CRON_SCHEDULE" args='{}' > /dev/null
+else
+  scwj function cron update "$CRON_ID" schedule="$CRON_SCHEDULE" args='{}' > /dev/null
+fi
+
+# --- Check ---------------------------------------------------------------------
+RELAY_URL=https://$(scwj function function get "$RELAY_ID" | jq -r .domain_name)
+log "push-relay: $RELAY_URL"
+curl -fsS "$RELAY_URL/health" && echo
