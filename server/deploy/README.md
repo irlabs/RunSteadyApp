@@ -15,9 +15,10 @@ Per environment (`runsteady-<env>`):
 | Resource | Settings |
 |---|---|
 | Serverless SQL Database `runsteady-<env>` | CPU 0–1 (idle costs storage only) |
-| Namespace `runsteady-<env>` | env: `RUNSTEADY_ENV`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`; secret env: `APNS_KEY_P8` (base64 of the .p8), `DATABASE_URL` (once `DB_APP_*` is set) |
+| Bucket `runsteady-<env>-due` | due markers (`push_relay/due.py`), empty objects, private |
+| Namespace `runsteady-<env>` | env: `RUNSTEADY_ENV`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`, `DUE_BUCKET`; secret env: `APNS_KEY_P8` (base64 of the .p8), `DATABASE_URL` (once `DB_APP_*` is set), `S3_ACCESS_KEY`/`S3_SECRET_KEY` (once `DB_APP_ACCESS_KEY` is set) |
 | Function `api` | `api.handle`, public, scale 0–1, 256 MB, 30 s; all HTTP routes (coach proxy + push relay); custom domain `API_HOSTNAME` |
-| Function `push-cron` | `api.handle_cron`, private, same limits; cron `reminders` every 5 min |
+| Function `push-cron` | `api.handle_cron`, private, same limits; cron `reminders` every 5 min with due markers, hourly without |
 
 All functions come from one `dist/functions.zip` (`scripts/package`), runtime `python312`. One HTTP function because Scaleway binds a custom domain to a single function; services only export `ROUTES`, merged in `runsteady_server/api.py`. The script deletes the old `push-relay` function (before O5) if it still exists.
 
@@ -26,6 +27,8 @@ Secrets: Scaleway's secret environment variables on the namespace (encrypted, se
 **Schema**: every run applies the migrations in `migrations/` that haven't run yet (`scripts/migrate.py`, recorded in `schema_migrations`) with the deploy key, before the functions. A schema change is a new `NNN_name.sql`, never an edit of one that ran.
 
 **DB access**: the functions log in with their own IAM application `runsteady-db` (create by hand, the deploy key can't manage IAM): policy on project `runsteady` with `ServerlessSQLDatabaseDataReadWrite` (Postgres role `role_readwrite`), an API key, its application id and secret into `deploy/<env>.env`. Schema changes run with the deploy key, not from the functions (K3a): Postgres user = application id of `runsteady-deploy` (`8ffd380f-c8e5-41ae-ba79-e8858c0d36d5`, not secret; the key can't look it up itself), password = `scw -p runsteady config get secret-key`. Checked 2026-12-13: it logs in as `role_admin` and may `CREATE TABLE`; `runsteady-db` is refused (permission denied for schema public).
+
+**Cost: due markers** (2026-12-14). Serverless SQL bills ~€0.12/h per vCPU while awake, and it stays awake 5 min after each query. A CRON querying it every 5 min kept it awake all day (€2.58 the first day, ~€85/month). Now the CRON lists the bucket first (Object Storage requests are free) and opens the database only when a marker is due, plus once a day at 03:00 UTC (`DAILY_HOUR`). Setup, once by hand: give `runsteady-db` Object Storage rights on project `runsteady` (read, write, delete objects), set its API key's preferred Object Storage project to `runsteady` (S3 requests go to that project), put the key's access key (SCW…) in `DB_APP_ACCESS_KEY`. The deploy key needs Object Storage rights too, to create the bucket. Without `DB_APP_ACCESS_KEY` the functions get no markers and the CRON runs hourly.
 
 **Custom domain** (O5): `api.runsteady.irlabs.nl`, for now on dev (`API_HOSTNAME` in `deploy/dev.env`), moves to prod with K3f. The function then carries exactly that hostname; bindings for other names are removed.
 1. Deploy once: the script prints the CNAME target (the api function's `…functions.fnc.fr-par.scw.cloud` name).
@@ -43,7 +46,7 @@ Same script, `deploy/deploy prod`. Checklist, in your own terminal:
 3. Move the hostname: in `dev.env` empty `API_HOSTNAME`, run `deploy/deploy dev --no-package` (unbinds it). Intention panel → DNS: `api.runsteady` CNAME → the prod name from step 2. In `prod.env` set `API_HOSTNAME=api.runsteady.irlabs.nl`, rerun `deploy/deploy prod --no-package` (binds it; the certificate takes a few minutes). The apps keep the same URL; dev stays reachable on its own Scaleway name (`Shared/RelayConfig.plist` to point a build at it).
 4. Check: `curl https://api.runsteady.irlabs.nl/health`; `POST /run-ended` without credentials → `401`.
 5. Logs: Cockpit → Logs, the `runsteady-prod` functions (lines `register`, `run-ended`, `push`, `reminder`, `cron`, `rate-limit`). They hold shortened ids and times only.
-6. Cost: the billing alert (K0a, €10/month, 50% and 100%) covers prod too. Expected: cents (functions and Serverless SQL scale to zero; the CRON wakes the database every 5 min, check the first invoice and widen the schedule if it adds up).
+6. Cost: the billing alert (K0a, €10/month, 50% and 100%) covers prod too. Expected: idle ≈ storage only; each run wakes the database a few times (≥5 min each, ~€0.03–0.04 per run), capped at ~€85/month when it never sleeps. Check `DB_APP_ACCESS_KEY` is in `prod.env` (due markers), or the CRON falls back to hourly.
 
 Both APNs environments go through prod: each install says `sandbox` (Xcode / `scripts/deploy` builds) or `production` (TestFlight, App Store) when it registers.
 
@@ -56,7 +59,7 @@ Done by hand in the [console](https://console.scaleway.com). Menu names may have
 3. **Billing alert** (Billing → Consumption → Billing alerts): monthly budget €10, alerts at 50% and 100%, by email. Alerts only warn; Scaleway has no hard spending cap.
 4. **Region**: Serverless SQL Database is only offered in Paris (checked 2026-12-13), so the whole backend lives in `fr-par`.
 5. **IAM application** `runsteady-deploy` (IAM → Applications) with a policy scoped to project `runsteady`:
-   Functions full access, Serverless SQL Database full access, Secret Manager full access, Cockpit/Observability read-only (logs).
+   Functions full access, Serverless SQL Database full access, Secret Manager full access, Object Storage full access (the due-markers bucket), Cockpit/Observability read-only (logs).
    Plus a second rule scoped to the **Organization**: `ProjectReadOnly`. Without it `scw init` can't list projects and quits without saving the config.
    Generate an API key for it, preferred project `runsteady`. The secret key is shown once: keep it in your password manager, never in this repo.
 6. **CLI**: `brew install scw`, then in your own terminal `scw -p runsteady init`: paste the access and secret key, region `fr-par`, zone `fr-par-1`, project `runsteady`. Config goes to `~/.config/scw/config.yaml` (Claude's sandboxed shell can't read it; run `scw` commands outside the sandbox).

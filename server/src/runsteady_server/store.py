@@ -6,6 +6,7 @@ at the end): Serverless SQL drops idle connections, so none is kept between invo
 
 Times always come from the caller (`now`), so the handler's clock decides, also in Postgres.
 Only ids and times are stored (K5); retention below, enforced by `purge` from the CRON.
+`run_received` returns the run's remind_at (if it had one), so its due marker can go (due.py).
 """
 
 import os
@@ -44,7 +45,7 @@ class RelayStore(Protocol):
     def touch(self, install_id: str, now: datetime) -> None: ...
     def run_ended(self, run_id: str, install_id: str, ended_at: datetime,
                   remind_at: datetime | None, now: datetime) -> bool: ...
-    def run_received(self, run_id: str, install_id: str, now: datetime) -> None: ...
+    def run_received(self, run_id: str, install_id: str, now: datetime) -> datetime | None: ...
     def due_reminders(self, now: datetime, limit: int = 100) -> list[DueReminder]: ...
     def mark_reminded(self, run_id: str, now: datetime) -> None: ...
     def purge(self, now: datetime) -> dict[str, int]: ...
@@ -108,10 +109,12 @@ class MemoryStore:
         run.ended_at, run.remind_at = ended_at, remind_at
         return run.received_at is None
 
-    def run_received(self, run_id: str, install_id: str, now: datetime) -> None:
+    def run_received(self, run_id: str, install_id: str, now: datetime) -> datetime | None:
         run = self.runs.setdefault(run_id, _Run(install_id, now))
         if run.install_id == install_id and run.received_at is None:
             run.received_at = now
+            return run.remind_at
+        return None
 
     def due_reminders(self, now: datetime, limit: int = 100) -> list[DueReminder]:
         due = []
@@ -232,13 +235,15 @@ class PostgresStore:
             r=run_id, i=install_id, ended=ended_at, remind=remind_at, now=now)
         return bool(rows) and rows[0][0] is None
 
-    def run_received(self, run_id: str, install_id: str, now: datetime) -> None:
-        self._run(
+    def run_received(self, run_id: str, install_id: str, now: datetime) -> datetime | None:
+        rows = self._run(
             "INSERT INTO runs (run_id, install_id, received_at, created_at) "
             "VALUES (CAST(:r AS uuid), CAST(:i AS uuid), :now, :now) "
             "ON CONFLICT (run_id) DO UPDATE SET received_at = EXCLUDED.received_at "
-            "WHERE runs.install_id = EXCLUDED.install_id AND runs.received_at IS NULL",
+            "WHERE runs.install_id = EXCLUDED.install_id AND runs.received_at IS NULL "
+            "RETURNING remind_at",
             r=run_id, i=install_id, now=now)
+        return rows[0][0] if rows else None
 
     def due_reminders(self, now: datetime, limit: int = 100) -> list[DueReminder]:
         rows = self._run(

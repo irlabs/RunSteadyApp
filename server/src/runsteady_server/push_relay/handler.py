@@ -8,7 +8,8 @@
 - POST /run-received  phone, as soon as it has the run: {run_id}. No push for it any more, and
                       its reminder is dropped (from then on the phone's own reminder covers it, K1).
 - handle_cron         Scaleway CRON (function `push-cron`, every 5 min): sends due reminders
-                      (collapse id `reminder-<run id>`), then purges old rows.
+                      (collapse id `reminder-<run id>`), then purges old rows. Opens the database
+                      only when a due marker says there's work (due.py), and once a day.
 
 APNs auth key (.p8) only on the server. Stores ids and times only, no health data, deleted a day
 after the run (K5). Logs: shortened ids and times only.
@@ -22,6 +23,7 @@ from .. import ratelimit
 from ..auth import register_install, require_install
 from ..http import Event, HTTPError, Response, Route, json_body, json_response
 from ..store import Install, RelayStore, store_from_env
+from . import due
 from .apns import ENVIRONMENTS, ApnsClient, ApnsConfig, ApnsResult
 
 # Text stays in the app (RunSteady/en.lproj/Localizable.strings), same as its local notifications.
@@ -31,6 +33,11 @@ REMINDER_KEYS = ("checkin.reminder.title", "checkin.reminder.body")
 SESSION_KEY = "sessionID"
 # ReminderRule puts a reminder at most ~13 h after the run; anything past this is a client bug.
 MAX_REMINDER_DELAY = timedelta(hours=24)
+# A reminder APNs asked to retry (429, 5xx) gets a new marker this much later.
+RETRY_DELAY = timedelta(minutes=5)
+# The CRON tick in this UTC hour's first 5 minutes opens the database whatever the markers say:
+# purge of idle installs, rate limit windows and runs no marker covers.
+DAILY_HOUR = 3
 
 _TOKEN_CHARS = frozenset("0123456789abcdef")
 
@@ -46,6 +53,21 @@ def now() -> datetime:
 
 def get_store() -> RelayStore:
     return store_from_env()
+
+
+def get_markers() -> due.Markers | None:
+    return due.markers_from_env()
+
+
+def _mark(markers: due.Markers | None, action: str, key: str) -> None:
+    """put or delete a due marker. A failure is logged, not raised: the push matters more, and a
+    missed marker only delays the work until the daily pass."""
+    if markers is None:
+        return
+    try:
+        getattr(markers, action)(key)
+    except Exception as e:  # noqa: BLE001  (network, auth, S3 errors alike)
+        log("marker", action=action, at=key[len(due.PREFIX):][:16], error=type(e).__name__)
 
 
 _apns: ApnsClient | None = None
@@ -174,6 +196,10 @@ def _run_ended(event: Event, store: RelayStore) -> Response:
     log("run-ended", run=short(run_id), install=short(install.install_id), delay_s=f"{delay:.1f}",
         remind_at=remind_at.isoformat() if remind_at else "-",
         state="new" if fresh else "received or repeated")
+    markers = get_markers()
+    if fresh and remind_at:
+        _mark(markers, "put", due.reminder_key(remind_at, run_id))
+    _mark(markers, "put", due.purge_key(t))
     result = _push(store, install, run_id, reminder=False) if fresh else None
     return json_response(200, {
         "delay_s": round(delay, 1),
@@ -188,7 +214,11 @@ def _run_received(event: Event, store: RelayStore) -> Response:
     t = now()
     install = require_install(event, store, t)
     run_id = _run_id(json_body(event))
-    store.run_received(run_id, install.install_id, t)
+    remind_at = store.run_received(run_id, install.install_id, t)
+    markers = get_markers()
+    if remind_at:
+        _mark(markers, "delete", due.reminder_key(remind_at, run_id))
+    _mark(markers, "put", due.purge_key(t))  # a row the phone made first, before run-ended
     log("run-received", run=short(run_id), install=short(install.install_id))
     return json_response(200, {"ok": True})
 
@@ -200,23 +230,60 @@ ROUTES: dict[tuple[str, str], Route] = {
 }
 
 
+def wake_without_markers(error: Exception) -> bool:
+    """The CRON couldn't list the due markers (Object Storage down, key revoked, ...).
+    True: open the database anyway, as if something were due. False: skip this tick.
+
+    Skip: an outage of hours would otherwise keep the database awake all along (~€0.12/h), and
+    the markers stay, so the work happens on the first tick that can list them again. The logged
+    "markers=list failed" lines show the outage in Cockpit."""
+    return False
+
+
+def _due_keys(t: datetime) -> list[str] | None:
+    """The due markers to clear after this tick. None: skip the database this tick."""
+    markers = get_markers()
+    if markers is None:
+        return []  # not configured: the database every tick, as before
+    try:
+        keys = due.due_keys(markers, t)
+    except Exception as e:  # noqa: BLE001
+        log("cron", markers="list failed", error=type(e).__name__)
+        return [] if wake_without_markers(e) else None
+    daily = t.hour == DAILY_HOUR and t.minute < 5
+    return keys if keys or daily else None
+
+
 def handle_cron(_event: Event, _context: dict) -> Response:
     """Entry point for the CRON trigger (function `push-cron`, same zip): due reminders, then purge.
 
-    A reminder is marked sent unless APNs asks to try again later (429, 5xx): then the next run
-    retries it, until the run is purged."""
+    A reminder is marked sent unless APNs asks to try again later (429, 5xx): then it gets a new
+    marker and a later tick retries it, until the run is purged."""
     t = now()
+    keys = _due_keys(t)
+    if keys is None:
+        return json_response(200, {"sent": 0, "purged": {}, "database": False})
+    markers = get_markers()
     store = get_store()
     try:
         sent = 0
-        for due in store.due_reminders(t):
-            install = Install(due.install_id, "", due.device_token, due.environment)
-            result = _push(store, install, due.run_id, reminder=True)
+        reminders = store.due_reminders(t, due.REMINDER_BATCH)
+        for due_reminder in reminders:
+            install = Install(due_reminder.install_id, "", due_reminder.device_token,
+                              due_reminder.environment)
+            result = _push(store, install, due_reminder.run_id, reminder=True)
             if result is None or not (result.status == 429 or result.status >= 500):
-                store.mark_reminded(due.run_id, t)
+                store.mark_reminded(due_reminder.run_id, t)
+            else:
+                _mark(markers, "put", due.reminder_key(t + RETRY_DELAY, due_reminder.run_id))
             sent += bool(result and result.ok)
+        if len(reminders) == due.REMINDER_BATCH:  # more waiting than one pass takes
+            _mark(markers, "put", due.key(t, "more"))
         purged = store.purge(t)
-        log("cron", reminders=sent, **{f"purged_{k}": v for k, v in purged.items()})
-        return json_response(200, {"sent": sent, "purged": purged})
+        for key in keys:  # only now: a tick that failed above leaves them for the next one
+            _mark(markers, "delete", key)
+        log("cron", reminders=sent, markers=len(keys),
+            **{f"purged_{k}": v for k, v in purged.items()})
+        return json_response(200, {"sent": sent, "purged": purged, "database": True})
     finally:
         store.close()

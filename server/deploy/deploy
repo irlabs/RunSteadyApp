@@ -18,7 +18,11 @@ PACKAGE=1
 PROFILE=runsteady
 REGION=fr-par
 NAME=runsteady-$ENV_NAME
-CRON_SCHEDULE="*/5 * * * *"
+# Every 5 min only with due markers (push_relay/due.py): without them each tick wakes the database,
+# which then never idles (~€85/month). Hourly is the fallback.
+CRON_SCHEDULE_MARKERS="*/5 * * * *"
+CRON_SCHEDULE_FALLBACK="0 * * * *"
+DUE_BUCKET=runsteady-$ENV_NAME-due  # bucket names are global across Scaleway
 
 scw() { command scw -p "$PROFILE" "$@" region="$REGION"; }
 scwj() { scw -o json "$@"; }
@@ -69,6 +73,13 @@ ADMIN_SECRET=$(command scw -p "$PROFILE" config get secret-key)
 log "schema"
 DATABASE_URL="${DB_ENDPOINT/postgres:\/\//postgres://$DEPLOY_APP_ID:$ADMIN_SECRET@}" uv run scripts/migrate.py
 
+# --- Object Storage: due markers ----------------------------------------------
+# Needs Object Storage rights for the deploy key (see README). Empty bucket = nothing due.
+if ! scwj object bucket get "$DUE_BUCKET" project-id="$PROJECT_ID" > /dev/null 2>&1; then
+  log "create bucket $DUE_BUCKET"
+  scwj object bucket create "$DUE_BUCKET" project-id="$PROJECT_ID" > /dev/null
+fi
+
 # --- Secrets for the namespace -------------------------------------------------
 SECRETS=(
   "secret-environment-variables.0.key=APNS_KEY_P8"
@@ -89,6 +100,21 @@ ENV_VARS=(
   "environment-variables.APNS_TEAM_ID=$APNS_TEAM_ID"
   "environment-variables.APNS_TOPIC=$APNS_TOPIC"
 )
+# Due markers: the same API key as the database (runsteady-db), its access key for S3.
+if [[ -n ${DB_APP_ACCESS_KEY:-} && -n ${DB_APP_SECRET:-} ]]; then
+  n=$(( ${#SECRETS[@]} / 2 ))
+  SECRETS+=(
+    "secret-environment-variables.$n.key=S3_ACCESS_KEY"
+    "secret-environment-variables.$n.value=$DB_APP_ACCESS_KEY"
+    "secret-environment-variables.$((n + 1)).key=S3_SECRET_KEY"
+    "secret-environment-variables.$((n + 1)).value=$DB_APP_SECRET"
+  )
+  ENV_VARS+=("environment-variables.DUE_BUCKET=$DUE_BUCKET")
+  CRON_SCHEDULE=$CRON_SCHEDULE_MARKERS
+else
+  log "no DB_APP_ACCESS_KEY in deploy/$ENV_NAME.env: no due markers, CRON hourly"
+  CRON_SCHEDULE=$CRON_SCHEDULE_FALLBACK
+fi
 
 # --- Function namespace --------------------------------------------------------
 NS_ID=$(scwj function namespace list project-id="$PROJECT_ID" | jq -r --arg n "$NAME" '.[] | select(.name==$n) | .id')
@@ -136,6 +162,7 @@ if [[ -z $CRON_ID ]]; then
   log "create cron ($CRON_SCHEDULE)"
   scwj function cron create function-id="$CRON_FN_ID" name=reminders schedule="$CRON_SCHEDULE" args='{}' > /dev/null
 else
+  log "cron $CRON_SCHEDULE"
   scwj function cron update "$CRON_ID" schedule="$CRON_SCHEDULE" args='{}' > /dev/null
 fi
 

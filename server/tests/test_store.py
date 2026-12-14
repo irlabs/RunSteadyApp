@@ -66,13 +66,14 @@ def test_run_ended_then_received(db):
     assert db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW)
     assert not db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW)  # repeated
     assert db.due_reminders(NOW + timedelta(hours=2)) == [DueReminder(RUN, A, TOKEN, "sandbox")]
-    db.run_received(RUN, A, NOW)
+    assert db.run_received(RUN, A, NOW) == NOW + timedelta(hours=2)  # its due marker can go
+    assert db.run_received(RUN, A, NOW) is None  # already received
     assert db.due_reminders(NOW + timedelta(hours=3)) == []
 
 
 def test_received_first_means_no_push(db):
     with_installs(db)
-    db.run_received(RUN, A, NOW)
+    assert db.run_received(RUN, A, NOW) is None  # no reminder known yet
     assert not db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW)
     assert db.due_reminders(NOW + timedelta(hours=3)) == []
 
@@ -81,7 +82,7 @@ def test_another_install_cant_touch_a_run(db):
     with_installs(db)
     db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW)
     assert not db.run_ended(RUN, B, NOW, NOW, NOW)
-    db.run_received(RUN, B, NOW)
+    assert db.run_received(RUN, B, NOW) is None
     assert len(db.due_reminders(NOW + timedelta(hours=2))) == 1
 
 

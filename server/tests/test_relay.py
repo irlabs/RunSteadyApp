@@ -292,3 +292,84 @@ def test_purge_after_a_day_and_idle_installs_after_90_days(app, store, clock, ap
 
 def test_cron_without_anything_to_do():
     assert handle_cron({}, {})["statusCode"] == 200
+
+
+# --- Due markers: the CRON skips the database when nothing is due -----------------------------
+
+
+@pytest.fixture
+def markers(monkeypatch):
+    from runsteady_server.push_relay import due
+
+    fake = due.MemoryMarkers()
+    monkeypatch.setattr(handler, "get_markers", lambda: fake)
+    return fake
+
+
+def test_run_ended_marks_reminder_and_purge(app, store, clock, apns, markers):
+    register(app)
+    run_ended(app)
+    # purge: the hour after NOW + 24 h; NOW is 12:00 sharp, so 13:00 the next day
+    assert markers.keys == {f"due/20261213T135830Z_{RUN}", "due/20261214T130000Z_purge"}
+
+
+def test_run_received_drops_the_reminder_marker(app, store, clock, apns, markers):
+    register(app)
+    run_ended(app)
+    received(app)
+    assert markers.keys == {"due/20261214T130000Z_purge"}
+
+
+def test_cron_leaves_the_database_alone_until_a_marker_is_due(app, store, clock, apns, markers):
+    register(app)
+    run_ended(app)
+    clock[0] = NOW + timedelta(hours=1)
+    assert cron() == {"sent": 0, "purged": {}, "database": False}
+    clock[0] = NOW + timedelta(hours=2)
+    assert cron()["sent"] == 1
+    assert markers.keys == {"due/20261214T130000Z_purge"}  # the reminder's is cleared
+    assert cron()["database"] is False
+    clock[0] = datetime(2026, 12, 14, 13, 0, 5, tzinfo=UTC)
+    assert cron()["purged"]["runs"] == 1
+    assert markers.keys == set()
+
+
+def test_reminder_retry_gets_a_new_marker(app, store, clock, apns, markers):
+    register(app)
+    run_ended(app)
+    clock[0] = NOW + timedelta(hours=2)
+    apns.status, apns.reason = 503, "ServiceUnavailable"
+    assert cron()["sent"] == 0
+    assert f"due/20261213T140500Z_{RUN}" in markers.keys
+    apns.status = 200
+    clock[0] = NOW + timedelta(hours=2, minutes=5)
+    assert cron()["sent"] == 1
+
+
+def test_daily_tick_opens_the_database(markers, clock):
+    clock[0] = datetime(2026, 12, 14, handler.DAILY_HOUR, 0, 3, tzinfo=UTC)
+    assert cron()["database"] is True
+    clock[0] = datetime(2026, 12, 14, handler.DAILY_HOUR, 5, 3, tzinfo=UTC)
+    assert cron()["database"] is False
+
+
+def test_a_failed_listing_asks_the_policy(markers, clock, monkeypatch):
+    def broken(_prefix):
+        raise OSError("Object Storage down")
+
+    monkeypatch.setattr(markers, "list_keys", broken)
+    clock[0] = NOW + timedelta(minutes=7)
+    assert cron()["database"] is False  # the policy: skip, the markers wait for the next tick
+    monkeypatch.setattr(handler, "wake_without_markers", lambda _e: True)
+    assert cron()["database"] is True
+    monkeypatch.setattr(handler, "wake_without_markers", lambda _e: False)
+    assert cron()["database"] is False
+
+
+def test_a_failed_marker_write_still_pushes(app, store, clock, apns, markers, monkeypatch):
+    def broken(_key):
+        raise OSError("Object Storage down")
+
+    monkeypatch.setattr(markers, "put", broken)
+    register(app)
+    assert run_ended(app)[1]["pushed"] is True

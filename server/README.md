@@ -12,7 +12,9 @@ src/runsteady_server/
   ratelimit.py       per install + global caps, counted in the database
   store.py           installs, runs, rate limit counters (Postgres; memory for tests/local)
   coach_proxy/       LLM proxy, key only on the server
-  push_relay/        APNs "check-in waiting" push + reminder (CRON); apns.py (ES256 JWT, HTTP/2)
+  push_relay/        APNs "check-in waiting" push + reminder (CRON); apns.py (ES256 JWT, HTTP/2);
+                     due.py (markers in Object Storage so the CRON skips an idle database)
+  s3.py              minimal S3 client (SigV4 by hand, httpx) for Object Storage
   api.py             the one HTTP function: merges every service's ROUTES (api.runsteady.irlabs.nl)
 entrypoints/         zip-root modules Scaleway points its handlers at
 tests/               pytest
@@ -44,6 +46,6 @@ Every request: `X-Install-Id: <uuid>` and `Authorization: Bearer <install secret
 | `POST /register` | phone | `device_token`, `environment` (`sandbox`/`production`) | creates the install on first use (trust on first use), stores the token |
 | `POST /run-ended` | watch | `run_id`, `ended_at`, `remind_at`? | push right away (collapse id = run id) unless the phone already has the run; reminder at `remind_at` |
 | `POST /run-received` | phone | `run_id` | no push for it any more, reminder dropped |
-| CRON `push-cron` | every 5 min | | due reminders (collapse id `reminder-<run id>`), purge: runs after 24 h, installs idle 90 days |
+| CRON `push-cron` | every 5 min | | due reminders (collapse id `reminder-<run id>`), purge: runs after 24 h, installs idle 90 days. Opens the database only when a due marker in Object Storage says so, and daily at 03:00 UTC (cost, `push_relay/due.py`) |
 
 401: unknown install or wrong secret. 429: rate limit (`ratelimit.py`). Local runs (`scripts/serve.py`) use the memory store: the app registers itself as usual.

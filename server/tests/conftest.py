@@ -43,6 +43,7 @@ def store(monkeypatch):
     from runsteady_server import store as store_module
 
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("DUE_BUCKET", raising=False)  # no due markers unless a test adds them
     fresh = store_module.MemoryStore()
     monkeypatch.setattr(store_module, "_memory", fresh)
     return fresh
