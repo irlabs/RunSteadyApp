@@ -40,7 +40,8 @@ After missed sessions or a longer break, the app repeats or steps back to an eas
 
 - Call an existing language model through an API, with no training needed.
 - The model handles the check-in conversation and explains suggestions.
-- Schedule rules stay deterministic in code: a rule layer decides whether to hold, repeat or step back, based on logged answers and gaps.
+- Schedule rules and hard safety limits stay deterministic in code: a rule layer decides whether to hold, repeat or step back, based on logged answers and gaps.
+- With the AI coach (paid), the model also steers: it proposes the next step that fits this runner now (e.g. step up sooner when runs keep going long and feel very easy, go gentler on soreness, extra walking or repeatedly put-off step-ups). Code checks every proposal against the hard limits. Free tier: one fixed middle profile, no slider, no steering.
 - Check-in happens after the run only, not during it.
 
 ## Open items for later

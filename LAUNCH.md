@@ -36,7 +36,8 @@ What has to happen before Run Steady goes live for real, paying users. Developme
 - [ ] C1. **Proxy backend** hosted in the EU. The API key lives only there; `Secrets.plist` in the app bundle can be extracted, so it must be gone before any external TestFlight. Logs leave out message content. Monitoring and cost alerts.
 - [ ] C2. **Eval harness first**, before switching models: a scenario set (sore knee, long gap, step-back, early step-up, off-topic question, prompt injection, Dutch input, rude user, very long input). Run it on every prompt or model change; grade some answers in code and some with a model. No fine-tuning.
 - [ ] C3. **EU-hosted model.** Compare with C2: Claude via Bedrock or Vertex in an EU region (keeps current prompts; which models are available there *(verify)*), Mistral (EU company), others. Data processing agreement and zero data retention if offered.
-- [ ] C4. **Prompt hardening**: keep the coach on topic, never diagnose, refer to a physio or doctor on pain. The schedule is already safe from the model by design (rules are deterministic).
+- [ ] C4. **Prompt hardening**: keep the coach on topic, never diagnose, refer to a physio or doctor on pain. The schedule stays safe because code checks every AI proposal against hard limits (C5).
+- [ ] C5. **AI steering** (design + experiment). Goal: the coach picks the best next step for this runner now, from feedback, run data (overruns, extra walking, effort, put-off step-ups) and the slider. Options: A) AI picks rule profiles/parameters; B) AI writes the next session from established practice. Either way code validates against hard limits in RunSteadyKit (max step-up, pain/gap never step up) and falls back to the rule's session. Compare A vs B in the C2 harness (add scenarios: always doing more, "very easy" ratings, sore + adventurous).
 
 ## Abuse and cost safeguards
 
@@ -69,7 +70,7 @@ Goal: the phone announces the check-in (with sound) as soon as the watch is back
 - [ ] N2. **Health screening + disclaimer**: a short PAR-Q-style check ("heart condition, chest pain, dizziness? → see a doctor first"); "not medical advice".
 - [ ] N3. **Starting level**: "Do you already run?" → place in a week. Reuse `ProgressionPlan.level(of:)`. Starts gently, even for experienced runners.
 - [ ] N4. **Heart rate zones**: age or date of birth, optional manual max HR.
-- [ ] N5. **Coach style slider** (cautious ↔ adventurous). Maps to rule parameters in RunSteadyKit (TDD), never to the LLM. Default cautious. "Adventurous" may offer occasional harder sessions or segments as a card (like `.advanceEarly`), never applied automatically; the safety net still applies. Design in an interview first.
+- [ ] N5. **Coach style slider** (cautious ↔ adventurous). Paid tier only (with the coach): sets the runner's preference, and the coach steers within it (C5). Free tier: fixed middle profile, no slider; it must be as safe as a cautious default for beginners. "Adventurous" may offer occasional harder sessions or segments as a card (like `.advanceEarly`), never applied automatically; the safety net still applies. Design in an interview first.
 - [ ] N6. **AI consent** step (see L3), skipped for users without a subscription.
 
 ## Legal and privacy
