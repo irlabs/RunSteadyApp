@@ -223,13 +223,13 @@ Goal: a Settings screen on the phone for coach tone, default warm-up/cool-down, 
 - Coach tone lives in the `Coach.swift` system prompt ("warm and calm"). Model runs at default settings (Coach memory decision).
 - No settings store yet: no `@AppStorage`/`UserDefaults` in either app.
 
-### Open decisions (ask Dirk before S1)
+### Decisions (2026-12-14)
 
-1. **Coach "temperature":** A) tone only (prompt wording) or B) tone + rule layer (e.g. "challenging" allows early step-up sooner, "conservative" never). B changes deterministic code in RunSteadyKit, not the LLM. Steps: 3 (Gentle / Balanced / Challenging) or 5? Not the API `temperature` parameter.
-2. **Default warm-up/cool-down:** apply to the automatic plan only, or also prefill new manual schedules? Existing manual schedules untouched either way. Range 0–15 min, 1-min steps like the editor?
-3. **Voice locale:** which locales (en-GB, en-US, en-IE, en-AU, en-ZA, en-IN)? Watch compact voices vary per device and watchOS version *(verify on the Series 5 and 11)*. Fallback when a locale has no voice on the watch: A) default en-GB voice, B) hide it in the picker (needs the watch to report its voices).
-4. **Motivational reminders:** when? A) on planned run days (needs run days, not in the plan today), B) after n days without a run (fits the gap rule), C) fixed time of day picked by the user. Max one per day; none while a check-in is pending.
-5. **Usage feedback:** what is sent? A) anonymous counters only, B) coach transcripts (LAUNCH B3), C) both. Where: the `api` function (new route) or a third party? Feeds L1 (privacy policy) and L2 (GDPR consent). Turning it off: delete what was sent?
+1. **Coach style** (= LAUNCH N5): 5 steps, cautious ↔ adventurous. Paid tier only; free tier gets the fixed middle profile; the slider shows greyed out with an upgrade hint (opens the paywall, P2). The level tells the AI how boldly to adjust the next run's schedule, through C5: the AI proposes, RunSteadyKit validates against hard limits (max step-up, pain/gap never step up) and falls back to the rule's session. Matches the CLAUDE.md rule (AI proposes, code checks against hard limits).
+2. **Default warm-up/cool-down:** used for every automatic or AI-made plan. Manual schedules keep their own values; the editor isn't prefilled from it.
+3. **Voice locales:** check on the Series 5 and 11 which compact English voices exist before choosing the list and the fallback (S7).
+4. **Motivational reminders:** after 3 days without a run, then once more at 7 days. No more after that. Off by default, none while a check-in is pending, a run resets both.
+5. **Usage feedback:** anonymous counters **and** coach transcripts, sent to the Scaleway `api` function. Fully opt-in, off by default, only offered with the AI coach (paid + AI consent N6). Feeds LAUNCH B3, L1, L2. Opt-out deletes everything stored for that install. What was already learned from it stays: changed rules, prompts and eval scenarios. Rules for that: transcripts never go into the repo or the C2 set as they are, only as rewritten cases with no ids, dates or personal details. Counters are stored only as aggregates. Privacy text (L1) says so: "opting out deletes your data; improvements already made from anonymised data stay" *(verify wording with GDPR, Recital 26)*. Raw data is kept 90 days (purged by `push-cron`, like idle installs).
 
 ### Steps
 
@@ -237,11 +237,11 @@ Goal: a Settings screen on the phone for coach tone, default warm-up/cool-down, 
 - [ ] S2. **Phone store:** persist `AppSettings` (UserDefaults/`@AppStorage` or SwiftData, pick one), observable from `AppModel`.
 - [ ] S3. **Settings screen** (`RunSteady/SettingsView.swift`): entry point (gear on Today or a tab in `RunSteadyApp.swift:323`), sections Coach / Run / Voice / Notifications / Privacy. Tone as a discrete slider with labels; minute steppers like the schedule editor; locale picker; two toggles. Footer: app version. Move the hidden diagnostics entry here? (decide).
 - [ ] S4. **Sync to watch:** add settings to the application context next to the plan (`Shared/Connectivity.swift`). Watch stores the last received settings, uses defaults without a phone. Bump `SyncProtocol.current` if the payload change is breaking.
-- [ ] S5. **Default warm-up/cool-down** (TDD): `Progression` takes them as input instead of 300; plan re-sent on change. Per decision 2, prefill the schedule editor.
-- [ ] S6. **Coach tone:** tone line in `Coach.systemPrompt` per level; scripted fallback coach follows the same levels. If decision 1 = B: policy input to `suggestion(...)` (TDD), rule tests per level.
+- [ ] S5. **Default warm-up/cool-down** (TDD): `Progression` (and later the C5 AI plan) takes them as input instead of 300; plan re-sent on change. Manual schedules untouched.
+- [ ] S6. **Coach style slider** (needs P1 subscription state and C5): 5-step slider, paid only. Level goes into the coach prompt and the C5 steering request; validation in RunSteadyKit stays the same at every level (TDD: hard limits hold at level 5). Free tier: fixed middle profile, slider greyed out with an upgrade hint.
 - [ ] S7. **Voice locale on the watch:** `Cues.voice` from settings with fallback (decision 3); preview button on the phone? (the phone's voices differ from the watch's). Check in watch diagnostics which voices exist.
-- [ ] S8. **Motivational reminders:** rule in RunSteadyKit (TDD, next to `ReminderRule`), local notifications only, request notification permission when turned on (not at launch), texts in `Localizable.strings`, cancel all when turned off.
-- [ ] S9. **Usage feedback:** consent text, what's collected per decision 5, server route + retention, off = stop sending (and delete per decision 5). Update L1/L2 in LAUNCH.md.
+- [ ] S8. **Motivational reminders:** rule in RunSteadyKit (TDD, next to `ReminderRule`/gap rule): last run + 3 days and + 7 days, same day window as `ReminderRule`, both rescheduled after every run (and when turned on); local notifications only, request notification permission when turned on (not at launch), texts in `Localizable.strings`, cancel all when turned off.
+- [ ] S9. **Usage feedback:** toggle shown only with the AI coach active. Consent text. Server: route on `api` (install auth, rate limit), tables for counters and transcripts, 90-day purge in `push-cron`, delete on opt-out. Phone: queue and send. Update B3, L1, L2 in LAUNCH.md.
 - [ ] S10. **Tests:** UI test walkthrough opens Settings and changes each value; demo launch args keep working; `swift test` + both `xcodebuild test` schemes.
 - [ ] S11. **Device check:** changed voice and warm-up arrive on the watch, also when the watch starts a run without the phone near.
 
