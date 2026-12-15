@@ -92,6 +92,7 @@ Not legal advice; get the medical-device question (L4) checked by someone who kn
 - [ ] E4. **Accessibility pass**: Dynamic Type, VoiceOver on phone and watch, contrast (see D1, D9 in TASKS).
 - [ ] E5. **In-app feedback** (mail link with app version and, optionally, the diagnostics log).
 - [ ] E6. **Demo mode reachable in the app** for App Review (launch arguments like `-demoSeed` aren't available to reviewers).
+- [ ] E7. **Remove the dev build-matching** before the TestFlight/App Store builds. Today: `scripts/stamp-version` gives both apps build `yymmdd.HHMMSS` = newest source change (same code → same number), and Today shows "Watch app differs from this phone's build" (`RunSteady/TodayView.swift`). That was for side-loading the watch separately; updating the watch through the phone app now works well (Series 11, watchOS 27, paid developer account). For release: a normal increasing build number per upload (App Store Connect refuses a reused one, which "same code → same number" can cause), drop the "differs" notice. Keep the `SyncProtocol` / `minimumWatch` "Watch app too old" check (a watch can still lag behind a phone update). Update CLAUDE.md "Versioning".
 
 ## Beta
 
