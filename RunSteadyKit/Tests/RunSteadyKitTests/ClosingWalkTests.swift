@@ -11,9 +11,10 @@ import Testing
     private func seg(_ kind: SegmentKind, _ round: Int, _ actual: Int) -> SegmentRecord {
         let target = switch kind {
         case .warmUp: schedule.warmUp
-        case .run: schedule.run
-        case .walk: schedule.walk
+        case .run: schedule.extraRun
+        case .walk: schedule.extraWalk
         case .coolDown: schedule.coolDown
+        case .exercise: 0
         }
         return SegmentRecord(kind: kind, round: round, target: target, actual: actual)
     }

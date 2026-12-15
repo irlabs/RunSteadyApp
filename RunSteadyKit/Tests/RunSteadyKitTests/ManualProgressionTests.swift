@@ -68,18 +68,41 @@ private func manual(
     }
 
     @Test func stepsStopAtTheManualLevel() {
+        // The third one is at the plan's level: a session of week 3 (M8b), no further step-up.
         let h = [planned(0, stage: 0), manual(2, sixByThree), manual(4, sixByThree), manual(6, sixByThree)]
         let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(7 * day))
         #expect(s.stageIndex == 2)
-        #expect(s.sessionInStage == 1)
+        #expect(s.sessionInStage == 2)
     }
 
-    @Test func manualRunAtOrBelowThePlanDoesNotMoveIt() {
+    @Test func manualRunBelowThePlanDoesNotMoveIt() {
+        let h = [planned(0, stage: 3), manual(2, sixByThree)]
+        let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(3 * day))
+        #expect(s.stageIndex == 3)
+        #expect(s.sessionInStage == 2)
+        #expect(s.decision == .proceed)
+    }
+
+    /// M8b: a good manual run at the plan's level is a session of that week.
+    @Test func manualRunAtThePlansLevelCountsAsASessionOfTheWeek() {
         let h = [planned(0, stage: 2), manual(2, sixByThree)]
         let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(3 * day))
         #expect(s.stageIndex == 2)
-        #expect(s.sessionInStage == 2)
+        #expect(s.sessionInStage == 3)
         #expect(s.decision == .proceed)
+    }
+
+    @Test func manualRunsAtThePlansLevelCompleteTheWeek() {
+        let h = [planned(0, stage: 2), manual(2, sixByThree), manual(4, sixByThree)]
+        let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(5 * day))
+        #expect(s.stageIndex == 3)
+        #expect(s.decision == .advance)
+    }
+
+    @Test func toughManualRunAtThePlansLevelIsIgnored() {
+        let h = [planned(0, stage: 2), manual(2, sixByThree, feeling: .tough)]
+        let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(3 * day))
+        #expect(s.sessionInStage == 2)
     }
 
     @Test func toughUncomfortableOrIncompleteManualRunIsIgnored() {
@@ -120,5 +143,22 @@ private func manual(
         let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(9 * day))
         #expect(s.stageIndex == 1)
         #expect(s.decision == .repeatAfterGap)
+    }
+}
+
+/// M4: a mix is judged on its longest run and the total over its run-walk blocks.
+@Suite struct MixLevelTests {
+    @Test func twoByFiveThenTwoByEightIsWeekFive() {
+        let mix = Schedule(name: "Mix", warmUp: 300, blocks: [
+            .runWalk(rounds: 2, run: 300, walk: 120), .runWalk(rounds: 2, run: 480, walk: 180),
+        ], coolDown: 300)
+        #expect(ProgressionPlan.level(of: mix) == 4)
+    }
+
+    @Test func exerciseNeverAddsToTheLevel() {
+        let plain = Schedule(name: "P", warmUp: 300, run: 180, walk: 120, rounds: 5, coolDown: 300)
+        var withExercise = plain
+        withExercise.blocks.insert(.exercise(target: 1200), at: 0)
+        #expect(ProgressionPlan.level(of: withExercise) == ProgressionPlan.level(of: plain))
     }
 }

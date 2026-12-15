@@ -5,16 +5,21 @@ import Testing
 private let day: TimeInterval = 86_400
 private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
-/// A planned session. `feltGood` = runs extended with the "Felt good" reason.
+/// A planned session. `feltGood` = runs extended with the "Felt good" reason; by default every run
+/// reached next week's run length (M8a). `runs` overrides the actual run lengths.
 private func session(
     _ days: Double, stage: Int, feltGood: Bool = false, reason: DeviationReason = .feltGood,
-    feeling: Feeling = .okay, comfortable: Bool = true, knee: PainLevel = .none, completed: Bool = true
+    feeling: Feeling = .okay, comfortable: Bool = true, knee: PainLevel = .none, completed: Bool = true,
+    runs: [Int]? = nil
 ) -> SessionOutcome {
     var checkIn = CheckIn(feeling: feeling, comfortable: comfortable, knee: knee)
     if feltGood { checkIn.reasons = [Deviation.Kind.runExtended.rawValue: reason] }
+    let week = ProgressionPlan.fiveK[stage].schedule
+    let next = ProgressionPlan.fiveK[min(stage + 1, ProgressionPlan.fiveK.count - 1)].schedule.longestRun
+    let actual = runs ?? Array(repeating: feltGood ? next : week.longestRun, count: week.rounds)
     return SessionOutcome(date: t0.addingTimeInterval(days * day), stageIndex: stage,
                           completedPlannedRounds: completed, checkIn: checkIn,
-                          deviations: feltGood ? [.runExtended] : [])
+                          deviations: feltGood ? [.runExtended] : [], runs: actual)
 }
 
 private func suggest(_ history: [SessionOutcome], at days: Double, injury: Bool = false) -> Suggestion {
@@ -40,15 +45,15 @@ private func suggest(_ history: [SessionOutcome], at days: Double, injury: Bool 
     }
 
     @Test func oneFeltGoodRunIsNotEnough() {
+        // One is a taste (M8), not an early step-up.
         let s = suggest([session(0, stage: 2), session(2, stage: 2, feltGood: true)], at: 3)
-        #expect(s.decision == .proceed)
-        #expect(s.alternative == nil)
+        #expect(s.decision == .taste)
     }
 
     @Test func incidentalReasonsOtherThanFeltGoodDontCount() {
         let s = suggest([session(0, stage: 2, feltGood: true, reason: .traffic),
                          session(2, stage: 2, feltGood: true)], at: 3)
-        #expect(s.decision == .proceed)
+        #expect(s.decision == .taste)
     }
 
     @Test func feltGoodNeverSkipsTheThirdSessionWhenAdvancingAnyway() {
@@ -95,8 +100,9 @@ private func suggest(_ history: [SessionOutcome], at days: Double, injury: Bool 
     }
 
     @Test func neverEarlyIntoTheLastWeek() {
+        // Only the special 15/5/20 taste leads there (M8).
         let s = suggest([session(0, stage: 6, feltGood: true), session(2, stage: 6, feltGood: true)], at: 3)
-        #expect(s.decision == .proceed)
+        #expect(s.decision == .taste)
         #expect(s.stageIndex == 6)
     }
 
@@ -144,13 +150,42 @@ private func suggest(_ history: [SessionOutcome], at days: Double, injury: Bool 
             session(20, stage: 2, feltGood: true),
             session(22, stage: 2, feltGood: true),
         ]
-        #expect(suggest(h, at: 23).decision == .proceed)
+        // A taste is still fine (M8).
+        #expect(suggest(h, at: 23).decision == .taste)
+    }
+
+    /// M8a: a session counts only when enough runs reached next week's full run length.
+    @Test func halfwayExtensionsDontCountTowardAnEarlyStepUp() {
+        // Week 4 (5 min runs, 4 rounds): 7 min runs are past halfway to 8 min, not the full length.
+        let h = [session(0, stage: 3, feltGood: true, runs: [420, 420, 420, 420]),
+                 session(2, stage: 3, feltGood: true, runs: [420, 420, 420, 420])]
+        #expect(suggest(h, at: 3).decision != .advanceEarly)
+    }
+
+    @Test func twoRunsAtFullLengthAreEnough() {
+        // min(2, ⌈4/2⌉) = 2 of the 4 runs at 8 min.
+        let runs = [480, 480, 300, 300]
+        let h = [session(0, stage: 3, feltGood: true, runs: runs), session(2, stage: 3, feltGood: true, runs: runs)]
+        #expect(suggest(h, at: 3).decision == .advanceEarly)
+    }
+
+    @Test func oneRunAtFullLengthIsNotEnoughWithFourRounds() {
+        let runs = [480, 300, 300, 300]
+        let h = [session(0, stage: 3, feltGood: true, runs: runs), session(2, stage: 3, feltGood: true, runs: runs)]
+        #expect(suggest(h, at: 3).decision != .advanceEarly)
+    }
+
+    @Test func blocksNeeded() {
+        #expect(ProgressionPlan.blocksNeeded(rounds: 1) == 1)
+        #expect(ProgressionPlan.blocksNeeded(rounds: 2) == 1)
+        #expect(ProgressionPlan.blocksNeeded(rounds: 3) == 2)
+        #expect(ProgressionPlan.blocksNeeded(rounds: 8) == 2)
     }
 
     @Test func manualSessionsDontCountTowardTheWindow() {
         var manual = session(3, stage: 0, feltGood: true)
         manual.stageIndex = nil
         let s = suggest([session(0, stage: 2), manual, session(4, stage: 2, feltGood: true)], at: 5)
-        #expect(s.decision == .proceed)
+        #expect(s.decision == .taste) // the last one alone earns a taste (M8), not an early step-up
     }
 }

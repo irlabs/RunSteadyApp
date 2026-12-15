@@ -163,7 +163,10 @@ struct TodayView: View {
 
     private func choiceLine(_ session: StoredSession) -> String {
         if session.wrapUpPending == true { return "Steady is still wrapping up your check-in." }
-        if let offer { return "Steady suggests week \(offer.stageIndex + 1), session \(offer.sessionInStage). Use it or keep yours." }
+        if let offer {
+            if offer.decision == .taste { return "Steady suggests a taste of week \(offer.stageIndex + 2). Try it or stay steady." }
+            return "Steady suggests week \(offer.stageIndex + 1), session \(offer.sessionInStage). Use it or keep yours."
+        }
         return "Next up: \(plan.title). Confirm it to lock it in."
     }
 
@@ -377,7 +380,7 @@ struct SuggestionCard: View {
                 Spacer()
                 Chip(text: suggestion.decision.title, symbol: suggestion.decision.symbol, color: suggestion.decision.color)
             }
-            Text("Week \(suggestion.stageIndex + 1) · Session \(suggestion.sessionInStage)")
+            Text(ActivePlan(suggestion).title)
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             if collapsed {
                 Text(suggestion.schedule.summary).font(.headline)
@@ -405,8 +408,8 @@ struct SuggestionCard: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        // An early step-up defaults to staying steady, so that button gets the emphasis.
-        let early = suggestion.decision == .advanceEarly && style != .quiet
+        // An early step-up or a taste defaults to staying steady, so that button gets the emphasis.
+        let early = (suggestion.decision == .advanceEarly || suggestion.decision == .taste) && style != .quiet
         HStack(spacing: 10) {
             Button(style == .quiet ? "Ignore" : early ? "Stay steady" : "Keep mine") {
                 // Ignoring under a manual schedule keeps that schedule, offer or not.

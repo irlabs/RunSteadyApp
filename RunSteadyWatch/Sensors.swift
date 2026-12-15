@@ -143,6 +143,7 @@ final class SimulatedSensor: WorkoutSensor {
         case .run: (speed, targetHR) = (2.35, 146)
         case .walk: (speed, targetHR) = (1.55, 121)
         case .coolDown: (speed, targetHR) = (1.35, 108)
+        case .exercise: (speed, targetHR) = (0.15, 128)
         }
         distance += (speed + wobble) * dt
         let current = heartRate ?? 88

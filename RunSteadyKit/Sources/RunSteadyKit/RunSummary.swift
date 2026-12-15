@@ -7,9 +7,15 @@ public enum RunSummary {
     public static func line(_ record: SessionRecord, checkIn: CheckIn?, now: Date) -> String {
         let days = max(0, Calendar(identifier: .gregorian).dateComponents([.day], from: record.startedAt, to: now).day ?? 0)
         let when = days == 0 ? "Today" : days == 1 ? "Yesterday" : "\(days) days ago"
-        let plan = record.stageIndex.map { "week \($0 + 1) session \(record.sessionInStage ?? 1)" } ?? "own schedule"
-        var text = "\(when): \(plan), \(record.roundsDone) of \(record.schedule.rounds) rounds, "
+        let plan = record.stageIndex.map { stage in
+            ProgressionPlan.isTaste(record.schedule, stage: stage)
+                ? "week \(stage + 1), a taste of week \(stage + 2)" : "week \(stage + 1) session \(record.sessionInStage ?? 1)"
+        } ?? "own schedule"
+        var text = "\(when): \(plan)\(record.schedule.isMixed ? " (\(record.schedule.summary))" : ""), "
+            + "\(record.roundsDone) of \(record.schedule.rounds) rounds, "
             + "\(Format.km(meters: record.distanceMeters)) km"
+        // M9: exercise blocks are not running; the coach hears about them separately.
+        if record.exerciseSeconds > 0 { text += ", exercise \(Format.clock(record.exerciseSeconds))" }
         if let checkIn {
             text += ", \(checkIn.feeling.title), \(checkIn.comfortable ? "comfortable" : "not comfortable"), \(checkIn.knee.title)."
         } else {

@@ -27,8 +27,10 @@ public struct AppVersion: Codable, Equatable, Sendable {
 /// their keys). Bump `current` whenever a change would break an older counterpart; raise
 /// `minimumWatch` when the phone can no longer work with watches below it.
 public enum SyncProtocol {
-    public static let current = 1
-    public static let minimumWatch = 1
+    /// 2 (M5): schedules are warm-up + blocks + cool-down, segments can be `exercise`, decisions can be
+    /// `taste`. Older watches can't read those plans, and older phones can't read their runs.
+    public static let current = 2
+    public static let minimumWatch = 2
 }
 
 /// What the Today screen says about the watch app.

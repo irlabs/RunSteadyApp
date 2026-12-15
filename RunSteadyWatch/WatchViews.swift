@@ -35,7 +35,9 @@ struct StartView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(manager.plan.schedule.summary)
                         .font(.system(size: 15, weight: .semibold))
-                        .lineLimit(1).minimumScaleFactor(0.7)
+                        // F7: one line; a mixed session (M7) may take two.
+                        .lineLimit(manager.plan.schedule.isMixed ? 2 : 1).minimumScaleFactor(0.7)
+                        .accessibilityIdentifier("startSummary")
                     SegmentTimeline(schedule: manager.plan.schedule, height: 10)
                     Text("≈ \(manager.plan.schedule.totalSeconds / 60) min")
                         .font(.caption2).foregroundStyle(.secondary)
@@ -126,6 +128,7 @@ private struct TimerPage: View {
                 Text(statusText(engine))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(segment.isOverTarget ? color : .secondary)
+                    .lineLimit(1).minimumScaleFactor(0.8)
                     .accessibilityIdentifier("statusLabel")
 
                 // F8: total time · heart rate (zone dot only, G3) · pace while running, distance while walking.
@@ -137,7 +140,7 @@ private struct TimerPage: View {
                         .accessibilityIdentifier("heartRateMetric")
                     switch segment.kind {
                     case .run, .warmUp: Metric(value: Format.pace(secondsPerKm: manager.pace), unit: "min/km")
-                    case .walk, .coolDown: Metric(value: Format.km(meters: manager.distance), unit: "km")
+                    case .walk, .coolDown, .exercise: Metric(value: Format.km(meters: manager.distance), unit: "km")
                     }
                 }
                 .padding(.top, 1)
@@ -145,7 +148,17 @@ private struct TimerPage: View {
                 Spacer(minLength: 0)
 
                 HStack(spacing: 5) {
-                    if engine.isInFinalPlannedRoundOrBeyond {
+                    if segment.kind == .exercise || segment.kind == .coolDown {
+                        // M7: "+1 min" on an exercise block, and next to Finish in the cool-down.
+                        Button { manager.extendByOneMinute() } label: {
+                            Text("+1").font(.system(size: 16, weight: .bold))
+                        }
+                        .buttonStyle(FlatButtonStyle(color: color))
+                        .frame(width: 48)
+                        .accessibilityIdentifier("plusOneMinuteButton")
+                        .accessibilityLabel("One more minute")
+                    }
+                    if engine.isInFinalPlannedRoundOrBeyond, segment.kind != .exercise {
                         Button { manager.beginCoolDown() } label: {
                             Image(systemName: SegmentKind.coolDown.symbol).font(.headline)
                         }
@@ -177,28 +190,34 @@ private struct TimerPage: View {
 
     private func roundText(_ engine: WorkoutEngine) -> String {
         let round = engine.current.round
+        // M7: which block, in a mixed session.
+        let block = engine.blockProgress
+        if engine.current.kind == .exercise {
+            return block.map { "Block \($0.index + 1) of \($0.count)" } ?? "Free exercise"
+        }
         guard round > 0 else { return engine.current.kind == .warmUp ? "Get ready" : "Almost done" }
-        return engine.extraRounds > 0
-            ? "Round \(round) · +\(engine.extraRounds) extra"
-            : "Round \(round) of \(engine.schedule.rounds)"
+        if engine.extraRounds > 0 { return "Round \(round) · +\(engine.extraRounds) extra" }
+        if let block { return "Block \(block.index + 1)/\(block.count) · \(round)/\(engine.schedule.rounds)" }
+        return "Round \(round) of \(engine.schedule.rounds)"
     }
 
     private func statusText(_ engine: WorkoutEngine) -> String {
         if engine.isPaused { return "Paused" }
         let segment = engine.current
-        return segment.isOverTarget ? "Over target · tap next" : "target \(Format.clock(segment.target))"
+        if segment.isOverTarget { return segment.kind == .exercise ? "Time's up · +1 or next" : "Over target · tap next" }
+        // M7: in a mixed session, what comes next (across blocks).
+        if engine.schedule.isMixed, let upcoming = engine.upcoming, segment.kind != .warmUp {
+            return "then \(upcoming.kind.title.lowercased()) \(Format.minutes(upcoming.target))"
+        }
+        return "target \(Format.clock(segment.target))"
     }
 
     private func nextKind(_ engine: WorkoutEngine) -> SegmentKind? {
-        switch engine.current.kind {
-        case .warmUp, .walk: .run
-        case .run: engine.schedule.walk > 0 ? .walk : .run
-        case .coolDown: nil
-        }
+        engine.upcoming?.kind
     }
 
     private func nextTitle(_ engine: WorkoutEngine) -> String {
-        if engine.current.kind == .warmUp { return "Start Run" }
+        if engine.current.kind == .warmUp { return nextKind(engine) == .run ? "Start Run" : "Start" }
         return nextKind(engine)?.title ?? "Finish"
     }
 

@@ -51,6 +51,16 @@ final class WatchModel: ObservableObject {
             let stage = min(max(0, defaults.integer(forKey: "demoStage")), ProgressionPlan.fiveK.count - 1)
             stored.plan = ActivePlan(schedule: ProgressionPlan.fiveK[stage].schedule, stageIndex: stage,
                                      sessionInStage: max(1, defaults.integer(forKey: "demoSession")))
+            // -demoTaste YES: that week's taste of the next (M10).
+            if defaults.bool(forKey: "demoTaste"), let taste = ProgressionPlan.taste(of: stage) {
+                stored.plan.schedule = taste
+            }
+            // -demoMix YES: a short manual mix with an exercise block (M10).
+            if defaults.bool(forKey: "demoMix") {
+                stored.plan = ActivePlan(schedule: Schedule(name: "My schedule", warmUp: 60, blocks: [
+                    .runWalk(rounds: 1, run: 60, walk: 60), .exercise(target: 120), .runWalk(rounds: 1, run: 90, walk: 60),
+                ], coolDown: 60))
+            }
         }
 
         manager.onFinish = { [unowned self] record in

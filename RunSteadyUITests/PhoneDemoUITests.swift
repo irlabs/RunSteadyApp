@@ -104,8 +104,16 @@ final class PhoneDemoUITests: XCTestCase {
         app.buttons["runPlus"].tap(); pause(0.5)
         app.buttons["walkMinus"].tap(); pause(0.5)
         app.buttons["roundsMinus"].tap(); pause(1.2)
+        // M6: blocks. An exercise block, then another run-walk block after it.
+        app.buttons["addExerciseBlock"].tap(); pause(1)
+        app.buttons["addRunWalkBlock"].tap(); pause(1)
+        XCTAssertTrue(app.buttons["exercise-1Plus"].exists)
+        XCTAssertTrue(app.buttons["run-2Plus"].exists)
+        app.swipeUp(); pause(1)
         app.buttons["saveScheduleButton"].tap()
         XCTAssertTrue(app.staticTexts["Manual"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS ', then 5 min exercise, then '"))
+            .firstMatch.waitForExistence(timeout: 3))
         pause(2)
         // H1: the plan's suggestion sits collapsed *above* the manual schedule: reason on tap, then ignore.
         let why = app.staticTexts["Why?"]
@@ -123,6 +131,7 @@ final class PhoneDemoUITests: XCTestCase {
         app.buttons["editScheduleButton"].tap()
         pause(1)
         app.buttons["runPlus"].tap()
+        app.swipeUp(); pause(0.8)
         app.buttons["saveScheduleButton"].tap()
         pause(1.5)
         XCTAssertFalse(app.buttons["keepMineButton"].exists)
@@ -134,9 +143,11 @@ final class PhoneDemoUITests: XCTestCase {
         app.swipeUp()
         pause(2)
 
-        // History and detail
+        // History and detail. M10: the seeded playground run, a mix with an exercise block.
         app.tabBars.buttons["History"].tap()
         pause(2)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'min exercise'")).firstMatch
+            .waitForExistence(timeout: 5))
         app.buttons.matching(identifier: "sessionRow").firstMatch.tap()
         pause(2)
         app.swipeUp()
@@ -190,6 +201,32 @@ final class PhoneDemoUITests: XCTestCase {
         XCTAssertFalse(app.buttons["chooseNextButton"].exists)
         XCTAssertFalse(app.buttons["checkInButton"].exists)
         pause(2)
+    }
+
+    /// M8: two runs kept going past halfway to next week's run length because they felt good: Today
+    /// offers a taste of next week (Try it / Stay steady); trying it makes it the next session.
+    func testTasteOffer() {
+        app.terminate()
+        app.launchArguments = ["-demoSeed", "YES", "-demoTasteOffer", "YES"]
+        app.launch()
+        let card = app.otherElements["suggestionCard"]
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        XCTAssertTrue(card.staticTexts["A taste"].exists)
+        XCTAssertTrue(card.staticTexts["Week 2 · Taste of week 3"].exists)
+        XCTAssertEqual(app.buttons["keepMineButton"].label, "Stay steady")
+        pause(3)
+        app.swipeUp()
+        pause(2)
+        app.swipeDown()
+        pause(1)
+        XCTAssertEqual(app.buttons["useSuggestionButton"].label, "Try it")
+        app.buttons["useSuggestionButton"].tap()
+        XCTAssertFalse(app.otherElements["suggestionCard"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["Week 2 · Taste of week 3"].exists)
+        pause(2)
+        app.tabBars.buttons["Plan"].tap()
+        XCTAssertTrue(app.otherElements["tasteCard"].waitForExistence(timeout: 5) || app.staticTexts["Next: a taste of week 3".uppercased()].exists)
+        pause(3)
     }
 
     /// G4: tapping the check-in notification opens the run's summary full screen (here via -demoOpenRun).

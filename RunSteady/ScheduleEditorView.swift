@@ -25,24 +25,37 @@ struct ScheduleEditorView: View {
                             .animation(.snappy, value: schedule)
                     }
 
-                    VStack(spacing: 2) {
-                        StepRow(kind: .warmUp, title: "Warm-up", value: Format.minutes(schedule.warmUp), id: "warmUp",
-                                onMinus: { schedule.warmUp = max(0, schedule.warmUp - 60) },
-                                onPlus: { schedule.warmUp = min(900, schedule.warmUp + 60) })
-                        StepRow(kind: .run, title: "Run", value: Format.minutes(schedule.run), id: "run",
-                                onMinus: { schedule.run = max(30, schedule.run - 30) },
-                                onPlus: { schedule.run = min(3600, schedule.run + 30) })
-                        StepRow(kind: .walk, title: "Walk", value: schedule.walk == 0 ? "None" : Format.minutes(schedule.walk), id: "walk",
-                                onMinus: { schedule.walk = max(0, schedule.walk - 30) },
-                                onPlus: { schedule.walk = min(600, schedule.walk + 30) })
-                        StepRow(kind: nil, title: "Rounds", value: "\(schedule.rounds) ×", id: "rounds",
-                                onMinus: { schedule.rounds = max(1, schedule.rounds - 1) },
-                                onPlus: { schedule.rounds = min(15, schedule.rounds + 1) })
-                        StepRow(kind: .coolDown, title: "Cool-down", value: Format.minutes(schedule.coolDown), id: "coolDown",
-                                onMinus: { schedule.coolDown = max(0, schedule.coolDown - 60) },
-                                onPlus: { schedule.coolDown = min(900, schedule.coolDown + 60) })
+                    StepRow(kind: .warmUp, title: "Warm-up", value: Format.minutes(schedule.warmUp), id: "warmUp",
+                            onMinus: { schedule.warmUp = max(0, schedule.warmUp - 60) },
+                            onPlus: { schedule.warmUp = min(900, schedule.warmUp + 60) })
+                        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+
+                    // M6: one card per block, between the fixed warm-up and cool-down.
+                    ForEach(Array(schedule.blocks.enumerated()), id: \.offset) { index, block in
+                        blockCard(index, block)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+
+                    HStack(spacing: 10) {
+                        Button {
+                            withAnimation(.snappy) { schedule.blocks.append(newRunWalk) }
+                        } label: {
+                            Label("Run-walk block", systemImage: "plus")
+                        }
+                        .buttonStyle(PillButtonStyle(color: .runColor, filled: false))
+                        .accessibilityIdentifier("addRunWalkBlock")
+                        Button {
+                            withAnimation(.snappy) { schedule.blocks.append(.exercise(target: 300)) }
+                        } label: {
+                            Label("Exercise", systemImage: "plus")
+                        }
+                        .buttonStyle(PillButtonStyle(color: .exerciseColor, filled: false))
+                        .accessibilityIdentifier("addExerciseBlock")
+                    }
+
+                    StepRow(kind: .coolDown, title: "Cool-down", value: Format.minutes(schedule.coolDown), id: "coolDown",
+                            onMinus: { schedule.coolDown = max(0, schedule.coolDown - 60) },
+                            onPlus: { schedule.coolDown = min(900, schedule.coolDown + 60) })
+                        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
 
                     Label("Your own schedule always overrides the automatic plan.", systemImage: "hand.raised.fill")
                         .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
@@ -57,8 +70,8 @@ struct ScheduleEditorView: View {
                         dismiss()
                     }
                     .buttonStyle(PillButtonStyle())
-                    .disabled(schedule == plan.schedule)
-                    .opacity(schedule == plan.schedule ? 0.45 : 1)
+                    .disabled(!canSave)
+                    .opacity(canSave ? 1 : 0.45)
                     .accessibilityIdentifier("saveScheduleButton")
 
                     if plan.isManual {
@@ -80,6 +93,82 @@ struct ScheduleEditorView: View {
             }
         }
         .fontDesign(.rounded)
+    }
+
+    /// Changed, and at least one run-walk block with a run in it.
+    private var canSave: Bool { schedule != plan.schedule && schedule.rounds > 0 }
+
+    /// A new run-walk block repeats the last one.
+    private var newRunWalk: Block {
+        let last = schedule.runWalkBlocks.last
+        return .runWalk(rounds: 2, run: last?.run ?? 300, walk: last?.walk ?? 120)
+    }
+
+    /// The first block keeps the plain ids ("runPlus"), later ones get their position ("run-1Plus").
+    private func id(_ name: String, _ index: Int) -> String { index == 0 ? name : "\(name)-\(index)" }
+
+    @ViewBuilder
+    private func blockCard(_ index: Int, _ block: Block) -> some View {
+        VStack(spacing: 2) {
+            HStack {
+                Eyebrow(text: block.isExercise ? "Exercise" : "Run-walk block",
+                        color: block.isExercise ? .exerciseColor : .runColor)
+                Spacer()
+                if schedule.blocks.count > 1 {
+                    Text("\(index + 1) of \(schedule.blocks.count)").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                    Menu {
+                        Button("Move up", systemImage: "arrow.up") { move(index, by: -1) }
+                            .disabled(index == 0)
+                        Button("Move down", systemImage: "arrow.down") { move(index, by: 1) }
+                            .disabled(index == schedule.blocks.count - 1)
+                        Button("Delete", systemImage: "trash", role: .destructive) {
+                            _ = withAnimation(.snappy) { schedule.blocks.remove(at: index) }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.title3).foregroundStyle(.secondary)
+                            .frame(width: 44, height: 32)
+                    }
+                    .accessibilityIdentifier(id("blockMenu", index))
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
+            .background(Color.cardBackground)
+
+            switch block {
+            case let .runWalk(rounds, run, walk):
+                StepRow(kind: .run, title: "Run", value: Format.minutes(run), id: id("run", index),
+                        onMinus: { set(index, .runWalk(rounds: rounds, run: max(30, run - 30), walk: walk)) },
+                        onPlus: { set(index, .runWalk(rounds: rounds, run: min(3600, run + 30), walk: walk)) })
+                StepRow(kind: .walk, title: "Walk", value: walk == 0 ? "None" : Format.minutes(walk), id: id("walk", index),
+                        onMinus: { set(index, .runWalk(rounds: rounds, run: run, walk: max(0, walk - 30))) },
+                        onPlus: { set(index, .runWalk(rounds: rounds, run: run, walk: min(600, walk + 30))) })
+                StepRow(kind: nil, title: "Rounds", value: "\(rounds) ×", id: id("rounds", index),
+                        onMinus: { set(index, .runWalk(rounds: max(1, rounds - 1), run: run, walk: walk)) },
+                        onPlus: { set(index, .runWalk(rounds: min(15, rounds + 1), run: run, walk: walk)) })
+            case let .exercise(target):
+                StepRow(kind: .exercise, title: "About", value: Format.minutes(target), id: id("exercise", index),
+                        onMinus: { set(index, .exercise(target: max(60, target - 60))) },
+                        onPlus: { set(index, .exercise(target: min(1800, target + 60))) })
+                Text("Free exercise, like playground strength or tabata. The walk before it drops; running follows. "
+                     + "The watch reminds you gently and offers +1 min.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Color.cardBackground)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+
+    private func set(_ index: Int, _ block: Block) {
+        guard schedule.blocks.indices.contains(index) else { return }
+        schedule.blocks[index] = block
+    }
+
+    private func move(_ index: Int, by offset: Int) {
+        let target = index + offset
+        guard schedule.blocks.indices.contains(target) else { return }
+        withAnimation(.snappy) { schedule.blocks.swapAt(index, target) }
     }
 }
 

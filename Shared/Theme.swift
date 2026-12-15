@@ -16,6 +16,8 @@ extension Color {
     static let walkColor = Color(hex: 0x1FB3D6)
     static let warmColor = Color(hex: 0xFFAE1A)
     static let coolColor = Color(hex: 0x7B6CFF)
+    /// Exercise blocks (M1): playground strength, tabata.
+    static let exerciseColor = Color(hex: 0xE0529C)
     static let ink = Color(hex: 0x10231A)
 
     /// Heart rate zone 1–5: easy blues and greens up to warm orange and red.
@@ -37,6 +39,7 @@ extension SegmentKind {
         case .run: .runColor
         case .walk: .walkColor
         case .coolDown: .coolColor
+        case .exercise: .exerciseColor
         }
     }
 
@@ -46,6 +49,7 @@ extension SegmentKind {
         case .run: "figure.run"
         case .walk: "figure.walk"
         case .coolDown: "snowflake"
+        case .exercise: "figure.strengthtraining.functional"
         }
     }
 }

@@ -12,9 +12,11 @@ private func record(
 ) -> SessionRecord {
     var segments = [SegmentRecord(kind: .warmUp, round: 0, target: schedule.warmUp, actual: schedule.warmUp)]
     for (i, run) in runs.enumerated() {
-        segments.append(SegmentRecord(kind: .run, round: i + 1, target: schedule.run, actual: run))
+        segments.append(SegmentRecord(kind: .run, round: i + 1, target: schedule.runTarget(round: i + 1) ?? schedule.extraRun,
+                                      actual: run))
         if i < walks.count {
-            segments.append(SegmentRecord(kind: .walk, round: i + 1, target: schedule.walk, actual: walks[i]))
+            segments.append(SegmentRecord(kind: .walk, round: i + 1, target: schedule.walkTarget(round: i + 1) ?? schedule.extraWalk,
+                                          actual: walks[i]))
         }
     }
     segments.append(SegmentRecord(kind: .coolDown, round: 0, target: schedule.coolDown, actual: schedule.coolDown))
@@ -160,5 +162,56 @@ private func kinds(_ deviations: [Deviation]) -> [Deviation.Kind] { deviations.m
         #expect(kinds(d) == [.runExtended, .walkExtended, .extraRounds])
         #expect(d.map(\.id) == ["runExtended", "walkExtended", "extraRounds"])
         #expect(RunAnalysis.deviations(in: r) == d)
+    }
+}
+
+/// M3: per-segment targets; exercise blocks never count.
+@Suite struct MixAnalysisTests {
+    private let mix = Schedule(name: "Mix", warmUp: 300, blocks: [
+        .runWalk(rounds: 2, run: 300, walk: 120),
+        .exercise(target: 300),
+        .runWalk(rounds: 2, run: 480, walk: 180),
+    ], coolDown: 300)
+
+    private func mixRecord(runs: [Int], walks: [Int: Int] = [:], exercise: Int = 300) -> SessionRecord {
+        var segments = [SegmentRecord(kind: .warmUp, round: 0, target: 300, actual: 300)]
+        for (i, actual) in runs.enumerated() {
+            let round = i + 1
+            segments.append(SegmentRecord(kind: .run, round: round, target: mix.runTarget(round: round) ?? 480, actual: actual))
+            if round == 2 { segments.append(SegmentRecord(kind: .exercise, round: 2, target: 300, actual: exercise)) }
+            if let walk = walks[round] {
+                segments.append(SegmentRecord(kind: .walk, round: round, target: mix.walkTarget(round: round) ?? 180, actual: walk))
+            }
+        }
+        segments.append(SegmentRecord(kind: .coolDown, round: 0, target: 300, actual: 300))
+        return SessionRecord(startedAt: t0, schedule: mix, stageIndex: 3, sessionInStage: 1, segments: segments,
+                             distanceMeters: 4000, averageHeartRate: nil)
+    }
+
+    @Test func onTargetMixHasNoDeviations() {
+        #expect(RunAnalysis.deviations(in: mixRecord(runs: [300, 300, 480, 480], walks: [1: 120, 3: 180])).isEmpty)
+    }
+
+    @Test func runsAreJudgedAgainstTheirOwnBlock() {
+        // 480 s in round 1 (target 300) is long; 480 s in round 3 is on target.
+        let d = RunAnalysis.deviations(in: mixRecord(runs: [480, 300, 480, 480], walks: [1: 120, 3: 180]))
+        #expect(d.first { $0.kind == .runExtended }?.rounds == [1])
+    }
+
+    @Test func longExerciseIsNotAWalkBreak() {
+        let d = RunAnalysis.deviations(in: mixRecord(runs: [300, 300, 480, 480], walks: [1: 120, 3: 180], exercise: 900))
+        #expect(d.isEmpty)
+    }
+
+    @Test func stoppedEarlyCountsTheMissingRunsOfTheirBlock() {
+        let d = RunAnalysis.deviations(in: mixRecord(runs: [300, 300, 480], walks: [1: 120, 3: 180]))
+        let stopped = d.first { $0.kind == .stoppedEarly }
+        #expect(stopped?.rounds == [4])
+        #expect(stopped?.seconds == 480)
+    }
+
+    @Test func extraRoundsAreJudgedOnTheLastBlock() {
+        let d = RunAnalysis.deviations(in: mixRecord(runs: [300, 300, 480, 480, 400], walks: [1: 120, 3: 180, 4: 180]))
+        #expect(d.contains { $0.kind == .extraRounds })
     }
 }

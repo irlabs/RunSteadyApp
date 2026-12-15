@@ -233,10 +233,10 @@ private func outcome(
     }
 
     @Test func planIsGradual() {
-        let runTotals = ProgressionPlan.fiveK.map { $0.schedule.run * $0.schedule.rounds }
+        let runTotals = ProgressionPlan.fiveK.map { $0.schedule.totalRunSeconds }
         #expect(ProgressionPlan.fiveK.count == 8)
         #expect(runTotals == runTotals.sorted())
-        #expect(ProgressionPlan.fiveK.last?.schedule.walk == 0)
+        #expect(ProgressionPlan.fiveK.last?.schedule.totalWalkSeconds == 0)
     }
 
     @Test func sessionRecordDerivedValues() {

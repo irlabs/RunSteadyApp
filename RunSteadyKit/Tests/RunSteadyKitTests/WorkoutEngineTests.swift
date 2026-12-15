@@ -157,3 +157,124 @@ private let schedule = Schedule(name: "Test", warmUp: 300, run: 60, walk: 120, r
         #expect(engine.tick(30) == [])
     }
 }
+
+/// M2: the engine follows the blocks.
+@Suite struct BlockEngineTests {
+    private let mix = Schedule(name: "Mix", warmUp: 300, blocks: [
+        .runWalk(rounds: 2, run: 300, walk: 120),
+        .exercise(target: 300),
+        .runWalk(rounds: 2, run: 480, walk: 180),
+    ], coolDown: 300)
+
+    private func walkThrough(_ engine: inout WorkoutEngine, steps: Int) -> [String] {
+        var seen = ["\(engine.current.kind.rawValue)\(engine.current.round):\(engine.current.target)"]
+        for _ in 0..<steps {
+            engine.next()
+            seen.append("\(engine.current.kind.rawValue)\(engine.current.round):\(engine.current.target)")
+        }
+        return seen
+    }
+
+    @Test func targetsComeFromEachBlock() {
+        var engine = WorkoutEngine(schedule: mix)
+        #expect(walkThrough(&engine, steps: 9) == [
+            "warmUp0:300",
+            "run1:300", "walk1:120", "run2:300",
+            "exercise2:300",
+            "run3:480", "walk3:180", "run4:480",
+            // Extra rounds repeat the last run-walk block.
+            "walk4:180", "run5:480",
+        ])
+        #expect(engine.extraRounds == 1)
+    }
+
+    @Test func upcomingPreviewsAcrossBlocks() {
+        var engine = WorkoutEngine(schedule: mix)
+        engine.next(); engine.next(); engine.next() // run 2
+        #expect(engine.upcoming == PlannedSegment(kind: .exercise, round: 2, target: 300))
+        engine.next() // exercise
+        #expect(engine.upcoming == PlannedSegment(kind: .run, round: 3, target: 480))
+        engine.beginCoolDown()
+        #expect(engine.upcoming == nil)
+    }
+
+    @Test func blockProgress() {
+        var engine = WorkoutEngine(schedule: mix)
+        #expect(engine.blockProgress == nil) // warm-up
+        engine.next()
+        #expect(engine.blockProgress?.index == 0)
+        engine.next(); engine.next(); engine.next() // exercise
+        #expect(engine.blockProgress?.index == 1)
+        engine.next() // run 3
+        #expect(engine.blockProgress?.index == 2)
+        #expect(engine.blockProgress?.count == 3)
+        let single = WorkoutEngine(schedule: Schedule(name: "W", warmUp: 0, run: 60, walk: 60, rounds: 2, coolDown: 0))
+        #expect(single.blockProgress == nil)
+    }
+
+    @Test func exerciseUsesTheSoftReminder() {
+        var engine = WorkoutEngine(schedule: mix, reminderEvery: 6, softReminderEvery: 30)
+        engine.next(); engine.next(); engine.next(); engine.next() // exercise, target 300
+        #expect(engine.tick(300) == [.targetReached(.exercise)])
+        #expect(engine.tick(6) == [])
+        #expect(engine.tick(24) == [.reminder(.exercise)]) // 330
+        engine.next() // run 3: back to 6 s
+        _ = engine.tick(480)
+        #expect(engine.tick(6) == [.reminder(.run)])
+    }
+
+    @Test func plusOneMinuteExtendsExerciseAndWaitsForTheNewTarget() {
+        var engine = WorkoutEngine(schedule: mix, reminderEvery: 6, softReminderEvery: 30)
+        engine.next(); engine.next(); engine.next(); engine.next() // exercise
+        _ = engine.tick(200)
+        engine.extendTarget()
+        #expect(engine.current.target == 360)
+        #expect(engine.tick(150) == [])                         // 350
+        #expect(engine.tick(10) == [.targetReached(.exercise)]) // 360
+    }
+
+    @Test func plusOneMinuteWhenOverTargetCountsFromNow() {
+        var engine = WorkoutEngine(schedule: mix, reminderEvery: 6, softReminderEvery: 30)
+        engine.next(); engine.next(); engine.next(); engine.next()
+        _ = engine.tick(340)
+        engine.extendTarget()
+        #expect(engine.current.target == 400)
+        #expect(engine.tick(30) == []) // no reminders until the new target
+        #expect(engine.tick(30) == [.targetReached(.exercise)])
+    }
+
+    @Test func plusOneMinuteExtendsTheCoolDown() {
+        var engine = WorkoutEngine(schedule: mix, reminderEvery: 6)
+        engine.next()
+        engine.beginCoolDown()
+        engine.extendTarget()
+        #expect(engine.current.kind == .coolDown)
+        #expect(engine.current.target == 360)
+    }
+
+    @Test func plusOneMinuteDoesNothingWhileRunning() {
+        var engine = WorkoutEngine(schedule: mix)
+        engine.next()
+        engine.extendTarget()
+        #expect(engine.current.target == 300)
+    }
+
+    @Test func exerciseIsRecordedAsOneSegment() {
+        var engine = WorkoutEngine(schedule: mix)
+        engine.next(); engine.next(); engine.next(); engine.next()
+        _ = engine.tick(420)
+        engine.next()
+        #expect(engine.completed.last == SegmentRecord(kind: .exercise, round: 2, target: 300, actual: 420))
+    }
+
+    @Test func noWarmUpStartsWithTheFirstInterval() {
+        let s = Schedule(name: "E", warmUp: 0, blocks: [.exercise(target: 120), .runWalk(rounds: 1, run: 60, walk: 0)], coolDown: 0)
+        let engine = WorkoutEngine(schedule: s)
+        #expect(engine.current.kind == .exercise)
+    }
+
+    @Test func defaultIntervals() {
+        #expect(WorkoutEngine.reminderInterval == 6)
+        #expect(WorkoutEngine.softReminderInterval == 30)
+    }
+}

@@ -53,6 +53,9 @@ private struct SessionRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(record.startedAt.formatted(.dateTime.weekday(.wide).day().month())).font(.headline)
                     Text(record.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    if record.schedule.isMixed {
+                        Text(record.schedule.summary).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 if let checkIn {
@@ -103,6 +106,7 @@ struct SessionDetailView: View {
 
                     Card {
                         Eyebrow(text: "Segments · actual vs target")
+                        Text(record.schedule.summary).font(.subheadline.weight(.semibold))
                         let longest = max(1, record.segments.map { max($0.actual, $0.target) }.max() ?? 1)
                         VStack(spacing: 9) {
                             ForEach(record.segments) { segment in
@@ -183,6 +187,7 @@ private struct SegmentBar: View {
     }
 
     private var label: String {
-        segment.round > 0 ? "\(segment.kind.title) \(segment.round)\(extra ? "+" : "")" : segment.kind.title
+        segment.round > 0 && segment.kind != .exercise
+            ? "\(segment.kind.title) \(segment.round)\(extra ? "+" : "")" : segment.kind.title
     }
 }

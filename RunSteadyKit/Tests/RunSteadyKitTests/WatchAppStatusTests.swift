@@ -35,3 +35,14 @@ import Testing
         #expect(WatchAppStatus.evaluate(phone: phone, watch: watch, watchAppInstalled: true) == .tooOld(watch: watch))
     }
 }
+
+/// M5: blocks changed the plan and run payloads.
+@Suite struct SyncProtocolTests {
+    @Test func blocksNeedProtocolTwo() {
+        #expect(SyncProtocol.current >= 2)
+        #expect(SyncProtocol.minimumWatch == 2)
+        let old = AppVersion(version: "0.8.7", build: "261209.1200", syncProtocol: 1)
+        let phone = AppVersion(version: "0.9", build: "261215.1200")
+        #expect(WatchAppStatus.evaluate(phone: phone, watch: old, watchAppInstalled: true) == .tooOld(watch: old))
+    }
+}

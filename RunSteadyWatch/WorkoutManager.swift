@@ -20,8 +20,10 @@ final class WorkoutManager: ObservableObject {
     /// F9: from the phone, or from the watch's own date of birth.
     @Published var zones: HeartRateZones?
 
-    /// F4: chime + haptic again every this many seconds (workout time) until next is tapped.
-    static let reminderInterval: TimeInterval = 6
+    /// F4: chime + haptic again every this many seconds (workout time) until next is tapped; every 30 s in
+    /// an exercise block (M2). Global, not per block.
+    static let reminderInterval = WorkoutEngine.reminderInterval
+    static let softReminderInterval = WorkoutEngine.softReminderInterval
 
     var onFinish: ((SessionRecord) -> Void)?
     /// Back on the start screen after a run: time to work out the next plan again.
@@ -60,7 +62,8 @@ final class WorkoutManager: ObservableObject {
 
     func start() {
         sensor = Self.makeSensor()
-        engine = WorkoutEngine(schedule: plan.schedule, reminderEvery: Self.reminderInterval)
+        engine = WorkoutEngine(schedule: plan.schedule, reminderEvery: Self.reminderInterval,
+                               softReminderEvery: Self.softReminderInterval)
         distance = 0; heartRate = nil; pace = nil
         clock = 0; paceSamples = []; heartRateSum = 0; heartRateTime = 0; nextKilometre = 1
         startedAt = Date()
@@ -77,6 +80,12 @@ final class WorkoutManager: ObservableObject {
         cues.acknowledged()
         engine?.next()
         finishIfNeeded()
+    }
+
+    /// "+1 min" on an exercise block or the cool-down (M7): the reminders wait until the new target.
+    func extendByOneMinute() {
+        cues.acknowledged()
+        engine?.extendTarget()
     }
 
     func beginCoolDown() {

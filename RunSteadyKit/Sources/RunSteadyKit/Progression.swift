@@ -22,13 +22,55 @@ public enum ProgressionPlan {
     ]
 
     /// Which plan week a schedule matches, or nil when it is easier than week 1.
-    /// Judged on total running time and on the length of one run block; the block length weighs
-    /// more, so the result is the midpoint of the two, rounded toward the block-length week.
+    /// Judged on total running time over the run-walk blocks and on the longest run (M4); exercise
+    /// blocks never count. The run length weighs more, so the result is the midpoint of the two,
+    /// rounded toward the run-length week.
     public static func level(of schedule: Schedule) -> Int? {
         let byTotal = fiveK.lastIndex { $0.schedule.totalRunSeconds <= schedule.totalRunSeconds } ?? -1
-        let byBlock = fiveK.lastIndex { $0.schedule.run <= schedule.run } ?? -1
+        let byBlock = fiveK.lastIndex { $0.schedule.longestRun <= schedule.longestRun } ?? -1
         let level = Int((Double(byTotal + byBlock) / 2).rounded(byBlock >= byTotal ? .up : .down))
         return level >= 0 ? level : nil
+    }
+
+    /// How many runs of a session must reach a length to count (early step-up, taste): half of them,
+    /// rounded up, or 2, whichever is fewer.
+    public static func blocksNeeded(rounds: Int) -> Int { min(2, (max(1, rounds) + 1) / 2) }
+
+    /// The longer run of week `stage`'s taste: next week's run length, except week 7 → 8: 20 min.
+    public static func tasteRun(of stage: Int) -> Int? {
+        guard stage >= 0, stage + 1 < fiveK.count else { return nil }
+        return stage == fiveK.count - 2 ? 1200 : fiveK[stage + 1].schedule.longestRun
+    }
+
+    /// A run reached halfway from this week's run length to the taste's longer one (taste offer, M8).
+    public static func halfwayRun(of stage: Int) -> Int? {
+        guard let taste = tasteRun(of: stage) else { return nil }
+        let run = fiveK[stage].schedule.longestRun
+        return run + (taste - run) / 2
+    }
+
+    /// "Taste of next week" (M8): the first half of this week's rounds (rounded up) as they are, the rest at
+    /// next week's run length with walks 1 min longer. Week 7 → 8 is 15 min run / 5 min walk / 20 min run.
+    /// nil in the last week.
+    public static func taste(of stage: Int) -> Schedule? {
+        guard let longer = tasteRun(of: stage),
+              case let .runWalk(rounds, run, walk)? = fiveK[stage].schedule.blocks.first else { return nil }
+        let week = fiveK[stage].schedule
+        let blocks: [Block]
+        if stage == fiveK.count - 2 {
+            blocks = [.runWalk(rounds: 1, run: run, walk: 300), .runWalk(rounds: 1, run: longer, walk: 0)]
+        } else {
+            let kept = (rounds + 1) / 2
+            blocks = [.runWalk(rounds: kept, run: run, walk: walk), .runWalk(rounds: rounds - kept, run: longer, walk: walk + 60)]
+        }
+        return Schedule(name: "Taste of week \(stage + 2)", warmUp: week.warmUp, blocks: blocks, coolDown: week.coolDown)
+    }
+
+    /// Whether `schedule` is the taste of plan week `stage`. Judged on the blocks only, so another
+    /// warm-up or cool-down still counts.
+    public static func isTaste(_ schedule: Schedule, stage: Int?) -> Bool {
+        guard let stage, let taste = taste(of: stage) else { return false }
+        return schedule.blocks == taste.blocks
     }
 
     private static func stage(_ week: Int, run: Int, walk: Int, rounds: Int, _ focus: String) -> Stage {
@@ -48,11 +90,13 @@ public struct SessionOutcome: Hashable, Sendable {
     public var checkIn: CheckIn?
     /// Notable deviations from the schedule, as found by `RunAnalysis`.
     public var deviations: Set<Deviation.Kind>
-    /// The schedule that was run. Only used for manual sessions, to place them on the plan.
+    /// The schedule that was run: places manual sessions on the plan, and tells a taste from a normal session.
     public var schedule: Schedule?
+    /// Actual seconds of each planned run (exercise never counts). For the early step-up and the taste (M8).
+    public var runs: [Int]
 
     public init(date: Date, stageIndex: Int?, sessionInStage: Int? = nil, completedPlannedRounds: Bool,
-                checkIn: CheckIn?, deviations: Set<Deviation.Kind> = [], schedule: Schedule? = nil) {
+                checkIn: CheckIn?, deviations: Set<Deviation.Kind> = [], schedule: Schedule? = nil, runs: [Int] = []) {
         self.date = date
         self.stageIndex = stageIndex
         self.sessionInStage = sessionInStage
@@ -60,12 +104,32 @@ public struct SessionOutcome: Hashable, Sendable {
         self.checkIn = checkIn
         self.deviations = deviations
         self.schedule = schedule
+        self.runs = runs
     }
 
     public init(_ record: SessionRecord, checkIn: CheckIn?) {
+        let planned = record.schedule.rounds
+        let runs = record.schedule.mergingClosingWalk(record.segments)
+            .filter { $0.kind == .run && $0.round <= planned }.map(\.actual)
         self.init(date: record.startedAt, stageIndex: record.stageIndex, sessionInStage: record.sessionInStage,
                   completedPlannedRounds: record.completedPlannedRounds, checkIn: checkIn,
-                  deviations: Set(RunAnalysis.deviations(in: record).map(\.kind)), schedule: record.schedule)
+                  deviations: Set(RunAnalysis.deviations(in: record).map(\.kind)), schedule: record.schedule, runs: runs)
+    }
+
+    /// A planned session that ran the taste of its week (M8).
+    public var isTaste: Bool { schedule.map { ProgressionPlan.isTaste($0, stage: stageIndex) } ?? false }
+
+    /// Completed, comfortable, not Tough, nothing sore.
+    var wentWell: Bool {
+        guard completedPlannedRounds else { return false }
+        guard let checkIn else { return true }
+        return checkIn.feeling != .tough && checkIn.comfortable && checkIn.knee == .none
+    }
+
+    /// At least `ProgressionPlan.blocksNeeded` of the planned runs lasted `length` or more.
+    func reached(_ length: Int, stage: Int) -> Bool {
+        let rounds = schedule?.rounds ?? ProgressionPlan.fiveK[stage].schedule.rounds
+        return runs.filter { $0 >= length }.count >= ProgressionPlan.blocksNeeded(rounds: rounds)
     }
 
     /// A manual run that went well enough to pull the plan up: checked in, completed, comfortable,
@@ -90,6 +154,8 @@ public enum Decision: String, Codable, Sendable {
     case advanceEarly
     /// A good manual run above the plan pulls it up one week, never past the manual run's own level.
     case advanceFromManual
+    /// "Taste of next week" (M8): offered only, the normal plan stays the fallback.
+    case taste
 
     public var title: String {
         switch self {
@@ -104,6 +170,7 @@ public enum Decision: String, Codable, Sendable {
         case .stepBackStructural: "Settle in"
         case .advanceEarly: "Ready early"
         case .advanceFromManual: "Catching up"
+        case .taste: "A taste"
         }
     }
 }
@@ -116,13 +183,17 @@ public struct Suggestion: Hashable, Sendable {
     /// What "Keep mine" / "Stay steady" applies instead: the normal plan. Only set for offers with a
     /// fallback (`.stepBackStructural`, `.advanceEarly`).
     public var alternative: ActivePlan? = nil
-    public var schedule: Schedule { ProgressionPlan.fiveK[stageIndex].schedule }
+    public var schedule: Schedule {
+        if decision == .taste, let taste = ProgressionPlan.taste(of: stageIndex) { return taste }
+        return ProgressionPlan.fiveK[stageIndex].schedule
+    }
     public var stage: Stage { ProgressionPlan.fiveK[stageIndex] }
 
-    /// Where the runner stands. An early step-up is only an offer (staying steady is the default),
-    /// so it doesn't move them to the next week until they try it.
+    /// Where the runner stands. An early step-up or a taste is only an offer (staying steady is the
+    /// default), so it doesn't move them until they try it.
     public var position: Suggestion {
-        guard decision == .advanceEarly, let stay = alternative, let stage = stay.stageIndex else { return self }
+        guard decision == .advanceEarly || decision == .taste, let stay = alternative, let stage = stay.stageIndex
+        else { return self }
         return Suggestion(stageIndex: stage, sessionInStage: stay.sessionInStage ?? 1, decision: .proceed, reason: reason)
     }
 }
@@ -182,6 +253,32 @@ public enum ProgressionRules {
         var lastStepBack: Date?
         var lastHardAfterEarly: Date?
         var weeksLeftEarly: Set<Int> = []
+        // Sessions of the plan's weeks with the week they counted in: planned ones, and good manual runs at
+        // the plan's level (M8b). For the early step-up and the taste.
+        var weekSessions: [(outcome: SessionOutcome, stage: Int)] = []
+        // Step-ups to the next week the runner kept off ("Keep mine"), in a row, and for which week (M8 (b)).
+        var declined = (week: -1, count: 0)
+
+        /// A good session of the current week: bank it, and step up after three.
+        func bank() {
+            banked += 1
+            if banked >= ProgressionPlan.sessionsPerStage {
+                if stage < lastStage {
+                    stage += 1
+                    banked = 0
+                    decision = .advance
+                    reason = "Three comfortable sessions done. Time for a small step up."
+                } else {
+                    banked = ProgressionPlan.sessionsPerStage - 1
+                    decision = .maintain
+                    reason = "You're running 30 minutes non-stop. Keep it steady and enjoy it."
+                }
+            } else {
+                decision = .proceed
+                reason = "Comfortable session. Same intervals again to let them settle."
+            }
+        }
+
         for outcome in sessions {
             var isFirstAfterEarly = false
             if let s = outcome.stageIndex, s != stage {
@@ -189,13 +286,20 @@ public enum ProgressionRules {
                 // session of a lower week is no step-back but a step-up kept off ("Keep mine") or a gap repeat.
                 let resumed = min(max(0, (outcome.sessionInStage ?? 1) - 1), ProgressionPlan.sessionsPerStage - 1)
                 // A lower week from its first session means a step-back was applied (gap or accepted offer).
-                if s < stage, resumed == 0 { sinceStepBack = []; lastStepBack = outcome.date }
+                if s < stage, resumed == 0 { sinceStepBack = []; lastStepBack = outcome.date; declined = (-1, 0) }
+                // The week below right after a step-up: the runner kept that step-up off.
+                if s == stage - 1, resumed > 0, decision == .advance {
+                    declined = declined.week == s ? (s, declined.count + 1) : (s, 1)
+                }
                 // A higher one means an accepted early step-up: the fold advances on its own after three.
                 if s > stage { weeksLeftEarly.insert(stage); isFirstAfterEarly = true }
                 stage = min(max(0, s), lastStage)
                 banked = resumed
             }
-            if outcome.stageIndex != nil { sinceStepBack.append(outcome) }
+            if outcome.stageIndex != nil {
+                sinceStepBack.append(outcome)
+                weekSessions.append((outcome, stage))
+            }
             let isManual = outcome.stageIndex == nil
             let check = outcome.checkIn
             if isFirstAfterEarly, let check, check.feeling == .tough || !check.comfortable || check.knee != .none {
@@ -206,19 +310,38 @@ public enum ProgressionRules {
                 banked = 0
                 sinceStepBack = []
                 lastStepBack = outcome.date
+                declined = (-1, 0)
                 decision = .stepBack
                 reason = "You reported pain, so the next session is an easier one. Pain is a signal to back off, not push through."
             } else if check?.knee == .mild {
                 decision = .repeatSession
                 reason = "A little soreness: repeat this session until it feels fine before adding more."
             } else if isManual {
-                guard let level = outcome.manualLevelEarned, level > stage else { continue }
+                // Below the plan: ignored. At its level: a session of the week (M8b). Above: one week up.
+                guard let level = outcome.manualLevelEarned, level >= stage else { continue }
+                if level == stage, started {
+                    weekSessions.append((outcome, stage))
+                    bank()
+                    continue
+                }
+                guard level > stage else { continue }
                 stage += 1
                 banked = 0
                 started = true
                 decision = .advanceFromManual
                 reason = "Your own \(outcome.schedule?.summary ?? "schedule") went well, so the plan moves up "
                     + "a week. Step by step, until it meets the level you ran."
+            } else if outcome.isTaste {
+                // A good taste offers the normal step-up; a hard one keeps the week, no step-back (M8).
+                if outcome.wentWell, stage < lastStage {
+                    stage += 1
+                    banked = 0
+                    decision = .advance
+                    reason = "The taste of week \(stage + 1) went well. Time to step up to it."
+                } else {
+                    decision = .maintain
+                    reason = "The taste was a big step. Stay with week \(stage + 1) for now; there's no rush."
+                }
             } else if check?.feeling == .tough || check?.comfortable == false {
                 decision = .repeatSession
                 reason = "That one felt hard. Repeating it lets your body catch up."
@@ -226,22 +349,7 @@ public enum ProgressionRules {
                 decision = .repeatSession
                 reason = "You stopped before the planned rounds, so this session comes around again."
             } else {
-                banked += 1
-                if banked >= ProgressionPlan.sessionsPerStage {
-                    if stage < lastStage {
-                        stage += 1
-                        banked = 0
-                        decision = .advance
-                        reason = "Three comfortable sessions done. Time for a small step up."
-                    } else {
-                        banked = ProgressionPlan.sessionsPerStage - 1
-                        decision = .maintain
-                        reason = "You're running 30 minutes non-stop. Keep it steady and enjoy it."
-                    }
-                } else {
-                    decision = .proceed
-                    reason = "Comfortable session. Same intervals again to let them settle."
-                }
+                bank()
             }
         }
 
@@ -271,12 +379,11 @@ public enum ProgressionRules {
 
         // Two comfortable runs that went long because they felt good: offer the next week now.
         // Checked after the gap handling, so a gap undoes it just like a normal step-up.
-        let planned = sessions.filter { $0.stageIndex != nil }
         let cooldownStart = now.addingTimeInterval(-Double(policy.earlyCooldownDays) * 86_400)
         if decision == .proceed, banked == ProgressionPlan.sessionsPerStage - 1, stage + 1 < lastStage,
            !hasOpenInjury, !weeksLeftEarly.contains(stage),
            (lastStepBack ?? .distantPast) < cooldownStart, (lastHardAfterEarly ?? .distantPast) < cooldownStart,
-           EarlyStepUp.isReady(planned.suffix(policy.earlyWindow), policy: policy) {
+           EarlyStepUp.isReady(weekSessions.suffix(policy.earlyWindow), policy: policy) {
             var offer = Suggestion(
                 stageIndex: stage + 1, sessionInStage: 1, decision: .advanceEarly,
                 reason: "You kept running because it felt good, and nothing hurt. You could start week \(stage + 2) now, "
@@ -286,7 +393,56 @@ public enum ProgressionRules {
             return offer
         }
 
+        // M8 (a): this week's runs went past halfway to the taste's longer run, and felt good: offer a taste
+        // as the suggestion (Try it / Stay steady). The early step-up's careful limits apply too: no trouble
+        // in its window, no recent step-back or hard run after an early step-up.
+        if decision == .proceed, !hasOpenInjury, let latest = weekSessions.last, latest.outcome.date == last.date,
+           latest.stage == stage, !latest.outcome.isTaste, EarlyStepUp.earnsTaste(latest.outcome, stage: stage),
+           !weekSessions.suffix(policy.earlyWindow).contains(where: { EarlyStepUp.hadTrouble($0.outcome) }),
+           (lastStepBack ?? .distantPast) < cooldownStart, (lastHardAfterEarly ?? .distantPast) < cooldownStart,
+           let longer = ProgressionPlan.tasteRun(of: stage) {
+            let normal = Suggestion(stageIndex: stage, sessionInStage: banked + 1, decision: decision, reason: reason)
+            var offer = Suggestion(
+                stageIndex: stage, sessionInStage: banked + 1, decision: .taste,
+                reason: "You kept going because it felt good. Try a taste of week \(stage + 2): some runs of "
+                    + "\(Format.minutes(longer)), the rest as you know them. Or stay steady with week \(stage + 1).")
+            offer.alternative = ActivePlan(normal)
+            return offer
+        }
+
+        // M8 (b): the step-up to this week was kept off twice in a row. Offer a gentler taste instead,
+        // staying steady with the week below as the fallback.
+        let week = stage - 1
+        if decision == .advance, declined.week == week, declined.count >= 2, !hasOpenInjury,
+           let longer = ProgressionPlan.tasteRun(of: week) {
+            let stay = Suggestion(stageIndex: week, sessionInStage: ProgressionPlan.sessionsPerStage, decision: .proceed,
+                                  reason: "Stay steady with week \(week + 1).")
+            var offer = Suggestion(
+                stageIndex: week, sessionInStage: ProgressionPlan.sessionsPerStage, decision: .taste,
+                reason: "You've kept week \(week + 1) twice instead of stepping up. Maybe just a taste of "
+                    + "\(Format.minutes(longer))? Half the runs as you know them, the rest a bit longer.")
+            offer.alternative = ActivePlan(stay)
+            return offer
+        }
+
         return Suggestion(stageIndex: stage, sessionInStage: banked + 1, decision: decision, reason: reason)
+    }
+
+    /// The runner asked for a taste in the chat (M9). The model only detects the request; this checks the
+    /// limits: one week ahead at most, never with pain or an open injury note, into week 8 only as the
+    /// special 15/5/20 taste. nil when it isn't allowed.
+    /// - Parameter position: where the runner stands on the plan (`Suggestion.position`). When the plan just
+    ///   stepped up a week, that week is already one ahead of what they ran, so no taste beyond it.
+    public static func requestedTaste(position: Suggestion, lastCheckIn: CheckIn?, hasOpenInjury: Bool) -> Suggestion? {
+        guard !hasOpenInjury, (lastCheckIn?.knee ?? PainLevel.none) == PainLevel.none,
+              position.decision != .advance, position.decision != .advanceFromManual,
+              let longer = ProgressionPlan.tasteRun(of: position.stageIndex) else { return nil }
+        var offer = Suggestion(
+            stageIndex: position.stageIndex, sessionInStage: position.sessionInStage, decision: .taste,
+            reason: "A taste of week \(position.stageIndex + 2), as you asked: some runs of \(Format.minutes(longer)), "
+                + "the rest as you know them.")
+        offer.alternative = ActivePlan(position)
+        return offer
     }
 }
 
@@ -309,8 +465,12 @@ public struct ActivePlan: Codable, Hashable, Sendable {
 
     public var isManual: Bool { stageIndex == nil }
 
+    /// The taste of its week (M8).
+    public var isTaste: Bool { ProgressionPlan.isTaste(schedule, stage: stageIndex) }
+
     public var title: String {
         guard let stageIndex, let sessionInStage else { return "My schedule" }
+        if isTaste { return "Week \(stageIndex + 1) · Taste of week \(stageIndex + 2)" }
         return "Week \(stageIndex + 1) · Session \(sessionInStage)"
     }
 

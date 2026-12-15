@@ -152,6 +152,54 @@ final class WatchDemoUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
     }
 
+    /// M7: a mixed session with an exercise block: block progress, the walk before the exercise drops,
+    /// "+1 min" on the exercise and in the cool-down.
+    func testMixWithExercise() {
+        launch(["demoMix": "YES"])
+        XCTAssertTrue(app.buttons["startButton"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.staticTexts["startSummary"].label, "1 min, then 2 min exercise, then 1:30 min")
+        Thread.sleep(forTimeInterval: 2)
+        app.buttons["startButton"].tap()
+        let next = app.buttons["nextButton"]
+        let round = app.staticTexts["roundLabel"]
+        let status = app.staticTexts["statusLabel"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap() // warm-up → run 1
+        XCTAssertEqual(round.label, "Block 1/3 · 1/2")
+        // Next up across blocks: the exercise, not a walk.
+        XCTAssertEqual(status.label, "then exercise 2 min")
+        XCTAssertTrue(next.label.hasPrefix("Exercise"), next.label)
+        waitForTarget()
+        next.tap() // → exercise
+        XCTAssertEqual(round.label, "Block 2 of 3")
+        XCTAssertTrue(app.buttons["plusOneMinuteButton"].exists)
+        XCTAssertFalse(app.buttons["coolDownButton"].exists)
+        Thread.sleep(forTimeInterval: 1.5)
+        app.buttons["plusOneMinuteButton"].tap() // 2 min → 3 min
+        let timeUp = expectation(for: NSPredicate(format: "label BEGINSWITH 'Time'"), evaluatedWith: status)
+        wait(for: [timeUp], timeout: 20)
+        Thread.sleep(forTimeInterval: 1)
+        next.tap() // → run 2
+        XCTAssertEqual(round.label, "Block 3/3 · 2/2")
+        waitForTarget()
+        app.buttons["coolDownButton"].tap()
+        // The cool-down gets +1 min next to Finish.
+        XCTAssertTrue(app.buttons["plusOneMinuteButton"].waitForExistence(timeout: 3))
+        app.buttons["plusOneMinuteButton"].tap()
+        Thread.sleep(forTimeInterval: 1.5)
+        next.tap() // Finish
+        XCTAssertTrue(app.buttons["doneButton"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 2)
+    }
+
+    /// M10: week 4's taste of week 5 runs as two blocks.
+    func testTasteSession() {
+        launch(["demoStage": "3", "demoSession": "2", "demoTaste": "YES"])
+        XCTAssertTrue(app.staticTexts["Week 4 · Taste of week 5"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.staticTexts["startSummary"].label, "2 × 5 min / 2 min, then 2 × 8 min / 3 min")
+        Thread.sleep(forTimeInterval: 2.5)
+    }
+
     /// F15: after two weeks without a run the watch steps back a week by itself.
     func testWelcomeBackAfterAGap() {
         launch(["demoStage": "3", "demoSession": "2", "demoGapDays": "14"])

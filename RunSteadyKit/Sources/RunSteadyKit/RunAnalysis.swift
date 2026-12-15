@@ -37,6 +37,7 @@ public enum RunAnalysis {
         let schedule = record.schedule
         let planned = schedule.rounds
         // The walk after the last run is cool-down (G7), also in records from older watch builds.
+        // Exercise blocks never count (M3); targets come from each segment and the plan's own rounds.
         let intervals = schedule.mergingClosingWalk(record.segments).filter { $0.kind == .run || $0.kind == .walk }
         var result: [Deviation] = []
 
@@ -56,7 +57,7 @@ public enum RunAnalysis {
         let extra = intervals.filter { $0.round > planned || ($0.kind == .walk && $0.round == planned) }
         let extraRuns = extra.filter { $0.kind == .run }
         // Judged on the extra running, so a stray tap on next before the cool-down is noise.
-        if isNotable(difference: extraRuns.reduce(0) { $0 + $1.actual }, target: schedule.run) {
+        if isNotable(difference: extraRuns.reduce(0) { $0 + $1.actual }, target: schedule.extraRun) {
             result.append(Deviation(kind: .extraRounds, rounds: extraRuns.map(\.round),
                                     seconds: extra.reduce(0) { $0 + $1.actual }))
         }
@@ -67,14 +68,18 @@ public enum RunAnalysis {
         let lastRun = runs.keys.max() ?? 0
         var shortRounds: [Int] = []
         var missing = 0
+        var missingTarget = 0
         for round in 1...max(1, planned) where round >= lastRun {
-            let short = schedule.run - (runs[round] ?? 0)
-            if short > 0, round > lastRun || isNotable(difference: short, target: schedule.run) {
+            let target = schedule.runTarget(round: round) ?? 0
+            let short = target - (runs[round] ?? 0)
+            if short > 0, round > lastRun || isNotable(difference: short, target: target) {
                 shortRounds.append(round)
                 missing += short
+                missingTarget = max(missingTarget, target)
             }
         }
-        if isNotable(difference: missing, target: schedule.run) {
+        // Judged against the longest run that fell short, as it was against the one run length before M3.
+        if isNotable(difference: missing, target: missingTarget) {
             result.append(Deviation(kind: .stoppedEarly, rounds: shortRounds, seconds: missing))
         }
 

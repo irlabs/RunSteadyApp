@@ -12,8 +12,24 @@ public enum EarlyStepUp {
         return check.knee != .none || !check.comfortable || check.feeling == .tough
     }
 
-    /// - Parameter window: the last planned sessions (`policy.earlyWindow`), oldest first.
-    public static func isReady<C: Collection<SessionOutcome>>(_ window: C, policy: ProgressionPolicy) -> Bool {
-        window.filter(feltGood).count >= policy.earlyCount && !window.contains(where: hadTrouble)
+    /// A session counts toward an early step-up (M8a) when enough runs (`ProgressionPlan.blocksNeeded`)
+    /// reached next week's full run length with "Felt good". Smaller extensions lead to a taste instead.
+    static func counts(_ outcome: SessionOutcome, stage: Int) -> Bool {
+        guard feltGood(outcome), stage + 1 < ProgressionPlan.fiveK.count else { return false }
+        return outcome.reached(ProgressionPlan.fiveK[stage + 1].schedule.longestRun, stage: stage)
+    }
+
+    /// The taste trigger (M8 (a)): enough runs reached halfway to the taste's longer run, with
+    /// "Felt good", and nothing sore, uncomfortable or Tough.
+    static func earnsTaste(_ outcome: SessionOutcome, stage: Int) -> Bool {
+        guard feltGood(outcome), !hadTrouble(outcome), let halfway = ProgressionPlan.halfwayRun(of: stage) else { return false }
+        return outcome.reached(halfway, stage: stage)
+    }
+
+    /// - Parameter window: the last sessions of the plan's weeks (`policy.earlyWindow`), oldest first,
+    ///   each with the week it counted in.
+    static func isReady<C: Collection<(outcome: SessionOutcome, stage: Int)>>(_ window: C, policy: ProgressionPolicy) -> Bool {
+        window.filter { counts($0.outcome, stage: $0.stage) }.count >= policy.earlyCount
+            && !window.contains(where: { hadTrouble($0.outcome) })
     }
 }

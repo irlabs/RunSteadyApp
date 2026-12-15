@@ -60,7 +60,13 @@ struct RunSummaryCover: View {
             Card {
                 Eyebrow(text: record.schedule.summary)
                 SegmentTimeline(records: record.segments, height: 16)
-                TimelineLegend()
+                TimelineLegend(kinds: record.segments.map(\.kind))
+                if record.exerciseSeconds > 0 {
+                    // M1: the exercise block, as one segment with its actual length.
+                    Label("Exercise \(Format.clock(record.exerciseSeconds))", systemImage: SegmentKind.exercise.symbol)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.exerciseColor)
+                        .accessibilityIdentifier("exerciseSummary")
+                }
             }
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {

@@ -90,9 +90,19 @@ struct StatTile: View {
 }
 
 struct TimelineLegend: View {
+    /// The kinds to show; exercise only when there is some.
+    var kinds: [SegmentKind] = [.warmUp, .run, .walk, .coolDown]
+
+    init(kinds: some Sequence<SegmentKind>) {
+        let present = Set(kinds)
+        self.kinds = SegmentKind.allCases.filter { present.contains($0) }
+    }
+
+    init() {}
+
     var body: some View {
         HStack(spacing: 12) {
-            ForEach(SegmentKind.allCases, id: \.self) { LegendDot(kind: $0) }
+            ForEach(kinds, id: \.self) { LegendDot(kind: $0) }
         }
     }
 }
@@ -105,7 +115,7 @@ struct ScheduleSummary: View {
             Text(schedule.summary).font(.title3.weight(.bold))
             SegmentTimeline(schedule: schedule, height: 18)
             HStack {
-                TimelineLegend()
+                TimelineLegend(kinds: schedule.plannedSegments.map(\.kind))
                 Spacer()
                 Label("\(schedule.totalSeconds / 60) min", systemImage: "clock.fill")
                     .font(.caption.weight(.bold)).foregroundStyle(.secondary)
@@ -117,7 +127,7 @@ struct ScheduleSummary: View {
 extension Decision {
     var color: Color {
         switch self {
-        case .start, .proceed, .advance, .advanceEarly, .advanceFromManual, .maintain: .brand
+        case .start, .proceed, .advance, .advanceEarly, .advanceFromManual, .maintain, .taste: .brand
         case .repeatSession, .repeatAfterGap: .warmColor
         case .stepBack, .stepBackAfterGap, .stepBackStructural: .coolColor
         }
@@ -129,6 +139,7 @@ extension Decision {
         case .proceed: "checkmark"
         case .advance: "arrow.up.right"
         case .advanceEarly: "hare.fill"
+        case .taste: "sparkles"
         case .advanceFromManual: "arrow.up.right"
         case .maintain: "equal"
         case .repeatSession, .repeatAfterGap: "arrow.triangle.2.circlepath"
@@ -159,7 +170,6 @@ extension PainLevel {
 
 extension SessionRecord {
     var title: String {
-        guard let stageIndex, let sessionInStage else { return "My schedule" }
-        return "Week \(stageIndex + 1) · Session \(sessionInStage)"
+        ActivePlan(schedule: schedule, stageIndex: stageIndex, sessionInStage: sessionInStage).title
     }
 }

@@ -19,9 +19,17 @@ public struct WorkoutEngine: Sendable {
 
     public enum Event: Hashable, Sendable {
         case targetReached(SegmentKind)
-        /// Still over target and next not tapped yet: repeats every `reminderEvery` seconds.
+        /// Still over target and next not tapped yet: repeats every `reminderEvery` seconds
+        /// (`softReminderEvery` in an exercise block).
         case reminder(SegmentKind)
     }
+
+    /// The default reminder intervals (M2): every 6 s for warm-up, run, walk and cool-down, every 30 s
+    /// in an exercise block. Global, not per block.
+    public static let reminderInterval: TimeInterval = 6
+    public static let softReminderInterval: TimeInterval = 30
+    /// What "+1 min" adds to an exercise or the cool-down.
+    public static let extraMinute: Int = 60
 
     public let schedule: Schedule
     public private(set) var current: ActiveSegment
@@ -31,14 +39,56 @@ public struct WorkoutEngine: Sendable {
     private var targetAnnounced = false
     /// Seconds between reminders once the target is reached; nil for none.
     public let reminderEvery: TimeInterval?
+    /// The same for exercise blocks, which always use the soft reminder; nil for none.
+    public let softReminderEvery: TimeInterval?
     private var nextReminderAt: TimeInterval = .infinity
+    /// The run, walk and exercise segments of the plan, in order (`Schedule.intervalSegments`).
+    private let intervals: [PlannedSegment]
+    /// Where `current` is in `intervals`; nil in warm-up, cool-down and extra rounds.
+    private var position: Int?
 
-    public init(schedule: Schedule, reminderEvery: TimeInterval? = nil) {
+    public init(schedule: Schedule, reminderEvery: TimeInterval? = nil, softReminderEvery: TimeInterval? = nil) {
         self.schedule = schedule
         self.reminderEvery = reminderEvery
-        current = schedule.warmUp > 0
-            ? ActiveSegment(kind: .warmUp, round: 0, target: schedule.warmUp)
-            : ActiveSegment(kind: .run, round: 1, target: schedule.run)
+        self.softReminderEvery = softReminderEvery
+        intervals = schedule.intervalSegments
+        current = ActiveSegment(kind: .warmUp, round: 0, target: schedule.warmUp)
+        if schedule.warmUp <= 0 { startInterval(0) }
+    }
+
+    /// The segment `next()` would start, for a preview; nil after the cool-down.
+    public var upcoming: PlannedSegment? {
+        switch current.kind {
+        case .coolDown: return nil
+        case .warmUp: return intervals.first ?? PlannedSegment(kind: .run, round: 1, target: schedule.extraRun)
+        default:
+            if let position, position + 1 < intervals.count { return intervals[position + 1] }
+            if current.kind == .run, schedule.extraWalk > 0 {
+                return PlannedSegment(kind: .walk, round: current.round, target: schedule.extraWalk)
+            }
+            return PlannedSegment(kind: .run, round: current.round + 1, target: schedule.extraRun)
+        }
+    }
+
+    /// Which block `current` belongs to (0-based) and how many there are; nil outside the planned blocks.
+    public var blockProgress: (index: Int, count: Int)? {
+        guard let position, schedule.blocks.count > 1 else { return nil }
+        let segment = intervals[position]
+        var round = 0
+        for (index, block) in schedule.blocks.enumerated() {
+            switch block {
+            case let .runWalk(rounds, _, _):
+                round += max(0, rounds)
+                if segment.kind != .exercise, segment.round <= round { return (index, schedule.blocks.count) }
+            case .exercise:
+                if segment.kind == .exercise, segment.round == round { return (index, schedule.blocks.count) }
+            }
+        }
+        return nil
+    }
+
+    private var currentReminderEvery: TimeInterval? {
+        current.kind == .exercise ? softReminderEvery : reminderEvery
     }
 
     public var totalElapsed: Int {
@@ -49,7 +99,7 @@ public struct WorkoutEngine: Sendable {
 
     /// True once the planned rounds are (about to be) done, i.e. when cool-down makes sense.
     public var isInFinalPlannedRoundOrBeyond: Bool {
-        (current.kind == .run || current.kind == .walk) && current.round >= schedule.rounds
+        [.run, .walk, .exercise].contains(current.kind) && current.round >= schedule.rounds
     }
 
     @discardableResult
@@ -58,10 +108,10 @@ public struct WorkoutEngine: Sendable {
         current.elapsedExact += dt
         if !targetAnnounced, current.isOverTarget {
             targetAnnounced = true
-            if let reminderEvery { nextReminderAt = Double(current.target) + reminderEvery }
+            if let reminderEvery = currentReminderEvery { nextReminderAt = Double(current.target) + reminderEvery }
             return [.targetReached(current.kind)]
         }
-        if let reminderEvery, current.elapsedExact >= nextReminderAt {
+        if let reminderEvery = currentReminderEvery, current.elapsedExact >= nextReminderAt {
             // One reminder per tick; after a long tick the next one is a full interval later.
             nextReminderAt = current.elapsedExact + reminderEvery
             return [.reminder(current.kind)]
@@ -70,19 +120,31 @@ public struct WorkoutEngine: Sendable {
     }
 
     /// The main action: close the current segment and start counting the following one.
-    /// Warm-up → run 1 → walk 1 → run 2 → … (extra rounds just keep coming) ; cool-down → finished.
+    /// Warm-up → the planned runs, walks and exercise blocks in order → extra rounds of the last run-walk
+    /// block, which just keep coming; cool-down → finished.
     public mutating func next() {
         guard !isFinished else { return }
         switch current.kind {
         case .warmUp:
-            start(.run, round: 1)
-        case .run:
-            if schedule.walk > 0 { start(.walk, round: current.round) } else { start(.run, round: current.round + 1) }
-        case .walk:
-            start(.run, round: current.round + 1)
+            startInterval(0)
         case .coolDown:
             finish()
+        case .run, .walk, .exercise:
+            if let position, position + 1 < intervals.count {
+                startInterval(position + 1)
+            } else if let upcoming {
+                start(upcoming, position: nil)
+            }
         }
+    }
+
+    /// "+1 min" (M2): gives an exercise block or the cool-down one more minute from now or from its
+    /// target, whichever is later. Reminders wait until the new target.
+    public mutating func extendTarget(by seconds: Int = WorkoutEngine.extraMinute) {
+        guard !isFinished, current.kind == .exercise || current.kind == .coolDown else { return }
+        current.target = max(current.target, current.elapsed) + seconds
+        targetAnnounced = false
+        nextReminderAt = .infinity
     }
 
     public mutating func beginCoolDown() {
@@ -101,15 +163,23 @@ public struct WorkoutEngine: Sendable {
     }
 
     private mutating func start(_ kind: SegmentKind, round: Int) {
-        closeCurrent()
-        let target: Int
-        switch kind {
-        case .warmUp: target = schedule.warmUp
-        case .run: target = schedule.run
-        case .walk: target = schedule.walk
-        case .coolDown: target = schedule.coolDown
+        let target = kind == .warmUp ? schedule.warmUp : schedule.coolDown
+        start(PlannedSegment(kind: kind, round: round, target: target), position: nil)
+    }
+
+    /// Planned interval `index`, or the first extra run when the plan has none.
+    private mutating func startInterval(_ index: Int) {
+        if index < intervals.count {
+            start(intervals[index], position: index)
+        } else {
+            start(PlannedSegment(kind: .run, round: 1, target: schedule.extraRun), position: nil)
         }
-        current = ActiveSegment(kind: kind, round: round, target: target)
+    }
+
+    private mutating func start(_ segment: PlannedSegment, position: Int?) {
+        closeCurrent()
+        current = ActiveSegment(kind: segment.kind, round: segment.round, target: segment.target)
+        self.position = position
         targetAnnounced = false
         nextReminderAt = .infinity
     }

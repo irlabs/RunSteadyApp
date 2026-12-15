@@ -36,6 +36,22 @@ struct PlanView: View {
                     .padding(.bottom, 18)
                 }
 
+                if let taste = plans.first?.plan, taste.isTaste, let stage = taste.stageIndex {
+                    Card(color: Color.brand.opacity(0.13)) {
+                        HStack {
+                            Eyebrow(text: "Next: a taste of week \(stage + 2)", color: .brand)
+                            Spacer()
+                            Chip(text: Decision.taste.title, symbol: Decision.taste.symbol)
+                        }
+                        ScheduleSummary(schedule: taste.schedule)
+                        Text("Half your runs as in week \(stage + 1), the rest a little longer. The plan stays at week "
+                             + "\(stage + 1) until the taste goes well.")
+                            .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                    .accessibilityIdentifier("tasteCard")
+                    .padding(.bottom, 18)
+                }
+
                 ForEach(Array(ProgressionPlan.fiveK.enumerated()), id: \.offset) { index, stage in
                     StageRow(stage: stage, state: state(index, suggestion.stageIndex),
                              session: suggestion.sessionInStage, isLast: index == ProgressionPlan.fiveK.count - 1)

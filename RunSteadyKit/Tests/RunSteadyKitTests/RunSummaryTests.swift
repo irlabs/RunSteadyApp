@@ -40,3 +40,25 @@ import Testing
         #expect(text.hasPrefix("- Yesterday:"))
     }
 }
+
+/// M9: the coach's run lines name tastes and exercise blocks.
+@Suite struct MixRunSummaryTests {
+    @Test func tasteAndExercise() {
+        let taste = ProgressionPlan.taste(of: 3)!
+        let record = SessionRecord(startedAt: Date(timeIntervalSince1970: 1_800_000_000), schedule: taste, stageIndex: 3,
+                                   sessionInStage: 2, segments: [
+                                       SegmentRecord(kind: .run, round: 1, target: 300, actual: 300),
+                                       SegmentRecord(kind: .exercise, round: 1, target: 300, actual: 360),
+                                   ], distanceMeters: 1000, averageHeartRate: nil)
+        let line = RunSummary.line(record, checkIn: nil, now: Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(line.hasPrefix("Today: week 4, a taste of week 5 (2 × 5 min / 2 min, then 2 × 8 min / 3 min), 1 of 4 rounds"))
+        #expect(line.contains("exercise 6:00"))
+    }
+
+    @Test func extractionWithoutWantsTasteStillDecodes() throws {
+        let json = #"{"new_notes":[],"resolve_ids":[],"mentioned_ids":[]}"#
+        #expect(try JSONDecoder().decode(NoteExtraction.self, from: Data(json.utf8)).wantsTaste == false)
+        let asked = #"{"new_notes":[],"resolve_ids":[],"mentioned_ids":[],"wants_taste":true}"#
+        #expect(try JSONDecoder().decode(NoteExtraction.self, from: Data(asked.utf8)).wantsTaste)
+    }
+}

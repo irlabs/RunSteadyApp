@@ -56,6 +56,8 @@ struct CheckInView: View {
     @FocusState private var typing: Bool
     /// `onAppear` can come again (e.g. after the keyboard or a sheet); start or resume only once.
     @State private var begun = false
+    /// M9: the runner asked for a taste in the chat, and the limits allow it: shown as the choice.
+    @State private var requestedTaste: Suggestion?
 
     private var transcript: [ChatMessage] { session.checkIn == nil ? messages : session.chat }
     /// H10: also true when this check-in was closed and reopened while its wrap-up was loading.
@@ -64,6 +66,7 @@ struct CheckInView: View {
 
     /// H4 / H9: the next session, pinned at the bottom until it is chosen or confirmed.
     private var choice: NextChoice? {
+        if let requestedTaste, wrapUpDone { return .decide(requestedTaste) }
         guard wrapUpDone, session.openChoice != nil else { return nil }
         let suggestion = currentSuggestion()
         let plan = plans.first?.plan ?? .initial
@@ -297,10 +300,35 @@ struct CheckInView: View {
         }
     }
 
-    private func extractNotes(from text: String, previous: String?) async {
+    /// - Returns: whether the runner asked for a taste of next week (M9).
+    @discardableResult
+    private func extractNotes(from text: String, previous: String?) async -> Bool {
         let open = Store.openNotes(in: context).map { brief($0, askNow: false) }
-        guard let extraction = await model.coach.extractNotes(from: text, previous: previous, openNotes: open) else { return }
+        guard let extraction = await model.coach.extractNotes(from: text, previous: previous, openNotes: open) else { return false }
         Store.apply(extraction, sessionID: session.id, in: context)
+        return extraction.wantsTaste
+    }
+
+    /// M9: the model only detected the request. Code checks the limits (one week ahead, no pain, no open
+    /// injury note, week 8 only as the special taste) and builds the session; the runner's tap applies it.
+    private func offerRequestedTaste() {
+        let injury = Store.openNotes(in: context).contains { $0.kind == .injury }
+        let position = currentSuggestion().position
+        guard let taste = ProgressionRules.requestedTaste(position: position, lastCheckIn: session.checkIn,
+                                                          hasOpenInjury: injury) else {
+            Diag.log("CheckIn", "Taste asked for, not allowed (injury \(injury), knee \(session.checkIn?.knee.rawValue ?? "?"), "
+                + "week \(position.stageIndex + 1))")
+            let atTop = position.stageIndex + 1 >= ProgressionPlan.fiveK.count
+            let steppingUp = position.decision == .advance || position.decision == .advanceFromManual
+            say(atTop ? "You're already at the top of the plan, so there's nothing to taste. Enjoy the 30 minutes."
+                : steppingUp ? "The plan already moves you up to week \(position.stageIndex + 1). One step at a time."
+                : "Not while something's sore. Let's keep to the plan until that has settled.")
+            return
+        }
+        Diag.log("CheckIn", "Taste asked for: offering \(taste.logLabel)")
+        requestedTaste = taste
+        say("Here's a taste of week \(taste.stageIndex + 2): \(taste.schedule.summary). Tap Try it if you'd like it, "
+            + "or stay steady.")
     }
 
     /// The rule layer decides; the coach explains. Runs on after the sheet is closed (H10): what it
@@ -366,8 +394,9 @@ struct CheckInView: View {
         Task { await coachReply(coachContext) }
         // A second, separate call: what's worth remembering from this message.
         Task {
-            await extractNotes(from: text, previous: previous)
+            let wantsTaste = await extractNotes(from: text, previous: previous)
             refreshSuggestion()
+            if wantsTaste { offerRequestedTaste() }
         }
     }
 

@@ -39,10 +39,6 @@ Superseded decisions and the full wording of these: TASKS-ARCHIVE.md. Phase 1d a
 - The CRON must not wake the database: timed work gets a due marker in Object Storage (one object per job, never a shared "next due"), and the CRON opens the database only when one is due, plus daily at 03:00 UTC. A failed marker write is logged, not raised; if the CRON can't list the markers it skips the tick. Why: a 5-min CRON kept Serverless SQL awake (~€85/month) (K0d).
 - Test devices: Series 11 and Series 5, both GPS only, so "push while still out running" (K5) can't be tested.
 
-## Phase 1c: feedback from the R2 test round
-
-- [ ] H14. **Logs: send only what's new, clean up what's been transferred.** Now every phone share writes the whole capped log (up to 2,000 entries) to a new `RunSteady-phone-log-<epoch>.jsonl`, so the files in `logs/` overlap almost entirely. The watch log (sent in full each time) replaces the phone's `diagnostics-watch-received.jsonl`, and the latest 5 traces go along with every share, so moving an AirDrop into `logs/` keeps asking to overwrite. Decided with Dirk (2026-12-15), no Mac-side merge script: (a) **Phone → Mac:** a share holds only the phone entries since the last *successful* share (share sheet completion `completed == true`; cancelled or failed shares mark nothing, so the next share includes those entries again). The phone keeps its log for the diagnostics view, but drops entries that were shared and are older than 2 days. (b) **Watch → phone:** "Send log to phone" sends only the entries since the last confirmed transfer (`session(_:didFinish:error:)` with no error). The phone appends them to its copy of the watch log (dropping exact duplicates: same time, category and message) instead of replacing it. The watch drops confirmed entries older than 2 days. The phone shares new watch entries the same way as its own, in a uniquely named `RunSteady-watch-log-<epoch>.jsonl`, not the fixed `diagnostics-watch-received.jsonl`. (c) **Traces:** the watch sends each trace once and deletes it once the transfer is confirmed and it's older than 2 days. The phone shares only traces it hasn't shared before, and deletes shared traces older than 2 days. Goal: every file an AirDrop brings is new, so moving it into `logs/` never overwrites. "Older than 2 days" goes by entry time (traces: the run's start time). The 2,000-entry cap and the Clear buttons stay. Put the pure part (which entries to send, which to drop, given the marks and now) in RunSteadyKit with tests (TDD); store the marks (last shared / last confirmed entry time, shared trace names) next to the log files. Device check: two shares in a row (the second only has the new lines), a watch log sent twice, a trace shared once, and after 2 days the device logs have shrunk.
-
 ## Phase 1d: mixed sessions and "Taste of next week"
 
 Goal: a session can mix interval groups (e.g. 2 × 5 min run / 2 min walk, then 2 × 8 min run / 3 min walk) and hold a free exercise block (playground strength, tabata) between running. The plan can offer a "Taste of next week" as a gentler step-up. Discussed 2026-12-10.
@@ -76,19 +72,7 @@ Goal: a session can mix interval groups (e.g. 2 × 5 min run / 2 min walk, then 
 
 ### Steps
 
-- [ ] M1. Model (TDD): `Schedule` = warm-up + `[Block]` + cool-down, `Block` = `.runWalk(rounds, run, walk)` | `.exercise(target)`. Backward-compatible Codable (old `run`/`walk`/`rounds` → one block). `plannedSegments`, totals, `summary` ("2 × 5 min / 2 min, then 2 × 8 min / 3 min"), `mergingClosingWalk`. Add `SegmentKind.exercise`.
-- [ ] M2. `WorkoutEngine` (TDD): per-round targets from the blocks; second global `softReminderInterval` (30 s) next to `reminderInterval` (6 s): exercise always soft, run-walk always normal, not configurable per block; `+1 min` extends the exercise or cool-down target; extra rounds use the last run-walk block.
-- [ ] M3. `RunAnalysis`, `StructuralWalking`, `EarlyStepUp`, `CheckInQuestions` (TDD): per-segment targets instead of `schedule.run` / `schedule.walk`; skip exercise segments.
-- [ ] M4. `ProgressionPlan.level(of:)` (TDD): longest run block + total run time over run-walk blocks; test the mix = week 5.
-- [ ] M5. Sync: bump `SyncProtocol.current` and `minimumWatch`.
-- [ ] M6. Phone editor: one card per block, "Add run-walk block" / "Add exercise", delete/reorder; warm-up and cool-down fixed at the ends. Plan tab, Today, History and run summary show blocks.
-- [ ] M7. Watch: run screen shows block progress, exercise screen (soft timer, +1 min, Next), cool-down screen gets +1 min next to Finish, next-up preview across blocks.
-- [ ] M8b. Manual runs at the plan's level count as sessions of that week (TDD, `Progression.swift`); update existing tests.
-- [ ] M8a. Early step-up (TDD): tighten `EarlyStepUp.swift` to the full next-week run length rule above; update existing tests.
-- [ ] M8. Taste rule (TDD): `ProgressionPlan.taste(of:)` per the recipe above, incl. the special week 7 → 8 taste; good taste → step-up offer, Tough/incomplete → stay; derive declined step-ups from history; offer (a) (halfway-to-next-week trigger) and (b) as the card's suggestion, two options only; a new `Decision` "A taste" with a reason text.
-- [ ] M9. Coach: prompt knows taste sessions and exercise blocks. The extractor returns `wants_taste`; code checks the chat-request limits and shows a tap card in the chat.
-- [ ] M10. Demo data and UI tests: a mix session and an exercise block in `-demoSeed`; update both XCUITest walkthroughs.
-- [ ] M11. Verify: `swift test`, both `xcodebuild test` schemes, a device run with an exercise block.
+- [ ] M11. Verify: `swift test`, both `xcodebuild test` schemes, a device run with an exercise block. 2026-12-15: `swift test` (291) and both schemes pass (watch `testFullSession` once crashed inside XCTest’s automation support, "quarantined due to high logging volume", passed on rerun). **Open:** device run with an exercise block (+1 min, 30 s reminders, exercise in the Health workout and run summary), a mix, and a taste offer.
 
 ## Phase K: check-in push (LAUNCH K1–K5)
 
@@ -228,6 +212,7 @@ Full entries in TASKS-ARCHIVE.md, same IDs. Dates: when the task was marked done
 - [x] H11. **Calmer "Sending to your watch…".** Done 2026-12-07
 - [x] H12. **Check-in arrives on unlock; say so on the watch.** Done 2026-12-09. Watch summary hint reverted to original text/position 2026-12-15
 - [x] H13. **Check-in stepped back unasked:** fold resumes at the run's session. Done 2026-12-09
+- [x] H14. **Logs: send only what's new.** Done 2026-12-15
 - [x] R3. **Device test round** (Series 5, v0.8.7): H6/H12 (check-in on unlock, sound on), H7, H11 work on device; H9/H10 covered by the UI tests; H5 fresh install left for onboarding; H8 Fitness compare skipped (late 1 km not seen since). Done 2026-12-15
 
 **Phase K: check-in push**
@@ -246,3 +231,17 @@ Full entries in TASKS-ARCHIVE.md, same IDs. Dates: when the task was marked done
 - [x] K3d. **Phone:** install credentials, register, skip-if-delivered. Done 2026-12-13
 - [x] K3e. **Watch:** upload at the end of a real run. Done 2026-12-13
 - [x] K0d. **Database cost: due markers.** Done 2026-12-14
+
+**Phase 1d: mixed sessions and "Taste of next week"**
+- [x] M1. **Blocks model**. Done 2026-12-15
+- [x] M2. **Engine with blocks**. Done 2026-12-15
+- [x] M3. **Analysis per segment**. Done 2026-12-15
+- [x] M4. **Level of a mix**. Done 2026-12-15
+- [x] M5. **Sync protocol 2**. Done 2026-12-15
+- [x] M6. **Phone block editor**. Done 2026-12-15
+- [x] M7. **Watch blocks**. Done 2026-12-15
+- [x] M8b. **Manual runs at the plan level count**. Done 2026-12-15
+- [x] M8a. **Stricter early step-up**. Done 2026-12-15
+- [x] M8. **Taste of next week**. Done 2026-12-15
+- [x] M9. **Coach and taste requests**. Done 2026-12-15
+- [x] M10. **Demo data and UI tests**. Done 2026-12-15

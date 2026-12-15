@@ -108,15 +108,14 @@ struct ClaudeCoach: Coach {
         a doctor: for pain that persists or is sharp, suggest rest and seeing a professional.
 
         Today's run: \(record.schedule.summary). Rounds done: \(record.roundsDone) of \(record.schedule.rounds) planned. \
-        Distance \(Format.km(meters: record.distanceMeters)) km, time \(Format.clock(record.duration)), \
+        \(todaysBlocks(record))Distance \(Format.km(meters: record.distanceMeters)) km, time \(Format.clock(record.duration)), \
         average pace \(Format.pace(secondsPerKm: record.paceSecondsPerKm)) min/km, total overrun past segment targets \
         \(Format.clock(record.totalOverrun)).
         Check-in answers: overall "\(check.feeling.title)"\(check.effort.map { " (effort \($0) of 10)" } ?? ""), comfortable pace: \(check.comfortable ? "yes" : "no"), \
         knees/muscles: "\(check.knee.title)".
         Decision by the rules: \(suggestion.decision.title). Reason: \(suggestion.reason)
-        Next session: week \(suggestion.stageIndex + 1) of 8, session \(suggestion.sessionInStage) of 3: \
-        \(suggestion.schedule.summary).
-        \(earlyStepUp(context))\(easier(context))
+        Next session: \(nextSession(suggestion)): \(suggestion.schedule.summary).
+        \(earlyStepUp(context)) \(taste(context))\(easier(context))
 
         Today's differences from the schedule, measured by the app, with the runner's tapped reasons:
         \(deviations(context))
@@ -139,6 +138,37 @@ struct ClaudeCoach: Coach {
         return "The app offers an early step-up because recent runs went long and felt good. It's the runner's choice: "
             + "Try it (week \(context.suggestion.stageIndex + 1)) or Stay steady (\(stay.title)), and staying steady "
             + "is the default. Don't push either way."
+    }
+
+    /// M9: a taste of next week or an exercise block in today's run.
+    private func todaysBlocks(_ record: SessionRecord) -> String {
+        var text = ""
+        if let stage = record.stageIndex, ProgressionPlan.isTaste(record.schedule, stage: stage) {
+            text += "Today's run was a taste of week \(stage + 2): the first runs as in week \(stage + 1), the rest at "
+                + "week \(stage + 2)'s length with longer walks. "
+        }
+        if record.exerciseSeconds > 0 {
+            text += "It included free exercise (like playground strength) for \(Format.clock(record.exerciseSeconds)); "
+                + "that is not running and never counts toward the plan. "
+        }
+        return text
+    }
+
+    private func nextSession(_ suggestion: Suggestion) -> String {
+        suggestion.decision == .taste
+            ? "a taste of week \(suggestion.stageIndex + 2), while staying in week \(suggestion.stageIndex + 1) of 8"
+            : "week \(suggestion.stageIndex + 1) of 8, session \(suggestion.sessionInStage) of 3"
+    }
+
+    /// M9: a taste is only ever offered by the app; the coach never builds a session.
+    private func taste(_ context: CoachContext) -> String {
+        guard context.suggestion.decision == .taste, let stay = context.suggestion.alternative else {
+            return "No taste of next week is on offer. If the runner asks for one, the app decides whether to offer it "
+                + "on a card; don't promise it or describe a session yourself."
+        }
+        return "The app offers a taste of week \(context.suggestion.stageIndex + 2): half the runs as they know them, "
+            + "the rest a little longer. It's the runner's choice: Try it or Stay steady (\(stay.title)), and staying "
+            + "steady is the default. Don't push either way."
     }
 
     private func easier(_ context: CoachContext) -> String {
@@ -222,6 +252,8 @@ struct ClaudeCoach: Coach {
     - Never add a note an open note already covers. Put that note's id in mentioned_ids instead.
     - resolve_ids: ids of open notes the runner says are over or no longer true.
     - Only use ids from the open notes list. Leave lists empty when nothing applies.
+    - wants_taste: true only when the runner asks to try a bit of next week's running, a "taste" of it, or \
+    some longer runs next time. Just detect the request; false otherwise.
     """
 
     private static var extractionSchema: [String: Any] {
@@ -243,8 +275,9 @@ struct ClaudeCoach: Coach {
                 ] as [String: Any],
                 "resolve_ids": ["type": "array", "items": ["type": "string"]],
                 "mentioned_ids": ["type": "array", "items": ["type": "string"]],
+                "wants_taste": ["type": "boolean"],
             ] as [String: Any],
-            "required": ["new_notes", "resolve_ids", "mentioned_ids"],
+            "required": ["new_notes", "resolve_ids", "mentioned_ids", "wants_taste"],
             "additionalProperties": false,
         ]
     }

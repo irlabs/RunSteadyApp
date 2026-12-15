@@ -38,17 +38,30 @@ public struct NoteExtraction: Codable, Hashable, Sendable {
     public var newNotes: [NewNote]
     public var resolveIds: [String]
     public var mentionedIds: [String]
+    /// The runner asked for a taste of next week (M9). The model only detects the request; code checks
+    /// the limits (`ProgressionRules.requestedTaste`) and the runner's tap applies it.
+    public var wantsTaste: Bool
 
-    public init(newNotes: [NewNote] = [], resolveIds: [String] = [], mentionedIds: [String] = []) {
+    public init(newNotes: [NewNote] = [], resolveIds: [String] = [], mentionedIds: [String] = [], wantsTaste: Bool = false) {
         self.newNotes = newNotes
         self.resolveIds = resolveIds
         self.mentionedIds = mentionedIds
+        self.wantsTaste = wantsTaste
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        newNotes = try c.decode([NewNote].self, forKey: .newNotes)
+        resolveIds = try c.decode([String].self, forKey: .resolveIds)
+        mentionedIds = try c.decodeIfPresent([String].self, forKey: .mentionedIds) ?? []
+        wantsTaste = try c.decodeIfPresent(Bool.self, forKey: .wantsTaste) ?? false
     }
 
     enum CodingKeys: String, CodingKey {
         case newNotes = "new_notes"
         case resolveIds = "resolve_ids"
         case mentionedIds = "mentioned_ids"
+        case wantsTaste = "wants_taste"
     }
 }
 
