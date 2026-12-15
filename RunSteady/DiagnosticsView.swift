@@ -7,7 +7,8 @@ struct PhoneDiagnosticsView: View {
     @ObservedObject private var push = PushRegistration.shared
     @Environment(\.dismiss) private var dismiss
     @State private var showWatchLog = false
-    @State private var sharing: [URL]?
+    @State private var sharing: PendingShare?
+    @State private var nothingNew = false
 
     var body: some View {
         NavigationStack {
@@ -44,7 +45,7 @@ struct PhoneDiagnosticsView: View {
                 } header: {
                     Text("Watch run traces (H8)")
                 } footer: {
-                    Text("The first 2 km of each run: GPS fixes, distance updates and km cues. Shared with the logs.")
+                    Text("The first 2 km of each run: GPS fixes, distance updates and km cues. Shared with the logs, each once.")
                 }
 
                 Section("Log") {
@@ -64,20 +65,31 @@ struct PhoneDiagnosticsView: View {
                     Menu {
                         Button("Clear phone log", role: .destructive) { store.clear() }
                     } label: { Image(systemName: "ellipsis.circle") }
-                    Button { sharing = shareItems } label: { Image(systemName: "square.and.arrow.up") }
+                    Button { share() } label: { Image(systemName: "square.and.arrow.up") }
                         .accessibilityIdentifier("shareLogs")
                 }
             }
             .onAppear { checkStatus() }
             .sheet(isPresented: Binding(get: { sharing != nil }, set: { if !$0 { sharing = nil } })) {
-                ShareSheet(items: sharing ?? [])
+                if let pending = sharing {
+                    ShareSheet(items: pending.items) { completed in
+                        if completed { pending.markShared(in: store) }
+                        Diag.log("Share", "Logs share \(completed ? "completed" : "not completed"): \(pending.items.count) file(s)")
+                    }
+                }
+            }
+            .alert("Nothing new to share", isPresented: $nothingNew) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Everything was shared already.")
             }
         }
     }
 
-    private var shareItems: [URL] {
-        [store.snapshot(), FileManager.default.fileExists(atPath: store.watchFileURL.path) ? store.watchFileURL : nil]
-            .compactMap { $0 } + store.traces.prefix(5)
+    /// H14: only what no earlier completed share carried.
+    private func share() {
+        let pending = PendingShare(phone: store.newLog(), watch: store.newWatchLog(), traces: store.unsentTraces)
+        if pending.items.isEmpty { nothingNew = true } else { sharing = pending }
     }
 
     private func checkStatus() {
@@ -87,11 +99,31 @@ struct PhoneDiagnosticsView: View {
     }
 }
 
+/// The files of one share, and what to mark once it completes (H14). A cancelled or failed share
+/// marks nothing, so the next one carries the same entries again.
+private struct PendingShare {
+    let phone: LogBatch?
+    let watch: LogBatch?
+    let traces: [URL]
+
+    var items: [URL] { [phone?.url, watch?.url].compactMap { $0 } + traces }
+
+    func markShared(in store: DiagStore) {
+        if let phone { store.markLogSent(upTo: phone.upTo) }
+        if let watch { store.markWatchLogShared(upTo: watch.upTo) }
+        store.markTracesSent(traces.map(\.lastPathComponent))
+    }
+}
+
 /// AirDrop the log files to the Mac.
 private struct ShareSheet: UIViewControllerRepresentable {
     let items: [URL]
+    let onFinish: (_ completed: Bool) -> Void
+
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, completed, _, _ in onFinish(completed) }
+        return controller
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

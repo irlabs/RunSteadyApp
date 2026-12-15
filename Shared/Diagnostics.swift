@@ -1,5 +1,6 @@
 import Foundation
 import os
+import RunSteadyKit
 import SwiftUI
 
 /// One line of the diagnostics log. Stored as JSON lines in the app container.
@@ -32,7 +33,9 @@ enum Diag {
 
     static func log(_ category: String, _ message: String) {
         Logger(subsystem: "RunSteady", category: category).notice("\(message, privacy: .public)")
-        DiagStore.shared.append(DiagEntry(t: .now, d: device, c: category, m: message))
+        // Whole milliseconds, as the file stores them, so the H14 marks compare the same after a relaunch.
+        let now = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 * 1000).rounded(.down) / 1000)
+        DiagStore.shared.append(DiagEntry(t: now, d: device, c: category, m: message))
     }
 
     /// "1.4 s" for a delay since `date`, or "?" when the sender gave no time.
@@ -42,19 +45,43 @@ enum Diag {
     }
 }
 
-/// The log file (and, on the phone, the last log received from the watch).
+/// A log file ready to go out, and the time of its newest entry (the mark once it's delivered, H14).
+struct LogBatch {
+    let url: URL
+    let upTo: Date?
+    let count: Int
+}
+
+/// What a device has sent (H14), stored next to the logs. `log`: own entries and trace names
+/// (phone: shared from the share sheet; watch: confirmed by the phone). `watchLog`: phone only, the
+/// entries of its copy of the watch log that were shared.
+private struct DiagMarks: Codable {
+    var log = LogMarks()
+    var watchLog = LogMarks()
+}
+
+/// The log file (and, on the phone, the entries received from the watch).
+///
+/// H14: shares and transfers carry only what's new since the last one that got through, in a uniquely
+/// named file, so moving an AirDrop into `logs/` never overwrites. Sent entries and traces are dropped
+/// once they are older than 2 days (`LogShipping`); unsent ones stay (up to the cap).
 final class DiagStore: ObservableObject, @unchecked Sendable {
     static let shared = DiagStore()
     static let cap = 2_000
 
     @Published private(set) var entries: [DiagEntry] = []
-    /// Phone only: the log the watch sent last.
+    /// Phone only: the watch's entries, merged from every log it sent.
     @Published private(set) var watchEntries: [DiagEntry] = []
 
     let fileURL: URL
     let watchFileURL: URL
+    private let marksURL: URL
+    /// Run traces: on the phone the ones the watch sent, on the watch its own (`RunTrace`).
+    let traceDirectory: URL
     private let queue = DispatchQueue(label: "RunSteady.diagnostics")
     private var buffer: [DiagEntry] = []
+    private var watchBuffer: [DiagEntry] = []
+    private var marks = DiagMarks()
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -84,11 +111,21 @@ final class DiagStore: ObservableObject, @unchecked Sendable {
             ?? FileManager.default.temporaryDirectory
         fileURL = dir.appendingPathComponent("diagnostics-\(Diag.device).jsonl")
         watchFileURL = dir.appendingPathComponent("diagnostics-watch-received.jsonl")
+        marksURL = dir.appendingPathComponent("diagnostics-marks.json")
+        #if os(iOS)
+        traceDirectory = dir.appendingPathComponent("watch-traces", isDirectory: true)
+        #else
+        traceDirectory = dir.appendingPathComponent("traces", isDirectory: true)
+        #endif
+        try? FileManager.default.createDirectory(at: traceDirectory, withIntermediateDirectories: true)
         buffer = Self.read(fileURL)
-        let initial = buffer
-        let watch = Self.read(watchFileURL)
-        entries = initial
-        watchEntries = watch
+        watchBuffer = Self.read(watchFileURL)
+        if let data = try? Data(contentsOf: marksURL), let saved = try? JSONDecoder().decode(DiagMarks.self, from: data) {
+            marks = saved
+        }
+        queue.sync { pruneSent(now: .now) }
+        entries = buffer
+        watchEntries = watchBuffer
     }
 
     func append(_ entry: DiagEntry) {
@@ -112,34 +149,106 @@ final class DiagStore: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// A stable copy of the log to hand to `transferFile` or a share sheet (the live file keeps growing).
-    func snapshot() -> URL? {
-        queue.sync {
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("RunSteady-\(Diag.device)-log-\(Int(Date().timeIntervalSince1970)).jsonl")
-            Self.write(buffer, to: url)
-            return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    // MARK: Sending only what's new (H14)
+
+    /// This device's entries since the last batch that got through, in a new file; nil when there are none.
+    /// Phone: `RunSteady-phone-log-<epoch>.jsonl`, watch: `RunSteady-watch-log-<epoch>.jsonl`.
+    func newLog() -> LogBatch? {
+        queue.sync { batch(LogShipping.new(buffer, time: \.t, after: marks.log.sentUpTo), device: Diag.device) }
+    }
+
+    /// The device's own entries up to `upTo` went out (share completed / transfer confirmed).
+    func markLogSent(upTo: Date?) {
+        queue.async { [self] in
+            marks.log.sentUpTo = LogShipping.advance(marks.log.sentUpTo, to: upTo)
+            pruneSent(now: .now)
+            publish(buffer)
         }
     }
 
-    /// Phone: keep the log file the watch sent. Must run before the delegate callback returns.
-    func importWatchLog(from url: URL) -> Int {
-        let received = Self.read(url)
-        Self.write(received, to: watchFileURL)
-        DispatchQueue.main.async { self.watchEntries = received }
-        return received.count
+    /// Traces that haven't gone out yet, newest first.
+    var unsentTraces: [URL] {
+        let sent = queue.sync { marks.log.sentTraces }
+        let all = traces
+        let names = Set(LogShipping.unsentTraces(all.map(\.lastPathComponent), sent: sent))
+        return all.filter { names.contains($0.lastPathComponent) }
     }
 
-    /// Phone: the H8 run traces the watch sent, newest first.
-    var traceDirectory: URL {
-        let dir = watchFileURL.deletingLastPathComponent().appendingPathComponent("watch-traces", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+    func markTracesSent(_ names: [String]) {
+        guard !names.isEmpty else { return }
+        queue.async { [self] in
+            marks.log.sentTraces.formUnion(names)
+            pruneSent(now: .now)
+            DispatchQueue.main.async { self.objectWillChange.send() }
+        }
     }
 
+    /// Run traces, newest first.
     var traces: [URL] {
         let urls = (try? FileManager.default.contentsOfDirectory(at: traceDirectory, includingPropertiesForKeys: nil)) ?? []
         return urls.filter { $0.pathExtension == "jsonl" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    /// Drops sent entries and traces older than 2 days, and saves the marks. On `queue`.
+    private func pruneSent(now: Date) {
+        let keptOwn = LogShipping.kept(buffer, time: \.t, sentUpTo: marks.log.sentUpTo, now: now)
+        if keptOwn.count != buffer.count {
+            buffer = keptOwn
+            Self.write(buffer, to: fileURL)
+        }
+        let keptWatch = LogShipping.kept(watchBuffer, time: \.t, sentUpTo: marks.watchLog.sentUpTo, now: now)
+        if keptWatch.count != watchBuffer.count {
+            watchBuffer = keptWatch
+            Self.write(watchBuffer, to: watchFileURL)
+            let snapshot = watchBuffer
+            DispatchQueue.main.async { self.watchEntries = snapshot }
+        }
+        let names = traces.map(\.lastPathComponent)
+        for name in LogShipping.expiredTraces(names, sent: marks.log.sentTraces, now: now) {
+            try? FileManager.default.removeItem(at: traceDirectory.appendingPathComponent(name))
+        }
+        marks.log.forgetTraces(except: traces.map(\.lastPathComponent))
+        if let data = try? JSONEncoder().encode(marks) { try? data.write(to: marksURL, options: .atomic) }
+    }
+
+    /// Writes `entries` to a new uniquely named file in the temporary directory.
+    private func batch(_ entries: [DiagEntry], device: String) -> LogBatch? {
+        guard !entries.isEmpty else { return nil }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RunSteady-\(device)-log-\(Int(Date().timeIntervalSince1970)).jsonl")
+        Self.write(entries, to: url)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return LogBatch(url: url, upTo: LogShipping.newestTime(entries, time: \.t), count: entries.count)
+    }
+
+    #if os(iOS)
+    /// Phone: the watch entries not shared yet, as `RunSteady-watch-log-<epoch>.jsonl`.
+    func newWatchLog() -> LogBatch? {
+        queue.sync { batch(LogShipping.new(watchBuffer, time: \.t, after: marks.watchLog.sentUpTo), device: "watch") }
+    }
+
+    func markWatchLogShared(upTo: Date?) {
+        queue.async { [self] in
+            marks.watchLog.sentUpTo = LogShipping.advance(marks.watchLog.sentUpTo, to: upTo)
+            pruneSent(now: .now)
+        }
+    }
+
+    /// Phone: adds the entries the watch sent to its copy (exact duplicates dropped). Must run before
+    /// the delegate callback returns. Returns how many were new.
+    func importWatchLog(from url: URL) -> Int {
+        let received = Self.read(url)
+        return queue.sync {
+            let before = watchBuffer.count
+            var merged = LogShipping.merged(watchBuffer, received, time: \.t)
+            if merged.count > Self.cap { merged.removeFirst(merged.count - Self.cap) }
+            let added = merged.count - before
+            watchBuffer = merged
+            Self.write(watchBuffer, to: watchFileURL)
+            let snapshot = watchBuffer
+            DispatchQueue.main.async { self.watchEntries = snapshot }
+            return added
+        }
     }
 
     /// Phone: keep a run trace from the watch (the same run sent again replaces it). Must run before the
@@ -151,6 +260,7 @@ final class DiagStore: ObservableObject, @unchecked Sendable {
         for old in traces.dropFirst(20) { try? FileManager.default.removeItem(at: old) }
         DispatchQueue.main.async { self.objectWillChange.send() }
     }
+    #endif
 
     private func publish(_ snapshot: [DiagEntry]) {
         DispatchQueue.main.async { self.entries = snapshot }

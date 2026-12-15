@@ -46,12 +46,16 @@ struct WatchDiagnosticsView: View {
                 NavigationLink("Log (\(store.entries.count))") { WatchLogView() }
                     .accessibilityIdentifier("logLink")
                 Button("Send log to phone") {
-                    if let url = store.snapshot() { Connectivity.shared.sendLog(url) }
-                    // H8: the latest run traces go along.
-                    RunTrace.files().prefix(3).forEach(Connectivity.shared.sendTrace)
+                    // H14: only what the phone hasn't confirmed yet.
+                    if let batch = store.newLog() {
+                        Connectivity.shared.sendLog(batch)
+                    } else {
+                        Diag.log("WC", "Log: nothing new since the last confirmed transfer")
+                    }
+                    store.unsentTraces.forEach(Connectivity.shared.sendTrace)
                 }
                 .accessibilityIdentifier("sendLog")
-                Text("Run traces (H8): \(RunTrace.files().count)")
+                Text("Run traces (H8): \(RunTrace.files().count), \(store.unsentTraces.count) not sent")
                     .font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("traceCount")
             }

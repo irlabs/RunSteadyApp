@@ -5,8 +5,8 @@ import Foundation
 /// 2 km cue then quick). From the start of the workout until the 2 km cue: every location fix (with
 /// its accuracy and whether it passed the route filter), every distance update from the live workout
 /// builder, and each km cue. About one fix a second would crowd out the 2,000-entry diagnostics log,
-/// so each run gets its own JSON-lines file. When it's done the watch queues it for the phone (and
-/// "Send log to phone" sends the latest again); there it can be shared from the diagnostics screen.
+/// so each run gets its own JSON-lines file. When it's done the watch queues it for the phone ("Send log
+/// to phone" sends any the phone hasn't confirmed yet, H14); there it can be shared from the diagnostics screen.
 /// Locations stay on the devices and in the gitignored `logs/`.
 ///
 /// Lines: `{"k":"start"}`, `{"k":"loc","t":…,"lat":…,"lon":…,"acc":…,"spd":…,"used":…}`,
@@ -27,19 +27,11 @@ final class RunTrace {
 
     var isRecording: Bool { url != nil }
 
-    static var directory: URL {
-        let base = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                                 appropriateFor: nil, create: true)) ?? FileManager.default.temporaryDirectory
-        let dir = base.appendingPathComponent("traces", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
+    /// The traces folder, shared with `DiagStore` (H14: which traces went out, and pruning).
+    static var directory: URL { DiagStore.shared.traceDirectory }
 
     /// Newest first.
-    static func files() -> [URL] {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        return urls.filter { $0.pathExtension == "jsonl" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
-    }
+    static func files() -> [URL] { DiagStore.shared.traces }
 
     /// - Parameter source: "healthKit" on a real run, "simulated" in the Simulator.
     func begin(source: String) {

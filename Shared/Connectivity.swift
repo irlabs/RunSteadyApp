@@ -195,15 +195,18 @@ final class Connectivity: NSObject, WCSessionDelegate {
     }
 
     #if os(watchOS)
-    /// Watch → phone: the diagnostics log file.
-    func sendLog(_ url: URL) {
+    /// Watch → phone: the log entries the phone hasn't confirmed yet (H14). `upTo` comes back in
+    /// `didFinish` and becomes the mark.
+    func sendLog(_ batch: LogBatch) {
         let session = WCSession.default
         guard WCSession.isSupported(), session.activationState == .activated else {
             Diag.log("WC", "Log not sent: session not activated")
             return
         }
-        session.transferFile(url, metadata: ["kind": "diagnosticsLog"])
-        Diag.log("WC", "Log file queued (\(session.outstandingFileTransfers.count) outstanding)")
+        var metadata: [String: Any] = ["kind": "diagnosticsLog"]
+        if let upTo = batch.upTo { metadata["upTo"] = upTo.timeIntervalSince1970 }
+        session.transferFile(batch.url, metadata: metadata)
+        Diag.log("WC", "Log file queued: \(batch.count) entries (\(session.outstandingFileTransfers.count) outstanding)")
     }
 
     /// Watch → phone: a run's H8 trace (start of the run in detail).
@@ -213,8 +216,14 @@ final class Connectivity: NSObject, WCSessionDelegate {
             Diag.log("WC", "Trace not sent: session not activated")
             return
         }
-        session.transferFile(url, metadata: ["kind": "runTrace", "name": url.lastPathComponent])
-        Diag.log("WC", "Trace \(url.lastPathComponent) queued")
+        let name = url.lastPathComponent
+        // H14: each trace goes once; one still on its way isn't queued again.
+        if session.outstandingFileTransfers.contains(where: { $0.file.metadata?["name"] as? String == name }) {
+            Diag.log("WC", "Trace \(name) already on its way")
+            return
+        }
+        session.transferFile(url, metadata: ["kind": "runTrace", "name": name])
+        Diag.log("WC", "Trace \(name) queued")
     }
     #endif
 
@@ -378,8 +387,16 @@ final class Connectivity: NSObject, WCSessionDelegate {
 
     #if os(watchOS)
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
-        let what = fileTransfer.file.metadata?["kind"] as? String == "runTrace" ? "Trace" : "Log file"
-        Diag.log("WC", "\(what) transfer \(error.map { "failed: \($0.localizedDescription)" } ?? "delivered")")
+        let metadata = fileTransfer.file.metadata
+        let isTrace = metadata?["kind"] as? String == "runTrace"
+        Diag.log("WC", "\(isTrace ? "Trace" : "Log file") transfer \(error.map { "failed: \($0.localizedDescription)" } ?? "delivered")")
+        // H14: confirmed, so it isn't sent again and may be dropped once it's 2 days old.
+        guard error == nil else { return }
+        if isTrace {
+            if let name = metadata?["name"] as? String { DiagStore.shared.markTracesSent([name]) }
+        } else if let upTo = metadata?["upTo"] as? Double {
+            DiagStore.shared.markLogSent(upTo: Date(timeIntervalSince1970: upTo))
+        }
     }
     #endif
 
@@ -392,8 +409,8 @@ final class Connectivity: NSObject, WCSessionDelegate {
             Diag.log("WC", "Watch trace received: \(name)")
             return
         }
-        let count = DiagStore.shared.importWatchLog(from: file.fileURL)
-        Diag.log("WC", "Watch log received: \(count) entries")
+        let added = DiagStore.shared.importWatchLog(from: file.fileURL)
+        Diag.log("WC", "Watch log received: \(added) new entries")
     }
     #endif
 

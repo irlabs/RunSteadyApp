@@ -90,8 +90,8 @@ For each, note:
 
 ## 6. Collect the logs
 
-1. Watch diagnostics → Send log to phone. The phone log says `Watch log received: N entries`.
-2. Phone diagnostics → share button (top right) → AirDrop to the Mac. This sends both logs (`.jsonl`).
+1. Watch diagnostics → Send log to phone. The phone log says `Watch log received: N new entries`. Only entries the phone hasn't confirmed yet go (H14).
+2. Phone diagnostics → share button (top right) → AirDrop to the Mac. This sends what no earlier completed share carried: `RunSteady-phone-log-<epoch>.jsonl`, `RunSteady-watch-log-<epoch>.jsonl` and new run traces. Every file is new, so moving it into `logs/` never overwrites. "Nothing new to share" when there is nothing.
 3. Put them in `docs/spike-logs/` (or attach them in the chat) and I'll read them into spike-results.
 
 ## 7. Clean up
