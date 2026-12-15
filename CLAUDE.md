@@ -46,3 +46,6 @@ Run Steady: iPhone + standalone Apple Watch app for run-walk progression. Produc
 ## Workflow
 - Keep overhead low. No GitHub issues needed.
 - Track plan and subtasks in Markdown files (e.g. `TASKS.md` checklist), not in a tracker.
+- `TASKS.md` stays small: open tasks, "Active decisions", and a one-line Done list. `TASKS-ARCHIVE.md` holds the full original text of finished tasks and superseded decisions; read it only when needed (grep by task ID).
+- When a task is done: move its full entry, unchanged, to the matching phase heading in `TASKS-ARCHIVE.md`, and leave a one-liner under Done in `TASKS.md` (`- [x] F2. **Title** short what. Done YYYY-MM-DD`). When a whole phase is done, move its intro and decisions too, keeping only decisions you'd get wrong without (one line + why) under Active decisions. Superseded decisions go to the archive.
+- New task IDs must not reuse an ID from either file.
