@@ -373,3 +373,27 @@ def test_a_failed_marker_write_still_pushes(app, store, clock, apns, markers, mo
     monkeypatch.setattr(markers, "put", broken)
     register(app)
     assert run_ended(app)[1]["pushed"] is True
+
+
+# --- timing (cold calls ran into the 30 s gateway timeout, 2026-12-17) --------
+
+
+def timing_lines(out):
+    return [line for line in out.splitlines() if line.startswith("timing ")]
+
+
+def test_each_request_logs_its_time_and_whether_the_instance_was_cold(app, clock, capsys,
+                                                                      monkeypatch):
+    monkeypatch.setattr(handler, "_warm", False)  # as after a cold start
+    register(app)
+    received(app)
+    first, second = timing_lines(capsys.readouterr().out)
+    assert first.startswith("timing route=/register cold=yes ms=")
+    assert second.startswith("timing route=/run-received cold=no ms=")
+    assert "db_connect_ms=-" in second  # the memory store has no connection to open
+
+
+def test_timing_is_logged_when_the_route_fails(app, clock, capsys):
+    status, _ = call("/run-received", {"run_id": RUN_ID}, {"X-Install-Id": app.install_id})
+    assert status == 401
+    assert timing_lines(capsys.readouterr().out)[0].startswith("timing route=/run-received ")

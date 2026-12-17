@@ -15,6 +15,7 @@ APNs auth key (.p8) only on the server. Stores ids and times only, no health dat
 after the run (K5). Logs: shortened ids and times only.
 """
 
+import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -109,14 +110,26 @@ def short(an_id: str) -> str:
     return an_id[:8]
 
 
+# False until this instance served its first request: that one paid for the cold start.
+_warm = False
+
+
 def _with_store(route: Callable[[Event, RelayStore], Response]) -> Route:
-    """One store (one database connection) per request, closed afterwards."""
+    """One store (one database connection) per request, closed afterwards. Logs how long the
+    request took and how much of it went to opening the database (Serverless SQL wakes first)."""
     def wrapped(event: Event) -> Response:
+        global _warm
+        cold, _warm = not _warm, True
+        start = time.monotonic()
         store = get_store()
         try:
             return route(event, store)
         finally:
             store.close()
+            connect_ms = getattr(store, "connect_ms", None)
+            log("timing", route=event.get("path"), cold="yes" if cold else "no",
+                ms=round((time.monotonic() - start) * 1000),
+                db_connect_ms="-" if connect_ms is None else connect_ms)
     return wrapped
 
 

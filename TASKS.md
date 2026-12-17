@@ -37,6 +37,7 @@ Superseded decisions and the full wording of these: TASKS-ARCHIVE.md. Phase 1d a
 - Once the phone has the run it reports `/run-received` and the server drops its reminder; the local reminder covers it from then. The server reminder only covers "phone never unlocked".
 - Retention: run rows purged 24 h after run end, installs after 90 days idle; logs hold ids and times only. Why: privacy (K5).
 - The CRON must not wake the database: timed work gets a due marker in Object Storage (one object per job, never a shared "next due"), and the CRON opens the database only when one is due, plus daily at 03:00 UTC. A failed marker write is logged, not raised; if the CRON can't list the markers it skips the tick. Why: a 5-min CRON kept Serverless SQL awake (~€85/month) (K0d).
+- Functions time out at 90 s, and the apps' relay requests wait as long. Why: a cold call (instance start, then Serverless SQL wakes) ran past 30 s and got a 504 while the work still finished (K3h).
 - Test devices: Series 11 and Series 5, both GPS only, so "push while still out running" (K5) can't be tested.
 
 ## Phase 1d: mixed sessions and "Taste of next week"
@@ -231,6 +232,7 @@ Full entries in TASKS-ARCHIVE.md, same IDs. Dates: when the task was marked done
 - [x] K3d. **Phone:** install credentials, register, skip-if-delivered. Done 2026-12-13
 - [x] K3e. **Watch:** upload at the end of a real run. Done 2026-12-13
 - [x] K0d. **Database cost: due markers.** Done 2026-12-14
+- [x] K3h. **Cold calls answered 504:** function timeout 90 s, timing log. Done 2026-12-17
 
 **Phase 1d: mixed sessions and "Taste of next week"**
 - [x] M1. **Blocks model**. Done 2026-12-15

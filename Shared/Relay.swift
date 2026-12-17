@@ -21,6 +21,9 @@ enum Relay {
     static func request(_ path: String, json: [String: Any], credentials: InstallCredentials) throws -> URLRequest {
         var request = URLRequest(url: api.appendingPathComponent(path))
         request.httpMethod = "POST"
+        // As long as the server function may run (deploy: timeout=90s). A cold call (instance start,
+        // then the database wakes) can take ~30 s; the default 60 s would give up on a slow one.
+        request.timeoutInterval = 90
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(credentials.installID.uuidString, forHTTPHeaderField: "X-Install-Id")
         request.setValue("Bearer \(credentials.secret)", forHTTPHeaderField: "Authorization")

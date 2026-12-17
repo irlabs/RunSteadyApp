@@ -11,6 +11,7 @@ Only ids and times are stored (K5); retention below, enforced by `purge` from th
 
 import os
 import ssl
+import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Protocol
@@ -179,10 +180,13 @@ class PostgresStore:
     def __init__(self, url: str) -> None:
         self._url = url
         self._conn = None
+        self.connect_ms: int | None = None  # how long opening the connection took (for the log)
 
     def _run(self, sql: str, **params):
         if self._conn is None:
+            start = time.monotonic()
             self._conn = connect(self._url)
+            self.connect_ms = round((time.monotonic() - start) * 1000)
         return self._conn.run(sql, **params)
 
     def close(self) -> None:

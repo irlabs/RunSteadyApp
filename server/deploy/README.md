@@ -17,7 +17,7 @@ Per environment (`runsteady-<env>`):
 | Serverless SQL Database `runsteady-<env>` | CPU 0–1 (idle costs storage only) |
 | Bucket `runsteady-<env>-due` | due markers (`push_relay/due.py`), empty objects, private |
 | Namespace `runsteady-<env>` | env: `RUNSTEADY_ENV`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`, `DUE_BUCKET`; secret env: `APNS_KEY_P8` (base64 of the .p8), `DATABASE_URL` (once `DB_APP_*` is set), `S3_ACCESS_KEY`/`S3_SECRET_KEY` (once `DB_APP_ACCESS_KEY` is set) |
-| Function `api` | `api.handle`, public, scale 0–1, 256 MB, 30 s; all HTTP routes (coach proxy + push relay); custom domain `API_HOSTNAME` |
+| Function `api` | `api.handle`, public, scale 0–1, 256 MB, 90 s (cold calls passed 30 s: 504); all HTTP routes (coach proxy + push relay); custom domain `API_HOSTNAME` |
 | Function `push-cron` | `api.handle_cron`, private, same limits; cron `reminders` every 5 min with due markers, hourly without |
 
 All functions come from one `dist/functions.zip` (`scripts/package`), runtime `python312`. One HTTP function because Scaleway binds a custom domain to a single function; services only export `ROUTES`, merged in `runsteady_server/api.py`. The script deletes the old `push-relay` function (before O5) if it still exists.

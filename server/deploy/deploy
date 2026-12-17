@@ -131,9 +131,11 @@ wait_ready "function namespace" "$NS_ID"
 [[ $PACKAGE == 1 ]] && scripts/package
 
 # ensure_function <name> <handler> <privacy>: settings first, then upload + deploy the zip.
+# timeout 90s: a cold call (instance start ~20 s, then Serverless SQL wakes) ran past 30 s and the
+# gateway answered 504 while the work still finished (2026-12-17). The apps wait as long (Relay.swift).
 ensure_function() {
   local fn=$1 handler=$2 privacy=$3 id
-  local settings=(handler="$handler" privacy="$privacy" min-scale=0 max-scale=1 memory-limit=256 timeout=30s)
+  local settings=(handler="$handler" privacy="$privacy" min-scale=0 max-scale=1 memory-limit=256 timeout=90s)
   id=$(scwj function function list namespace-id="$NS_ID" | jq -r --arg n "$fn" '.[] | select(.name==$n) | .id')
   if [[ -z $id ]]; then
     log "create function $fn"
