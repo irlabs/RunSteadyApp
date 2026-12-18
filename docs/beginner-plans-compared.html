@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beginner plans compared</title>
+<meta name="claude:search" content="A comparison of five Dutch beginner run-walk schedules towards 30 minutes of continuous running, against the current Run Steady plan, with a revised 10-week plan with an optional easy run each week. Small-multiple bar charts show total and longest run per session; a side-by-side picker draws every session as run and walk strips. Like a training-plan comparison sheet or couch-to-5K review.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8f0f8);--mut:light-dark(#4a5b70,#9fb2c6);
+--sky:light-dark(#4fb3e8,#173a5a);--onsky:light-dark(#10223a,#e8f0f8);
+--run:light-dark(#1d6fb0,#5cc0f2);--walk:light-dark(#d4e9f7,#21405e);--line:light-dark(#dbe4ec,#1f3349);
+--acc:#ff7a1a;--panel:light-dark(#f2f7fb,#10203a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.08;margin:0}
+h1{font-size:clamp(30px,4.6vw,50px);font-weight:700;max-width:22ch}
+h2{font-size:clamp(24px,3vw,34px);font-weight:600;margin-bottom:.4em;max-width:30ch}
+h3{font-size:19px;font-weight:600}
+p{max-width:70ch;margin:.5em 0}
+a{color:inherit}
+.band{padding-block:clamp(28px,4vw,60px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:auto}
+.top{background:var(--sky);color:var(--onsky)}
+.top p{font-size:17px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px;margin-top:28px}
+.fig b{display:block;font:700 clamp(34px,5vw,52px)/1 Outfit,sans-serif}
+.fig b i{font-style:normal;color:var(--acc)}
+.fig span{display:block;font-size:15px;margin-top:6px;max-width:30ch}
+nav.scroll{display:flex;gap:18px;white-space:nowrap;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);font-size:15px}
+nav a{text-decoration:none;color:var(--mut)}nav a:hover{color:var(--ink)}
+.scroll{overflow-x:auto}.scroll a{flex:none}
+.mult{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:22px 28px;margin-top:20px}
+.mult figure{margin:0}
+.mult figcaption{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:15px}
+.mult figcaption b{font-family:Outfit,sans-serif;font-size:17px}
+.mult figcaption span{color:var(--mut)}
+.mult svg{display:block;width:100%;height:150px;margin-top:6px}
+.key{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:var(--mut);margin-top:10px}
+.key i{display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:0}
+.hl{outline:2px solid var(--acc);outline-offset:8px;border-radius:2px}
+.pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:28px;margin-top:20px}
+select{font:16px Inter,sans-serif;padding:10px 12px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+select:focus-visible{outline:3px solid var(--acc)}
+.plan{margin-top:14px}
+.wk{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.wk>b{font:600 14px Outfit,sans-serif;color:var(--mut);padding-top:2px}
+.wk em{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-style:normal;font-size:13px;color:var(--mut);margin-bottom:3px}
+.ses{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.ses small{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ses small.r{color:var(--ink)}
+.bar{display:flex;height:14px;gap:1px}
+.bar i{display:block;height:100%;background:var(--run);border-radius:2px}
+.bar i.w{background:var(--walk)}
+.bar i.opt{opacity:.55}
+.ses .tag{font-weight:600;color:var(--ink);display:inline-block;width:3.6em}
+.note{font-size:14px;color:var(--mut);max-width:80ch}
+.tw{overflow-x:auto;margin-top:16px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600;font-size:14px;color:var(--mut)}
+td:first-child{font-weight:600;white-space:nowrap}
+tr.me td{background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.find{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:22px 36px;margin-top:18px}
+.find div{border-top:3px solid var(--ink);padding-top:10px}
+.find h3{margin-bottom:6px}
+.find p{font-size:15px}
+.prop{background:var(--panel)}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:18px 28px;margin:18px 0 26px}
+.rules div{font-size:15px}
+.rules b{display:block;font-family:Outfit,sans-serif;font-size:17px;margin-bottom:2px}
+.rules .a b{color:var(--acc)}
+.wkt{display:flex;gap:4px;align-items:flex-end;margin-top:10px}
+.wkt>div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;font-size:12px;color:var(--mut);height:100%}
+.wkt span{width:100%;border-radius:2px 2px 0 0}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px}
+ol.q{padding-left:1.3em}ol.q li{margin:.55em 0;max-width:70ch}
+ul.code{padding-left:1.2em}ul.code li{margin:.45em 0;max-width:70ch}
+code{font-size:14px;overflow-wrap:anywhere}
+footer{font-size:14px;color:var(--mut)}
+footer li{margin:.3em 0}
+html{scroll-padding-top:20px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut);font-weight:500}.stack td:empty{display:none}.ses{grid-template-columns:7em minmax(0,1fr)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band top"><div class="in">
+<h1>Run Steady runs one session three times a week. Every other plan varies it.</h1>
+<p>Five Dutch beginner schedules against our current 8-week plan. They are longer, step up in smaller pieces near the end, and most give each session in a week its own job. The proposal below keeps our rules and uses blocks to do the same.</p>
+<div class="figs">
+<div class="fig"><b>8 <i>vs</i> 10–12</b><span>weeks to 30 minutes non-stop: ours is the shortest</span></div>
+<div class="fig"><b>×2</b><span>our last step in longest run, 15 → 30 min. Others end with ×1.25–1.5</span></div>
+<div class="fig"><b>30 <i>vs</i> 32–48</b><span>most running in one session before the goal run. Three plans run more than 30 min (with breaks) first</span></div>
+</div>
+</div></header>
+
+<nav class="scroll"><a href="#shape">Shape</a><a href="#sessions">Session by session</a><a href="#diff">What differs</a><a href="#proposal">Proposal</a><a href="#code">For the code</a><a href="#decide">Decisions</a><a href="#sources">Sources</a></nav>
+
+<section class="band" id="shape"><div class="in">
+<h2>Same goal, different shapes</h2>
+<p>Each column is one session, on the same scale for every plan (36 sessions wide, 50 minutes high). Pale: all running in the session. Dark: the longest non-stop run.</p>
+<div class="key"><span><i style="background:var(--walk)"></i>Total running</span><span><i style="background:var(--run)"></i>Longest non-stop run</span><span><i style="background:var(--acc)"></i>30 min line</span></div>
+<div class="mult" id="mult"></div>
+</div></section>
+
+<section class="band" id="sessions" style="background:var(--panel)"><div class="in">
+<h2>Session by session</h2>
+<p>Pick any two plans. Dark: running, pale: walking, drawn to scale. Warm-up and cool-down (5 min walking in every plan) are left out.</p>
+<div class="pick">
+<div><label for="pa" class="note">Left</label><select id="pa"></select><div class="plan" id="ka"></div></div>
+<div><label for="pb" class="note">Right</label><select id="pb"></select><div class="plan" id="kb"></div></div>
+</div>
+</div></section>
+
+<section class="band" id="diff"><div class="in">
+<h2>What the plans do differently</h2>
+<div class="tw"><table class="stack"><thead><tr><th>Plan</th><th>Length</th><th>Sessions within a week</th><th>First runs</th><th>Longest run, last steps</th><th>When it's hard</th></tr></thead><tbody id="tbl"></tbody></table></div>
+<div class="find">
+<div><h3>Most give each session a job</h3><p>Isala runs a cycle of long pyramid, steady repeats, short easy session. Run2Day and De Hardloopwinkel build within the week, longest on day 3. Only Runner's World and we repeat one session three times.</p></div>
+<div><h3>Mixed lengths in one session</h3><p>Pyramids such as 1-2-3-1-2-3 or 4-8-4-10 appear in three plans. They put one new, longer run in a session that is otherwise familiar. That's what our blocks can do now.</p></div>
+<div><h3>Walk breaks are their own lever</h3><p>Run2Day keeps the runs and shortens the walk across the week: 10/5/10, 10/4/10, 10/3/10. Ours changes run and walk in the same step.</p></div>
+<div><h3>Smaller steps near the end</h3><p>Ours doubles the longest run in the last week, 15 → 30. The others reach 18–24 minutes first, or test 15 minutes halfway (Isala, training 16).</p></div>
+<div><h3>Volume before continuity</h3><p>Isala reaches 44–48 minutes of running with breaks before its 30-minute test. De Hardloopwinkel 32, Run2Day 35. Ours never runs more than 30, and only reaches 30 in week 7.</p></div>
+<div><h3>Planned repeats and an easier finish</h3><p>De Hardloopwinkel repeats weeks on purpose (3 = 4, 7 = 8 = 9) and eases off in week 10 before the race. Isala lets a pain score decide: 2 or less go on, 3 repeat, 4 or more back to the start.</p></div>
+</div>
+<p class="note" style="margin-top:22px">Runner's World starts at 4 × 5 min, so it's not for someone who can't run yet. Isala advises 2 sessions a week with an optional third (shaded in its PDF: trainings 3, 9, 15, 21, 27), so its 30 trainings take 10–15 weeks.</p>
+</div></section>
+
+<section class="band prop" id="proposal"><div class="in">
+<h2>Proposal v3: Run2Day's steps, Isala's volume and test, an optional Easy</h2>
+<p>Revised 18 December after two reviews. Same start (8 × 1 min), same goal (30 min non-stop), 10 weeks. Each week builds, then ends with an optional easy run. Weeks 3–5 and 9–10 follow Run2Day's steps; weeks 5–9 run longer, as Isala does, within about 45 minutes per session. Week 6 tests 15 minutes non-stop, as Isala and Run2Day do halfway; week 10's goal run is the final test.</p>
+<div class="rules">
+<div class="a"><b>Settle</b>A familiar session: last week's step as even repeats.</div>
+<div class="a"><b>Stretch</b>This week's step: a longer run, more running, or shorter walks. Replaces "Taste of next week".</div>
+<div class="a"><b>Easy, optional</b>Last in the week, lighter. Started within 3 days of the Stretch: Easy. Later: skipped, next week starts. The watch decides this on its own.</div>
+<div class="a"><b>Test</b>Week 6's Stretch is 15 minutes non-stop, nothing else. The check-in asks about it. Not yet: an Easy, then the test again.</div>
+<div><b>Small steps at the end</b>Longest run 2, 3, 3, 5, 10, 15 (test), 15, 18, 20, 25, then 30 min.</div>
+<div><b>Volume before continuity</b>From week 7 every Settle and Stretch has 30+ min of running with short breaks. Then only the breaks go.</div>
+<div><b>About 45 minutes</b>The running part stays at 35 min or less; with 5 min warm-up and cool-down, 45 min at most.</div>
+<div><b>Easier finish</b>Week 10: Stretch (25 min), optional Easy, then the 30-minute goal run.</div>
+<div><b>Complaint score</b>Isala's 1–10 score after a run: 2 or less go on, 3 repeat, 4–6 an Easy from an earlier week, 7 or more back to week 1.</div>
+<div><b>Days, with 4 hours' grace</b>Counted start to start. A run within 4 h of the mark counts: 48 h rest is met from 44 h, "within 3 days" lasts until 76 h.</div>
+<div><b>Gentler step if needed</b>Kept off the step up twice: a half step in between, instead of the taste.</div>
+</div>
+<div class="two">
+<div><h3>Running per week, minutes</h3><p class="note">Orange: now. Dark: proposal, the pale top is the optional Easy.</p><div class="wkt" id="wkt"></div></div>
+<div><h3>Longest run in each week</h3><p class="note">Orange: now, dark: proposal.</p><div class="wkt" id="wkl"></div></div>
+</div>
+<div class="plan" id="kp" style="margin-top:28px"></div>
+<p class="note">Faded strips are the optional Easy. Session lengths exclude the 5 min warm-up and cool-down. Week 6 runs less in total than week 5: the test week is lighter, so you start the test fresh.</p>
+<div class="two" style="margin-top:32px">
+<div><h3>The test, in the check-in</h3>
+<ol class="q">
+<li><b>Did you run the whole 15 minutes?</b> Filled in from the watch (no pause, no skip, no early end); the runner can correct it ("I walked a bit").</li>
+<li><b>How did the end feel?</b> Could talk in sentences / in a few words / out of breath (talk test, the existing effort answer).</li>
+<li><b>Any complaints?</b> The 1–10 score, as after every run.</li>
+</ol>
+<p class="note">Whole 15 min: passed, on to week 7, shown with its distance as a benchmark ("15 min, 1.9 km"). Out of breath still passes. Not whole: "not yet", treated as a hard Stretch: the Easy, then the test again. The goal run in week 10 gets the same questions for 30 minutes, and Today compares it with week 6.</p></div>
+<div><h3>Complaint score: what comes next</h3>
+<div class="tw" style="margin-top:8px"><table><thead><tr><th>Score</th><th>After a Settle (week n)</th><th>After a Stretch or test</th><th>After an Easy</th></tr></thead><tbody>
+<tr><td>1–2</td><td colspan="3">Next session, as planned</td></tr>
+<tr><td>3</td><td colspan="3">The same session again</td></tr>
+<tr><td>4</td><td>Easy of week n−1</td><td>Easy of week n</td><td>That Easy again</td></tr>
+<tr><td>5–6</td><td>Easy of week n−2</td><td>Easy of week n−1</td><td>Easy of one week earlier</td></tr>
+<tr><td>7–10</td><td colspan="3">Back to week 1 (Isala). Later the paid coach may step up quickly while runs stay complaint-free.</td></tr>
+</tbody></table></div>
+<p class="note">Never before week 1. The recovery Easy takes that Easy's place in the plan: with a score of 2 or less, the next session is the Settle of the week after it.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="code"><div class="in">
+<div class="two">
+<div>
+<h2>Decided, 18 December</h2>
+<ol class="q">
+<li>Week order Settle, Stretch, Easy (Easy last).</li>
+<li>10 weeks by default. With the paid coach slider, fewer or more weeks.</li>
+<li>Easy is optional, and the watch handles it without the phone. Long breaks keep today's gap rules.</li>
+<li>Taste retired: the Stretch is the built-in taste. After two kept-off step-ups, a gentler half step.</li>
+<li>Isala's complaint score as a slider in the check-in; later the AI coach offers it whenever a complaint comes up in the chat. Score 4–6: an Easy from an earlier week; 7 or more: back to week 1 (table above).</li>
+<li>Easy only when started within 3 days of the Stretch.</li>
+<li>Day counts get 4 hours' grace, start to start.</li>
+<li>A 15-minute test in week 6, in every plan; the goal run is the final test. The paid coach may move it (week 5 adventurous, week 7 cautious) or add a 20-minute test.</li>
+<li>After a recovery Easy that went fine: on from there, with the next week's Settle.</li>
+</ol>
+</div>
+<div id="decide">
+<h2>Still open</h2>
+<p>Nothing for now.</p>
+<p class="note">Work is split in TASKS.md: Phase T (the plan on phone and watch, no AI) and Phase CI (coach insight).</p>
+</div>
+</div>
+</div></section>
+
+<footer class="band" id="sources" style="border-top:1px solid var(--line)"><div class="in">
+<h3 style="margin-bottom:8px">Sources, read 18 December 2026</h3>
+<ul>
+<li><a href="https://www.run2day.nl/hardloopschema-beginner">Run2Day, hardloopschema beginner</a>. Ranges (10–12 ×, 4–5 ×) drawn at the lower number. Week 1 is walking only (30, 40, 45 min).</li>
+<li><a href="https://www.runners.nl/nieuws/1288315/beginnersschema-2">Runner's World NL, beginnersschema in 12 weken</a>. One session per week, done three times.</li>
+<li><a href="https://www.dehardloopwinkel.nl/hardloopschema/hardloopschema-beginners/">De Hardloopwinkel, beginners</a> and its <a href="https://dehardloopwinkel.s3.eu-central-1.amazonaws.com/page-blocks/downloads/01KXG14SQX68QX4B8YX06TF53H.pdf">5 km PDF</a>. Ends with a 5 km race after week 10 (not drawn).</li>
+<li><a href="https://www.isala.nl/media/32223/trainingsschema_beginnende_hardlopers.pdf">Isala, trainingsschema beginnende hardlopers</a> (KTS Expertgroep Hardlopen, Vereniging voor Sportgeneeskunde). 30 numbered trainings, grouped here by three.</li>
+<li>Run Steady now: <code>ProgressionPlan.fiveK</code> in RunSteadyKit.</li>
+</ul>
+</div></footer>
+
+<script>
+{
+// A session: positive = run minutes, negative = walk minutes. g(n,r,w): n × run r then walk w.
+const g=(n,r,w)=>Array.from({length:n},()=>[r,-w]).flat();
+const S=(...p)=>{const t=p.flat();while(t.length&&t[t.length-1]<0&&t.some(x=>x>0))t.pop();return t};
+const seq=(runs,w)=>S(runs.flatMap((r,i)=>[r,-(Array.isArray(w)?(w[i]??0):w)]));
+const L=(t,l)=>({t,l});
+const x3=a=>[a,a,a];
+
+const P=[
+{id:'now',name:'Run Steady now',len:'8 weeks × 3',weeks:[x3(S(g(8,1,2))),x3(S(g(6,2,2))),x3(S(g(5,3,2))),x3(S(g(4,5,2))),x3(S(g(3,8,2))),x3(S(g(2,12,1))),x3(S(g(2,15,1))),x3([30])]},
+{id:'prop',name:'Proposal v3',len:'10 weeks × 2 + optional Easy',roles:['Settle','Stretch','Easy'],opt:(i,j)=>i<9?j===2:j===1,
+ focus:['Find an easy rhythm','First three-minute runs','More of them, shorter walks','Five-minute runs','First ten minutes non-stop','Test: fifteen minutes non-stop','30 minutes of running, fifteen at a time','Eighteen minutes','Twenty minutes non-stop','Thirty minutes non-stop'],
+ weeks:[
+ [S(g(8,1,2)),seq([1,1,2,1,1,2,1,2],2),S(g(6,1,2))],
+ [S(g(6,2,2)),S(g(1,2,2),g(4,3,3)),S(g(8,1,2))],
+ [S(g(4,3,3)),S(g(6,3,2)),S(g(6,2,2))],
+ [S(g(4,4,3)),S(g(4,5,3)),S(g(5,3,2))],
+ [S(g(4,6,3)),seq([6,10,6,6],[2,3,2]),S(g(4,4,2))],
+ [S(g(4,7,2)),L([15],'15 min non-stop'),S(g(4,5,2))],
+ [S(g(3,10,2)),seq([15,10,5],2),S(g(3,7,2))],
+ [S(g(2,15,3)),seq([18,12],3),S(g(3,8,2))],
+ [seq([18,12],2),seq([20,12],2),S(g(3,8,2))],
+ [seq([25,7],2),S(g(2,10,2)),L([30],'30 min non-stop')]]},
+{id:'rw',name:"Runner's World NL",len:'12 weeks × 3',weeks:[S(g(4,5,1)),seq([6,7,6],1),seq([7,8,7],2),seq([10,12],2),seq([12,9,6],1),seq([15,5,5],2),S(g(3,9,2)),seq([12,12,4],1),seq([14,14],2),seq([18,10],2),seq([24,5],1),[30]].map(x3)},
+{id:'r2d',name:'Run2Day',len:'10 weeks × 3',weeks:[
+ [[-30],[-40],[-45]],
+ [L(S(g(10,1,2)),'10–12 × 1/2'),L(S(g(10,1,2)),'10–12 × 1/2'),L(S(g(4,3,3)),'4–5 × 3/3')],
+ [S(g(4,3,3)),S(g(5,3,3)),L(S(g(4,3,2)),'4–5 × 3/2')],
+ [S(g(4,4,3)),S(g(4,4,2)),S(g(4,5,3))],
+ [S(g(2,6,3)),S(g(2,7,3)),[15]],
+ [S(g(2,7.5,2)),S(g(2,7.5,2)),[15]],
+ [seq([10,10],5),seq([10,10],4),seq([10,10],3)],
+ [seq([10,10,10],5),seq([10,10,10],4),seq([10,10,10],3)],
+ [seq([15,15],5),seq([20,15],5),seq([20,15],4)],
+ [seq([20,10],3),seq([20,10],2),[30]]]},
+{id:'dhw',name:'De Hardloopwinkel',len:'10 weeks × 3, then 5 km',weeks:(()=>{
+ const w3=[S(g(1,2,2),g(3,3,3)),S(g(1,2,2),g(7,2,1)),S(g(1,2,2),g(3,4,3))];
+ const w7=[S(g(4,4,1),g(2,5,1)),S(g(2,10,1),g(1,11,1)),S(g(1,14,2),g(1,18,2))];
+ const d1=S(g(1,3,2),g(2,5,3),g(1,5,2)),d3=S(g(1,4,2),g(1,5,3),g(2,6,2));
+ return [[S(g(2,1,1),g(2,2,2),g(1,3,3)),S(g(1,1,1),g(1,2,2),g(2,3,3)),S(g(2,2,2),g(2,3,3))],
+ [S(g(2,2,2),g(2,3,3)),S(g(3,3,3)),S(g(1,2,2),g(3,3,3))],w3,w3,
+ [d1,S(g(1,2,1),g(1,6,3),g(2,6,2)),d3],[d1,S(g(1,2,1),g(2,6,3),g(1,6,2)),d3],w7,w7,w7,
+ [S(g(3,10,1)),S(g(2,12,1)),[10]]]})()},
+{id:'isala',name:'Isala / VSG',len:'30 trainings, 2–3 a week',opt:(i,j)=>j===2&&i%2===0,weeks:(()=>{
+ const T=[seq([1,1,2,1,1,2],3),S(g(8,1,2)),seq([1,2,1,2,1],3),seq([1,2,3,1,2,3],2),S(g(5,2,2)),seq([1,2,1,3,1],2),
+ seq([4,4,4,3,3,3],2),S(g(5,3,2)),S(g(5,2,2)),seq([4,6,4,6],[2,4,2]),S(g(5,4,2)),seq([1,2,3,1,2,3],2),
+ seq([4,8,4,10],[2,4,2]),S(g(4,6,4)),S(g(6,3,2)),L([15],'15 test'),S(g(4,7,3)),seq([2,4,2,4,2,4],2),
+ seq([6,10,6,12],[2,4,2]),S(g(4,8,2)),seq([3,5,3,5,3],2),seq([8,14,4,14],[2,4,2]),S(g(4,9,2)),seq([2,8,2,8,2],2),
+ seq([6,16,4,18],[2,4,2]),S(g(4,10,3)),seq([3,9,3,9,3],2),seq([5,20,5,15],[2,4,2]),S(g(4,12,2)),L([30],'30 test')];
+ return Array.from({length:10},(_,i)=>T.slice(i*3,i*3+3))})(),wkLabel:i=>`T${i*3+1}`},
+];
+const info={
+ now:['8 × 1 min','12 → 15 → 30','Check-in: repeat, step back on pain'],
+ prop:['8 × 1 min','15 (test) → 15 → 18 → 20 → 25 → 30','Complaint score 1–10: go on, repeat, an Easy, or restart'],
+ rw:['4 × 5 min','14 → 18 → 24 → 30','Repeat the week'],
+ r2d:['Walking only, then 1 min','15 → 20 → 30','Missed a week: repeat last session'],
+ dhw:['1, 2 and 3 min mixed','6 → 11 → 18, then a 5 km race','Weeks repeat by design'],
+ isala:['1 and 2 min mixed','15 (test) … 18 → 20 → 30 (test)','Pain score: go on, repeat, or restart'],
+};
+const within={now:'Identical',prop:'Settle, Stretch, optional Easy',rw:'Identical',r2d:'Build, day 3 hardest',dhw:'Build, day 3 longest; last week eases off',isala:'Long pyramid, steady repeats, short easy (optional)'};
+
+const ses=s=>Array.isArray(s)?{t:s}:s;
+const runs=t=>t.filter(x=>x>0),walks=t=>t.filter(x=>x<0).map(x=>-x);
+const tot=t=>runs(t).reduce((a,b)=>a+b,0),lng=t=>Math.max(0,...runs(t));
+const f=n=>String(n);
+const label=s=>{const {t,l}=ses(s);if(l)return l;const r=runs(t),w=walks(t);
+ if(!r.length)return `${f(w[0])} min walk`;
+ if(r.length===1)return `${f(r[0])} min non-stop`;
+ const sameR=r.every(x=>x===r[0]),sameW=w.every(x=>x===w[0]);
+ if(sameR&&sameW)return `${r.length} × ${f(r[0])}/${f(w[0])}`;
+ return r.map(f).join('-')+(sameW?` / ${f(w[0])}`:` / ${w.map(f).join('-')}`)};
+const MAX=56;
+const strip=(s,opt)=>`<div class="bar" title="${label(s)}">${ses(s).t.map(x=>`<i class="${x<0?'w':''}${opt?' opt':''}" style="width:${Math.abs(x)/MAX*100}%"></i>`).join('')}</div>`;
+const wkTitle=w=>{const L=Math.max(...w.map(s=>lng(ses(s).t)));return L?`Longest run ${L} min`:'Walking only'};
+const plan=(p,full)=>p.weeks.map((w,i)=>`<div class="wk"><b${p.focus?` title="${p.focus[i]}"`:''}>${p.wkLabel?p.wkLabel(i):'W'+(i+1)}</b><div><em>${p.focus?p.focus[i]:wkTitle(w)}</em>${w.map((s,j)=>{
+ const role=p.roles?(i===9?['Stretch','Easy','Goal'][j]:i===5&&j===1?'Test':p.roles[j]):'';
+ const opt=p.opt&&p.opt(i,j);
+ return `<div class="ses"><small class="r">${role?`<span class="tag">${role}</span>`:''}${label(s)}${opt?' (opt.)':''}</small>${strip(s,opt)}</div>`}).join('')}</div></div>`).join('');
+
+// Small multiples
+const mult=document.getElementById('mult');
+mult.innerHTML=P.map(p=>`<figure${p.id==='prop'?' class="hl"':''}><figcaption><b>${p.name}</b><span>${p.len}</span></figcaption><svg data-id="${p.id}" role="img" aria-label="${p.name}: total and longest run per session"></svg></figure>`).join('');
+const css=v=>getComputedStyle(document.body).getPropertyValue(v).trim();
+const draw=()=>{for(const svg of mult.querySelectorAll('svg')){
+ const p=P.find(q=>q.id===svg.dataset.id),W=svg.clientWidth,H=150,pl=24,pb=4,n=36,cw=(W-pl)/n,y=v=>H-pb-(v/50)*(H-pb-6);
+ const all=p.weeks.flat().map(ses);
+ let h='';
+ for(const v of [10,20,40])h+=`<line x1="${pl}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${pl-4}" y="${y(v)+4}" font-size="11" text-anchor="end" fill="var(--mut)">${v}</text>`;
+ all.forEach((s,i)=>{const x=pl+i*cw+cw*.12,w=cw*.76,T=tot(s.t),Lg=lng(s.t);
+  h+=`<rect x="${x}" y="${y(T)}" width="${w}" height="${y(0)-y(T)}" fill="var(--walk)"><title>${label(s)}: ${T} min running</title></rect><rect x="${x}" y="${y(Lg)}" width="${w}" height="${y(0)-y(Lg)}" fill="var(--run)"/>`;
+  if(i%3===0&&i)h+=`<line x1="${pl+i*cw}" x2="${pl+i*cw}" y1="${y(0)}" y2="${y(0)+4}" stroke="var(--mut)"/>`});
+ h+=`<line x1="${pl}" x2="${W}" y1="${y(30)}" y2="${y(30)}" stroke="var(--acc)" stroke-width="1.5"/><text x="${pl-4}" y="${y(30)+4}" font-size="11" text-anchor="end" fill="var(--acc)">30</text>`;
+ h+=`<line x1="${pl}" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--mut)"/>`;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=h}};
+const ro=new ResizeObserver(draw);ro.observe(mult);
+
+// Pickers
+const pa=document.getElementById('pa'),pb=document.getElementById('pb');
+for(const s of [pa,pb])s.innerHTML=P.map(p=>`<option value="${p.id}">${p.name} · ${p.len}</option>`).join('');
+let st={a:'now',b:'dhw'};try{st=JSON.parse(localStorage.getItem('plans-pick'))||st}catch(e){}
+pa.value=st.a;pb.value=st.b;
+const show=()=>{document.getElementById('ka').innerHTML=plan(P.find(p=>p.id===pa.value));document.getElementById('kb').innerHTML=plan(P.find(p=>p.id===pb.value));
+ try{localStorage.setItem('plans-pick',JSON.stringify({a:pa.value,b:pb.value}))}catch(e){}};
+pa.addEventListener('change',show);pb.addEventListener('change',show);show();
+
+// Table
+document.getElementById('tbl').innerHTML=P.map(p=>`<tr${p.id==='prop'?' class="me"':''}><td>${p.name}</td><td>${p.len}</td><td>${within[p.id]}</td><td>${info[p.id][0]}</td><td>${info[p.id][1]}</td><td>${info[p.id][2]}</td></tr>`).join('');
+
+// Proposal
+const now=P[0],prop=P[1];
+const core=(p,i,j)=>!(p.opt&&p.opt(i,j));
+const wsum=(p,keep)=>p.weeks.map((w,i)=>w.reduce((a,s,j)=>a+(keep(p,i,j)?tot(ses(s).t):0),0));
+const wlong=p=>p.weeks.map(w=>Math.max(...w.map(s=>lng(ses(s).t))));
+const bar=(v,c,max)=>`<span title="${v} min" style="height:${Math.round(v/max*100)}px;background:${c}"></span>`;
+const cols=(a,b,b2,max)=>Array.from({length:10},(_,i)=>`<div><div style="display:flex;gap:2px;width:100%;align-items:flex-end;height:100px"><div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end">${a[i]==null?'':bar(a[i],'var(--acc)',max)}</div><div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end">${b2?bar(b2[i]-b[i],'var(--walk)',max):''}${bar(b[i],'var(--ink)',max)}</div></div>W${i+1}</div>`).join('');
+document.getElementById('kp').innerHTML=plan(prop,true);
+document.getElementById('wkt').innerHTML=cols(wsum(now,()=>true),wsum(prop,core),wsum(prop,()=>true),90);
+document.getElementById('wkl').innerHTML=cols(wlong(now),wlong(prop),null,30);
+}
+</script>
+</body>
+</html>
