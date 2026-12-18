@@ -83,6 +83,8 @@ code{font-size:14px;overflow-wrap:anywhere}
 footer{font-size:14px;color:var(--mut)}
 footer li{margin:.3em 0}
 html{scroll-padding-top:20px}
+button{font:500 16px Inter,sans-serif;padding:10px 14px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--acc)}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut);font-weight:500}.stack td:empty{display:none}.ses{grid-template-columns:7em minmax(0,1fr)}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -99,7 +101,7 @@ html{scroll-padding-top:20px}
 </div>
 </div></header>
 
-<nav class="scroll"><a href="#shape">Shape</a><a href="#sessions">Session by session</a><a href="#diff">What differs</a><a href="#proposal">Proposal</a><a href="#code">For the code</a><a href="#decide">Decisions</a><a href="#sources">Sources</a></nav>
+<nav class="scroll"><a href="#shape">Shape</a><a href="#sessions">Session by session</a><a href="#diff">What differs</a><a href="#proposal">Proposal</a><a href="#opening">Opening run</a><a href="#code">For the code</a><a href="#decide">Decisions</a><a href="#sources">Sources</a></nav>
 
 <section class="band" id="shape"><div class="in">
 <h2>Same goal, different shapes</h2>
@@ -171,6 +173,20 @@ html{scroll-padding-top:20px}
 </tbody></table></div>
 <p class="note">Never before week 1. The recovery Easy takes that Easy's place in the plan: with a score of 2 or less, the next session is the Settle of the week after it.</p></div>
 </div>
+</div></section>
+
+<section class="band" id="opening"><div class="in">
+<h2>What if a runner always wants to open with 5 minutes?</h2>
+<p>Say a runner edits one week-5 session to start with a 5 min run instead of 6, then asks Steady: "Can you always start with a 5-minute run?" That can work as a rule the runner turns on with a tap. The coach spots the request and offers a card; code stores the rule (like the warm-up setting in Phase ST) and applies it to every session from then on, on phone and watch alike. The Plan tab shows it, with Remove.</p>
+<div class="rules">
+<div class="a"><b>The rule</b>Each run-walk session opens with a 5 min run and the session's walk. The same 5 minutes come off the end, so total running stays the same. Every run after the opener is at least 5 min: a shorter tail is spread over the other runs, in half minutes.</div>
+<div class="a"><b>Test and goal run too</b>"Always" means always: 5 min, a 2 min walk, then the 15 or 30 min non-stop, kept whole (20 and 35 min of running). Steady confirms it in the chat: "Every run starts with 5 minutes from now on, the test and the goal run included."</div>
+<div class="a"><b>Kept as planned</b>Each session's longest run (its job), its walks, the weekly volume and the 35 min budget.</div>
+<div class="a"><b>Only where it fits</b>Only in sessions whose longest run is at least 5 min, so the rule can never be a hidden step up. Asked in week 2, it would wait until week 4.</div>
+<div><b>Session time</b>One walk more: up to 3 min longer, about 46 min with warm-up and cool-down.</div>
+</div>
+<div class="tw"><table><thead><tr><th>Week</th><th>Session</th><th>Proposal v3</th><th>With the rule</th><th>Running</th></tr></thead><tbody id="openDiff"></tbody></table></div>
+<p style="margin-top:18px"><button id="cmp" type="button">Compare side by side</button> <span class="note">Sets the two pickers above to Proposal v3 and this variant.</span></p>
 </div></section>
 
 <section class="band" id="code"><div class="in">
@@ -288,6 +304,31 @@ const plan=(p,full)=>p.weeks.map((w,i)=>`<div class="wk"><b${p.focus?` title="${
  const opt=p.opt&&p.opt(i,j);
  return `<div class="ses"><small class="r">${role?`<span class="tag">${role}</span>`:''}${label(s)}${opt?' (opt.)':''}</small>${strip(s,opt)}</div>`}).join('')}</div></div>`).join('');
 
+// Variant: the runner's rule "always open with a 5 min run", set in week 5.
+// Prepend the opening run and the session's first walk, then take the same minutes off the end,
+// so total running stays the same; a last run under 3 min is dropped. Non-stop sessions, sessions
+// already opening with it and sessions whose longest run is shorter are left alone.
+// Non-stop sessions (test, goal) get the opener in front and keep their run whole.
+// A tail under 5 min is spread over the other runs (not a unique longest run), in half minutes.
+const opening=(t,o=5,min=5)=>{const r=runs(t);if(r[0]===o||Math.max(...r)<o)return t;
+ if(r.length===1)return [o,-2,...t];
+ const out=[o,t[1]<0?t[1]:-2,...t];let cut=o;
+ while(cut>0){const x=out.pop();if(x<0)continue;if(x>cut){out.push(x-cut);cut=0}else cut-=x}
+ const strip=()=>{while(out.length&&out[out.length-1]<0)out.pop()};
+ strip();let rest=0;if(out[out.length-1]<min){rest=out.pop();strip()}
+ if(rest){const rr=out.slice(2).filter(x=>x>0),L=Math.max(...rr),uniq=rr.filter(x=>x===L).length===1;
+  const idx=out.map((x,i)=>i>=2&&x>0&&!(uniq&&x===L)?i:-1).filter(i=>i>=0);
+  if(idx.length){const add=Math.floor(rest/idx.length*2)/2;for(const i of idx)out[i]+=add}}
+ return out};
+const v3=P.find(p=>p.id==='prop');
+P.splice(2,0,{...v3,id:'open5',name:'v3 + 5-min opening run',len:'10 weeks, rule set in week 5',
+ weeks:v3.weeks.map((w,i)=>i<4?w:w.map(s=>{const t=opening(ses(s).t);return t===ses(s).t?s:t}))});
+info.open5=['8 × 1 min','15 (test) → 15 → 18 → 20 → 25 → 30','As v3; the rule never touches the test or the goal run'];
+within.open5='As v3; from week 5 every run-walk session opens with 5 min';
+{const vp=P[2],roleOf=(i,j)=>i===9?['Stretch','Easy','Goal'][j]:i===5&&j===1?'Test':['Settle','Stretch','Easy'][j];
+ document.getElementById('openDiff').innerHTML=v3.weeks.flatMap((w,i)=>w.map((s,j)=>{const a=ses(s).t,b=ses(vp.weeks[i][j]).t;
+  return a.join()===b.join()?'':`<tr><td>W${i+1}</td><td>${roleOf(i,j)}${v3.opt(i,j)?' (opt.)':''}</td><td>${label(s)}</td><td>${label(vp.weeks[i][j])}</td><td>${tot(a)} → ${tot(b)} min</td></tr>`})).join('')}
+
 // Small multiples
 const mult=document.getElementById('mult');
 mult.innerHTML=P.map(p=>`<figure${p.id==='prop'?' class="hl"':''}><figcaption><b>${p.name}</b><span>${p.len}</span></figcaption><svg data-id="${p.id}" role="img" aria-label="${p.name}: total and longest run per session"></svg></figure>`).join('');
@@ -313,6 +354,7 @@ pa.value=st.a;pb.value=st.b;
 const show=()=>{document.getElementById('ka').innerHTML=plan(P.find(p=>p.id===pa.value));document.getElementById('kb').innerHTML=plan(P.find(p=>p.id===pb.value));
  try{localStorage.setItem('plans-pick',JSON.stringify({a:pa.value,b:pb.value}))}catch(e){}};
 pa.addEventListener('change',show);pb.addEventListener('change',show);show();
+document.getElementById('cmp').addEventListener('click',()=>{pa.value='prop';pb.value='open5';show();document.getElementById('sessions').scrollIntoView({behavior:'smooth'})});
 
 // Table
 document.getElementById('tbl').innerHTML=P.map(p=>`<tr${p.id==='prop'?' class="me"':''}><td>${p.name}</td><td>${p.len}</td><td>${within[p.id]}</td><td>${info[p.id][0]}</td><td>${info[p.id][1]}</td><td>${info[p.id][2]}</td></tr>`).join('');
