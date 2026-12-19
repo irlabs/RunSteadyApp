@@ -73,7 +73,7 @@ Goal: a session can mix interval groups (e.g. 2 × 5 min run / 2 min walk, then 
 
 ### Steps
 
-- [ ] M11. Verify: `swift test`, both `xcodebuild test` schemes, a device run with an exercise block. 2026-12-15: `swift test` (291) and both schemes pass (watch `testFullSession` once crashed inside XCTest’s automation support, "quarantined due to high logging volume", passed on rerun). **Open:** device run with an exercise block (+1 min, 30 s reminders, exercise in the Health workout and run summary), a mix, and a taste offer.
+- [ ] M11. Verify: `swift test`, both `xcodebuild test` schemes, a device run with an exercise block. 2026-12-15: `swift test` (291) and both schemes pass (watch `testFullSession` once crashed inside XCTest’s automation support, "quarantined due to high logging volume", passed on rerun). 2026-12-19 rerun: `swift test` (291) and iOS scheme pass; watch `testFullSession` again failed once ("Lost connection to the application"), passed on rerun alone. **Open:** device run with an exercise block (+1 min, 30 s reminders, exercise in the Health workout and run summary) and a mix. Taste offer dropped from the device check (2026-12-19): T7 retires it; unit tests and `-demoTasteOffer` cover it.
 
 ## Phase 1e: feedback from the 2026-12-18 run
 
