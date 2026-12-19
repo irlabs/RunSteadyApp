@@ -193,6 +193,19 @@ extension NextChoice {
 }
 #endif
 
+/// One-off for the move to the 10-week plan: a plan session placed by hand in the phone's diagnostics shows as
+/// the runner's position (Today's week, the Plan tab) until a run starts after it; from then on the fold, which
+/// adopts that run's position, takes over.
+enum PlacedPlan {
+    static let key = "planPlacedAt"
+
+    static func position(plan: ActivePlan, lastRun: Date?) -> Suggestion? {
+        guard let placedAt = UserDefaults.standard.object(forKey: key) as? Date, (lastRun ?? .distantPast) < placedAt,
+              let stage = plan.stageIndex, let slot = plan.sessionInStage else { return nil }
+        return Suggestion(stageIndex: stage, sessionInStage: slot, decision: .proceed, reason: "Set by hand.")
+    }
+}
+
 extension Array where Element == StoredSession {
     func suggestion(now: Date = .now, structuralDeclinedAt: Date? = nil, hasOpenInjury: Bool = false) -> Suggestion {
         let outcomes = compactMap { stored in stored.record.map { SessionOutcome($0, checkIn: stored.checkIn) } }

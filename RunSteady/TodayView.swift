@@ -34,7 +34,8 @@ struct TodayView: View {
 
     /// Where the user stands. A run that still awaits its check-in does not count yet.
     private var position: Suggestion {
-        (pending == nil
+        if let placed = PlacedPlan.position(plan: plan, lastRun: sessions.first?.startedAt) { return placed }
+        return (pending == nil
             ? suggestion
             : Array(sessions.dropFirst()).suggestion(structuralDeclinedAt: declinedAt, hasOpenInjury: hasOpenInjury))
             .position

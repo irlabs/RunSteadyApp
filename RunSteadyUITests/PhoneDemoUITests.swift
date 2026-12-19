@@ -365,6 +365,9 @@ final class PhoneDemoUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 15))
         title.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["requestHealth"].waitForExistence(timeout: 5))
+        // T5 one-off: place the plan by hand. Then down to the log.
+        XCTAssertTrue(app.buttons["placePlan"].exists)
+        app.swipeUp()
         let launch = NSPredicate(format: "label BEGINSWITH 'Now:' OR label BEGINSWITH 'Share '")
         XCTAssertTrue(app.staticTexts.matching(launch).firstMatch.waitForExistence(timeout: 5))
         pause(2)

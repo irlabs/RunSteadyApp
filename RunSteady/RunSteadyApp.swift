@@ -180,6 +180,22 @@ final class AppModel: ObservableObject {
         pushPlan()
     }
 
+    /// One-off for the move to the 10-week plan (hidden diagnostics): make a plan session the next one by hand.
+    /// The rules' current proposal counts as declined, so no card asks again; the fold continues from wherever the
+    /// first run of this session sits (it adopts each planned run's position).
+    func place(stage: Int, slot: Int) {
+        let plan = ActivePlan(Suggestion(stageIndex: stage, sessionInStage: slot, decision: .proceed,
+                                         reason: "Set by hand in diagnostics."))
+        Diag.log("Plan", "Placed by hand: \(plan.title)")
+        UserDefaults.standard.set(Date.now, forKey: PlacedPlan.key)
+        apply(plan)
+        storedPlan.dismissedSuggestion = currentSuggestion.key
+        storedPlan.updatedAt = .now
+        try? container.mainContext.save()
+        pushPlan()
+        objectWillChange.send()
+    }
+
     /// The suggestion still waits for "Use this" / "Keep mine": it differs from the active plan, wasn't
     /// declined, and doesn't leave an easier schedule of the runner's own in place (J3). The same test as
     /// the offer on Today.
@@ -245,6 +261,15 @@ final class AppModel: ObservableObject {
         let next = ActivePlan(suggestion)
         guard next != current else { return false }
         let what = "Follow (\(source)): rules say \(suggestion.logLabel), plan \(current.title)"
+        // T5 one-off: a session placed by hand in diagnostics stays until a run starts after it; nothing silent
+        // (an Easy dropped after its 3 days, same intervals) replaces it.
+        var latest = FetchDescriptor<StoredSession>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
+        latest.fetchLimit = 1
+        let lastRun = (try? container.mainContext.fetch(latest))?.first?.startedAt
+        if PlacedPlan.position(plan: current, lastRun: lastRun) != nil {
+            Diag.log("Plan", "\(what): placed by hand, stays")
+            return false
+        }
         guard !current.isManual else {
             // J3: with an open injury note, an own schedule no harder than the proposal just stays.
             if suggestion.keepsOwn(current, hasOpenInjury: hasOpenInjury) {

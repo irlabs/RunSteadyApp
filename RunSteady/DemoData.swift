@@ -18,6 +18,8 @@ enum DemoData {
     @MainActor
     static func seed(into context: ModelContext) {
         let now = Date()
+        // A hand placement from diagnostics would override the seeded position.
+        UserDefaults.standard.removeObject(forKey: PlacedPlan.key)
         func ago(days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
         let defaults = UserDefaults.standard
         let sameNext = defaults.bool(forKey: "demoSameNext")

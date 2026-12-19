@@ -19,6 +19,7 @@ Run Steady: iPhone + standalone Apple Watch app for run-walk progression. Produc
 ## Rules
 - Schedule/progression rules and hard safety limits are deterministic code in the shared package. The AI coach (paid tier) may propose the next session or rule settings, to fit the runner's preference (slider) and feedback; code always checks the proposal against the hard limits, and the rule's own session applies when the AI gives none or fails the check. How the AI steers (pick profiles/parameters vs write sessions) is still being designed (LAUNCH C5).
 - Manual schedules always override automatic progression.
+- Rules judge progress on what was run (actual segments, extra rounds, check-in), not on the planned schedule.
 - Units always metric (km, min/km).
 - UI strings in English.
 - Never commit API keys or secrets. Keep them in a gitignored config file.

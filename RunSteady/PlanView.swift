@@ -11,6 +11,8 @@ struct PlanView: View {
     var body: some View {
         let suggestion = sessions.suggestion(structuralDeclinedAt: plans.first?.structuralDeclinedAt,
                                              hasOpenInjury: openNotes.contains { $0.kind == .injury }).position
+        let position = plans.first.flatMap { PlacedPlan.position(plan: $0.plan, lastRun: sessions.first?.startedAt) }
+            ?? suggestion
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -54,8 +56,8 @@ struct PlanView: View {
                 }
 
                 ForEach(Array(ProgressionPlan.weeks.enumerated()), id: \.offset) { index, stage in
-                    StageRow(stage: stage, state: state(index, suggestion.stageIndex),
-                             session: suggestion.sessionInStage, isLast: index == ProgressionPlan.weeks.count - 1)
+                    StageRow(stage: stage, state: state(index, position.stageIndex),
+                             session: position.sessionInStage, isLast: index == ProgressionPlan.weeks.count - 1)
                 }
 
                 Card(color: Color.coolColor.opacity(0.14)) {
