@@ -117,7 +117,13 @@ Goal: replace the 8-week plan (one session, three times a week) with a 10-week p
   5. **J3 `keepsOwn`** compares positions instead of weeks.
   6. **Today** shows what an own schedule counts as: "My schedule ≈ Week 5 · Settle" (Dirk: 2A).
   7. Coach facts name the position; remove `level(of:)`; once verified on device, remove the diagnostics "Plan position (T5)" placement and `PlacedPlan`. Docs (Active decisions, PLAN.md).
-- [ ] T12. **Verify:** `swift test`, both `xcodebuild test` schemes; device round with the watch alone (phone off or away): Settle → Stretch → Easy within the window; Stretch → 4+ days → next week's Settle; a 2-week break steps back; the phone's plan wins after sync; complaint slider in the check-in (4, 5–6 and 7+ paths); the week-6 test, passed and "not yet". 2026-12-19: `swift test` (331) and both schemes pass (watch `testFullSession` hit the known "Lost connection" flake once, passed on rerun). **Open:** the device round. Migration on device (v0.8.9) put Dirk in week 4: an own 3 × 8 / 1:30 scores week 4 (24 min total, 8 min longest, between week 4's 4 × 5 and week 5's 6-10-6-6); one-off "Plan position (T5)" in the phone diagnostics places a plan session by hand (Today and the Plan tab show it until the next run; the fold then adopts that run's position). Remove once nobody migrates any more.
+- [ ] T12. **Verify with tests** (no manual device round; real use will show the rest). 2026-12-19: `swift test` (331) and both schemes pass (watch `testFullSession` hit the known "Lost connection" flake once, passed on rerun). Add, then run `swift test` and both `xcodebuild test` schemes:
+  1. **Watch alone, kit tests** (fold over a watch-only history, no phone plan): Settle → Stretch → Easy within the window, runs ≥ 44 h apart (J4); Stretch → 4+ days → next week's Settle.
+  2. **Watch UI test:** Stretch plus `-demoGapDays 4` shows next week's Settle (check the flag works for short gaps; extend it if not). The 2-week step back is already `testWelcomeBackAfterAGap`.
+  3. **Phone's plan wins after sync:** a test of the code that takes the phone's plan over the watch's own position (find where the watch applies a received plan; unit test there or in the kit).
+  4. **Phone UI tests, complaint slider:** the 4, 5–6 and 7+ paths in the check-in (what each asks and what the next session becomes). Today only "none" is tested.
+  5. **Phone UI test, week-6 test "not yet":** the "whole-no" path (passed is `testTestCheckIn`, watch side `testWeekSixTest`).
+  Note: migration on device (v0.8.9) put Dirk in week 4 (own 3 × 8 / 1:30 scored week 4); one-off "Plan position (T5)" in the phone diagnostics places a plan session by hand. T14 fixes the scoring and removes the placement.
 
 ## Phase CI: coach insight on the new plan
 
