@@ -27,8 +27,10 @@ struct RunSteadyWatchApp: App {
     }
 }
 
-/// Owns the store and decides which plan the start screen offers: the phone's plan, adjusted on
-/// the watch after a break (F15), with heart rate zones from the phone or the watch itself (F9).
+/// Owns the store and decides which plan the start screen offers: the phone's plan, adjusted on the watch
+/// after a break or when the optional Easy drops (F15, T3); or, after a run the phone hasn't decided on yet, the
+/// watch's own pick with the same rules over its own runs (T4). Heart rate zones from the phone or the watch
+/// itself (F9).
 @MainActor
 final class WatchModel: ObservableObject {
     let container = Store.container(inMemory: UserDefaults.standard.bool(forKey: "inMemory"))
@@ -36,8 +38,16 @@ final class WatchModel: ObservableObject {
     private let defaults = UserDefaults.standard
     private let infoKey = "planInfo"
     private var configured = false
-    /// The stored plan a break adjustment started from, while that adjustment is on offer.
-    private var adjustedBase: ActivePlan?
+    /// T3: the next session is the optional Easy: its window and what a skip runs instead.
+    @Published private(set) var optionalEasy: OptionalEasy?
+    /// T4: the phone's plan replaced a session the watch had picked itself, until the next run.
+    @Published private(set) var updatedFromPhone = false
+    /// T4: the session the watch picked itself, while it holds.
+    private var picked: ActivePlan?
+    /// The last decision written to the log, so a return to the foreground doesn't log it again.
+    private var logged = ""
+    /// Demo: the plan info the demo args make (never stored).
+    private var demoInfo: PlanInfo?
 
     /// Demo override: -demoStage <index> -demoSession <n>. Ignores what the phone sent.
     private var isDemo: Bool { defaults.object(forKey: "demoStage") != nil }
@@ -48,12 +58,17 @@ final class WatchModel: ObservableObject {
         let context = container.mainContext
         let stored = Store.storedPlan(in: context)
         if isDemo {
-            let stage = min(max(0, defaults.integer(forKey: "demoStage")), ProgressionPlan.fiveK.count - 1)
-            stored.plan = ActivePlan(schedule: ProgressionPlan.fiveK[stage].schedule, stageIndex: stage,
-                                     sessionInStage: max(1, defaults.integer(forKey: "demoSession")))
-            // -demoTaste YES: that week's taste of the next (M10).
-            if defaults.bool(forKey: "demoTaste"), let taste = ProgressionPlan.taste(of: stage) {
-                stored.plan.schedule = taste
+            let stage = min(max(0, defaults.integer(forKey: "demoStage")), ProgressionPlan.lastStage)
+            let slot = min(max(1, defaults.integer(forKey: "demoSession")), ProgressionPlan.sessionsPerStage)
+            stored.plan = ActivePlan(Suggestion(stageIndex: stage, sessionInStage: slot, decision: .proceed, reason: ""))
+            // -demoOptional YES: this week's step ran yesterday, so the Easy is optional (T3).
+            if defaults.bool(forKey: "demoOptional"), stored.plan.role == .easy {
+                let week = ProgressionPlan.weeks[stage]
+                let step = SessionOutcome(date: .now.addingTimeInterval(-86_400), stageIndex: stage,
+                                          sessionInStage: week.stepSlot, completedPlannedRounds: true, checkIn: nil,
+                                          schedule: week.step.schedule)
+                let easy = ProgressionRules.suggestion(history: [step], now: .now).optionalEasy
+                demoInfo = PlanInfo(decidedAt: .now, decision: .proceed, zones: nil, optionalEasy: easy)
             }
             // -demoMix YES: a short manual mix with an exercise block (M10).
             if defaults.bool(forKey: "demoMix") {
@@ -64,16 +79,10 @@ final class WatchModel: ObservableObject {
         }
 
         manager.onFinish = { [unowned self] record in
-            Diag.log("Run", "Finished \(record.shortID): \(record.duration / 60) min, \(record.roundsDone) rounds")
+            Diag.log("Run", "Finished \(record.shortID): \(record.duration / 60) min, \(record.roundsDone) rounds"
+                + (record.role?.isTest == true ? ", ran whole \(record.ranWhole)" : ""))
             Store.upsert(record, in: context)
-            // A stepped-back run becomes the plan to build on until the phone sends a new one,
-            // so the next run without the phone doesn't jump back up.
-            if let base = self.adjustedBase, stored.plan == base {
-                stored.plan = ActivePlan(schedule: record.schedule, stageIndex: record.stageIndex,
-                                         sessionInStage: record.sessionInStage)
-                try? context.save()
-            }
-            self.adjustedBase = nil
+            self.updatedFromPhone = false
             // F10: a message wakes the phone app right away when it's reachable; the queued userInfo
             // arrives in every other case. The phone dedupes by id. Never resend based on the reply.
             Connectivity.shared.send(record, viaMessage: true)
@@ -83,6 +92,11 @@ final class WatchModel: ObservableObject {
         // G8: a plan that arrived while the app was launching waits in the inbox and lands here.
         Connectivity.shared.plans.handler = { [weak self] received in
             guard let self, !self.isDemo else { return }
+            // T4: the phone (with the check-ins) replaces a session the watch picked itself.
+            if let picked = self.picked, picked != received.plan, (received.info?.decidedAt ?? .distantPast) >= (self.lastRunEnd ?? .now) {
+                Diag.log("Plan", "Updated from iPhone: \(picked.title) → \(received.plan.title)")
+                self.updatedFromPhone = true
+            }
             stored.plan = received.plan
             try? context.save()
             self.planInfo = received.info
@@ -98,23 +112,64 @@ final class WatchModel: ObservableObject {
         refreshZones()
     }
 
-    /// The stored plan, or a repeat / step-back when the last run (or the phone's last decision)
-    /// is long enough ago. Runs on launch, on every return to the foreground and on a new plan.
+    /// What the start screen offers. Runs on launch, on every return to the foreground, after a run and on a
+    /// new plan.
     func refreshPlan() {
         guard configured else { return }
         let base = Store.storedPlan(in: container.mainContext).plan
-        let info = isDemo ? nil : planInfo
-        var since = GapRule.clockStart(lastSession: lastSessionDate, planDecidedAt: info?.decidedAt)
-        // Demo: -demoGapDays <n> pretends the last run was n days ago.
-        if defaults.object(forKey: "demoGapDays") != nil {
-            since = Date().addingTimeInterval(-Double(defaults.integer(forKey: "demoGapDays")) * 86_400)
+        let info = isDemo ? demoInfo : planInfo
+        let last = lastRecord
+        let now = Date()
+        var plan = base
+        var welcomeBack: GapAdjustment?
+        var easy: OptionalEasy?
+        var why: String
+        if !base.isManual, let lastEnd = lastRunEnd, (info?.decidedAt ?? .distantPast) < lastEnd {
+            // T4: the watch ran after the phone last decided: the same rules over the watch's own runs (no
+            // check-ins: completed = went well). The phone's plan wins again once it decides.
+            let suggestion = ownSuggestion(now: now).whenIgnored
+            plan = ActivePlan(suggestion)
+            easy = suggestion.optionalEasy
+            if suggestion.decision == .repeatAfterGap || suggestion.decision == .stepBackAfterGap {
+                welcomeBack = GapAdjustment(plan: plan, gapDays: GapRule.days(since: last?.startedAt, now: now),
+                                            decision: suggestion.decision, reason: suggestion.reason)
+            }
+            picked = plan == base ? nil : plan
+            why = "picked on the watch (\(suggestion.decision.rawValue)): \(suggestion.reason)"
+        } else {
+            var since = GapRule.clockStart(lastSession: last?.startedAt, planDecidedAt: info?.decidedAt)
+            // Demo: -demoGapDays <n> pretends the last run was n days ago.
+            if defaults.object(forKey: "demoGapDays") != nil {
+                since = now.addingTimeInterval(-Double(defaults.integer(forKey: "demoGapDays")) * 86_400)
+            }
+            let adjustment = GapRule.adjust(base, decision: info?.decision, optionalEasy: info?.optionalEasy,
+                                            since: since, now: now)
+            plan = adjustment?.plan ?? base
+            if adjustment?.isWelcomeBack == true { welcomeBack = adjustment }
+            if adjustment == nil, base.role == .easy, let optional = info?.optionalEasy, !optional.drops(now: now) {
+                easy = optional
+            }
+            picked = nil
+            why = adjustment.map { "\($0.decision.rawValue) after \($0.gapDays) days: \($0.reason)" } ?? "the phone's plan"
         }
-        let adjustment = GapRule.adjust(base, decision: info?.decision, since: since, now: .now)
-        if let adjustment {
-            Diag.log("Plan", "Gap of \(adjustment.gapDays) days: \(base.title) → \(adjustment.plan.title)")
+        optionalEasy = easy
+        let line = "\(plan.title)\(easy == nil ? "" : " (optional)"), \(why)"
+        if line != logged {
+            logged = line
+            Diag.log("Plan", "Next on the watch: \(line)")
+            // G9 / T4: the phone shows what the watch picked itself.
+            if picked != nil, !isDemo {
+                Connectivity.shared.report(PlanReceipt(plan: plan, decidedAt: info?.decidedAt, reportedAt: now, pickedOnWatch: true))
+            }
         }
-        if manager.screen == .start { adjustedBase = adjustment == nil ? nil : base }
-        manager.receive(adjustment?.plan ?? base, welcomeBack: adjustment)
+        manager.receive(plan, welcomeBack: welcomeBack)
+    }
+
+    /// The rules over the watch's own runs, without check-ins (T4). Same code as the phone's fold.
+    private func ownSuggestion(now: Date) -> Suggestion {
+        let sessions = (try? container.mainContext.fetch(FetchDescriptor<StoredSession>())) ?? []
+        let outcomes = sessions.compactMap { $0.record.map { SessionOutcome($0, checkIn: nil) } }
+        return ProgressionRules.suggestion(history: outcomes, now: now)
     }
 
     /// Zones from the phone win; otherwise the watch's own date of birth (after its own Health grant).
@@ -129,11 +184,15 @@ final class WatchModel: ObservableObject {
     }
 
     /// The watch's own last run: the gap clock, and the rest note on the start screen (J4).
-    var lastSessionDate: Date? {
+    var lastSessionDate: Date? { lastRecord?.startedAt }
+
+    private var lastRecord: SessionRecord? {
         var descriptor = FetchDescriptor<StoredSession>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
         descriptor.fetchLimit = 1
-        return (try? container.mainContext.fetch(descriptor))?.first?.startedAt
+        return (try? container.mainContext.fetch(descriptor))?.first?.record
     }
+
+    private var lastRunEnd: Date? { lastRecord.map { $0.startedAt.addingTimeInterval(Double($0.duration)) } }
 
     private var planInfo: PlanInfo? {
         get { defaults.data(forKey: infoKey).flatMap { try? JSONDecoder().decode(PlanInfo.self, from: $0) } }

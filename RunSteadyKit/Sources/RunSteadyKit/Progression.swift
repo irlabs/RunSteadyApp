@@ -1,82 +1,287 @@
 import Foundation
 
-public struct Stage: Hashable, Sendable {
-    public let week: Int
-    public let schedule: Schedule
-    public let focus: String
+/// What a session is for in its week (Phase T). Each week has three: Settle, Stretch, Easy; week 6 has the
+/// test instead of a Stretch, week 10 ends with the goal run.
+public enum SessionRole: String, Codable, Sendable, CaseIterable {
+    /// Familiar: last week's step as even repeats.
+    case settle
+    /// This week's step: a longer run, more running or shorter walks.
+    case stretch
+    /// Lighter and optional, last in the week (week 10: before the goal run).
+    case easy
+    /// Week 6: 15 minutes non-stop and nothing else.
+    case test
+    /// Week 10: 30 minutes non-stop, the final test.
+    case goal
+    /// Built by code when the step-up was kept off twice (T7): next week's Stretch, its longest run halfway.
+    case halfStep
+
+    public var title: String {
+        switch self {
+        case .settle: "Settle"
+        case .stretch: "Stretch"
+        case .easy: "Easy"
+        case .test: "Test"
+        case .goal: "Goal"
+        case .halfStep: "Half step"
+        }
+    }
+
+    /// What it's for, in a few words (Today, the Plan tab).
+    public var purpose: String {
+        switch self {
+        case .settle: "Last week's step, as even repeats"
+        case .stretch: "This week's step"
+        case .easy: "Lighter, and optional"
+        case .test: "15 minutes non-stop"
+        case .goal: "30 minutes non-stop"
+        case .halfStep: "Half of next week's step"
+        }
+    }
+
+    /// The week-6 test and the goal run: the check-in asks the test questions (T13).
+    public var isTest: Bool { self == .test || self == .goal }
+
+    /// The week's step: hard or incomplete means an Easy, then this again.
+    public var isStep: Bool { self == .stretch || self == .test || self == .goal || self == .halfStep }
 }
 
-/// Default 8-week run-walk build-up to a continuous 30 minutes (≈ 5K at an easy pace).
+public struct PlanSession: Hashable, Sendable {
+    public let role: SessionRole
+    public let schedule: Schedule
+}
+
+public struct Stage: Hashable, Sendable {
+    public let week: Int
+    public let focus: String
+    /// In order: Settle, Stretch (or test), Easy; week 10: Stretch, Easy, Goal.
+    public let sessions: [PlanSession]
+
+    /// Session `slot` (1-based), clamped.
+    public func session(_ slot: Int) -> PlanSession { sessions[min(max(1, slot), sessions.count) - 1] }
+
+    public func slot(of role: SessionRole) -> Int? { sessions.firstIndex { $0.role == role }.map { $0 + 1 } }
+
+    /// The week's step: its Stretch, or week 6's test. `level(of:)` and the half step measure against it.
+    public var step: PlanSession { sessions.first { $0.role == .stretch || $0.role == .test } ?? sessions[0] }
+    public var stepSlot: Int { slot(of: step.role) ?? 1 }
+    public var easySlot: Int { slot(of: .easy) ?? sessions.count }
+}
+
+/// A place on the plan: week (0-based) and session slot (1-based).
+struct Position: Hashable, Sendable {
+    var stage: Int
+    var slot: Int
+}
+
+/// The default 10-week plan to 30 minutes non-stop (≈ 5K at an easy pace), Phase T. Minutes; warm-up and
+/// cool-down 5 min each. Shape from Run2Day (weeks 3–5, 9–10) and Isala (volume from week 7), small steps at
+/// the end, an Easy before the goal run; the running part stays ≤ 35 min.
 public enum ProgressionPlan {
     public static let sessionsPerStage = 3
+    /// T5: stored and synced positions refer to this plan. Records and plans without it are from the 8-week plan.
+    public static let version = 2
 
-    public static let fiveK: [Stage] = [
-        stage(1, run: 60, walk: 120, rounds: 8, "Find an easy rhythm"),
-        stage(2, run: 120, walk: 120, rounds: 6, "Equal parts run and walk"),
-        stage(3, run: 180, walk: 120, rounds: 5, "Running starts to lead"),
-        stage(4, run: 300, walk: 120, rounds: 4, "Five-minute runs"),
-        stage(5, run: 480, walk: 120, rounds: 3, "Longer steady blocks"),
-        stage(6, run: 720, walk: 60, rounds: 2, "Short walk breaks only"),
-        stage(7, run: 900, walk: 60, rounds: 2, "Two long runs"),
-        stage(8, run: 1800, walk: 0, rounds: 1, "30 minutes non-stop"),
+    public static let weeks: [Stage] = [
+        stage(1, "Find an easy rhythm", settle: even(8, 1, 2), stretch: ladder([1, 1, 2, 1, 1, 2, 1, 2], walks: [2]),
+              easy: even(6, 1, 2)),
+        stage(2, "First three-minute runs", settle: even(6, 2, 2), stretch: even(1, 2, 2) + even(4, 3, 3),
+              easy: even(8, 1, 2)),
+        stage(3, "More of them, shorter walks", settle: even(4, 3, 3), stretch: even(6, 3, 2), easy: even(6, 2, 2)),
+        stage(4, "Five-minute runs", settle: even(4, 4, 3), stretch: even(4, 5, 3), easy: even(5, 3, 2)),
+        stage(5, "First ten minutes non-stop", settle: even(4, 6, 3), stretch: ladder([6, 10, 6, 6], walks: [2, 3, 2]),
+              easy: even(4, 4, 2)),
+        Stage(week: 6, focus: "Test: fifteen minutes non-stop", sessions: [
+            session(6, .settle, even(4, 7, 2)), session(6, .test, nonStop(15)), session(6, .easy, even(4, 5, 2)),
+        ]),
+        stage(7, "30 minutes of running, fifteen at a time", settle: even(3, 10, 2),
+              stretch: ladder([15, 10, 5], walks: [2]), easy: even(3, 7, 2)),
+        stage(8, "Eighteen minutes", settle: even(2, 15, 3), stretch: ladder([18, 12], walks: [3]), easy: even(3, 8, 2)),
+        stage(9, "Twenty minutes non-stop", settle: ladder([18, 12], walks: [2]), stretch: ladder([20, 12], walks: [2]),
+              easy: even(3, 8, 2)),
+        Stage(week: 10, focus: "Thirty minutes non-stop", sessions: [
+            session(10, .stretch, ladder([25, 7], walks: [2])), session(10, .easy, even(2, 10, 2)), session(10, .goal, nonStop(30)),
+        ]),
     ]
 
-    /// Which plan week a schedule matches, or nil when it is easier than week 1.
-    /// Judged on total running time over the run-walk blocks and on the longest run (M4); exercise
-    /// blocks never count. The run length weighs more, so the result is the midpoint of the two,
-    /// rounded toward the run-length week.
-    public static func level(of schedule: Schedule) -> Int? {
-        let byTotal = fiveK.lastIndex { $0.schedule.totalRunSeconds <= schedule.totalRunSeconds } ?? -1
-        let byBlock = fiveK.lastIndex { $0.schedule.longestRun <= schedule.longestRun } ?? -1
-        let level = Int((Double(byTotal + byBlock) / 2).rounded(byBlock >= byTotal ? .up : .down))
-        return level >= 0 ? level : nil
+    public static var lastStage: Int { weeks.count - 1 }
+
+    /// Session `slot` of week `stage` (0-based), both clamped.
+    public static func session(stage: Int, slot: Int) -> PlanSession {
+        weeks[min(max(0, stage), lastStage)].session(slot)
     }
 
-    /// How many runs of a session must reach a length to count (early step-up, taste): half of them,
-    /// rounded up, or 2, whichever is fewer.
+    static func session(_ position: Position) -> PlanSession { session(stage: position.stage, slot: position.slot) }
+
+    /// The role of a session that ran `schedule` at that place; nil for a manual schedule. A half step is
+    /// recognised by its intervals.
+    public static func role(of schedule: Schedule?, stage: Int?, slot: Int?) -> SessionRole? {
+        guard let stage else { return nil }
+        if let schedule, isHalfStep(schedule, stage: stage) { return .halfStep }
+        return session(stage: stage, slot: slot ?? 1).role
+    }
+
+    /// Which plan week a schedule matches, or nil when it is easier than week 1. Judged against each week's
+    /// step (Stretch or test) on total running time over the run-walk blocks and on the longest run (M4);
+    /// exercise blocks never count. A week's bar is the highest one so far (week 6's test runs less in total
+    /// than week 5's Stretch), so weeks can share a bar (3-min runs in weeks 2 and 3): within such a tie the
+    /// week nearest the other measure counts. When the two measures agree on a week, that week; else the run
+    /// length weighs more: the midpoint of the two, rounded toward the run-length week. 30 minutes non-stop is
+    /// week 10.
+    public static func level(of schedule: Schedule) -> Int? {
+        // Running non-stop for as long as the goal run is the goal (it runs less in total than week 10's Stretch).
+        if schedule.isNonStop, schedule.longestRun >= weeks[lastStage].sessions[2].schedule.longestRun { return lastStage }
+        var totals: [Int] = [], longest: [Int] = []
+        for week in weeks {
+            totals.append(max(totals.last ?? 0, week.step.schedule.totalRunSeconds))
+            longest.append(max(longest.last ?? 0, week.step.schedule.longestRun))
+        }
+        func range(_ bars: [Int], _ value: Int) -> ClosedRange<Int>? {
+            guard let last = bars.lastIndex(where: { $0 <= value }) else { return nil }
+            return (bars.firstIndex(of: bars[last]) ?? last)...last
+        }
+        guard let byTotal = range(totals, schedule.totalRunSeconds), let byBlock = range(longest, schedule.longestRun)
+        else {
+            // Below week 1 on one measure: only a level when the other is past week 1 (midpoint with −1).
+            let other = range(totals, schedule.totalRunSeconds)?.upperBound ?? range(longest, schedule.longestRun)?.upperBound
+            guard let other else { return nil }
+            let level = Int((Double(other - 1) / 2).rounded(.down))
+            return level >= 0 ? level : nil
+        }
+        if byTotal.overlaps(byBlock) { return min(byTotal.upperBound, byBlock.upperBound) }
+        let total = byTotal.upperBound < byBlock.lowerBound ? byTotal.upperBound : byTotal.lowerBound
+        let block = byBlock.lowerBound > total ? byBlock.lowerBound : byBlock.upperBound
+        return Int((Double(total + block) / 2).rounded(block >= total ? .up : .down))
+    }
+
+    /// How many runs of a session must reach a length to count (early step-up): half of them, rounded up,
+    /// or 2, whichever is fewer.
     public static func blocksNeeded(rounds: Int) -> Int { min(2, (max(1, rounds) + 1) / 2) }
 
-    /// The longer run of week `stage`'s taste: next week's run length, except week 7 → 8: 20 min.
-    public static func tasteRun(of stage: Int) -> Int? {
-        guard stage >= 0, stage + 1 < fiveK.count else { return nil }
-        return stage == fiveK.count - 2 ? 1200 : fiveK[stage + 1].schedule.longestRun
-    }
+    // MARK: Half step (T7)
 
-    /// A run reached halfway from this week's run length to the taste's longer one (taste offer, M8).
-    public static func halfwayRun(of stage: Int) -> Int? {
-        guard let taste = tasteRun(of: stage) else { return nil }
-        let run = fiveK[stage].schedule.longestRun
-        return run + (taste - run) / 2
-    }
-
-    /// "Taste of next week" (M8): the first half of this week's rounds (rounded up) as they are, the rest at
-    /// next week's run length with walks 1 min longer. Week 7 → 8 is 15 min run / 5 min walk / 20 min run.
-    /// nil in the last week.
-    public static func taste(of stage: Int) -> Schedule? {
-        guard let longer = tasteRun(of: stage),
-              case let .runWalk(rounds, run, walk)? = fiveK[stage].schedule.blocks.first else { return nil }
-        let week = fiveK[stage].schedule
-        let blocks: [Block]
-        if stage == fiveK.count - 2 {
-            blocks = [.runWalk(rounds: 1, run: run, walk: 300), .runWalk(rounds: 1, run: longer, walk: 0)]
-        } else {
-            let kept = (rounds + 1) / 2
-            blocks = [.runWalk(rounds: kept, run: run, walk: walk), .runWalk(rounds: rounds - kept, run: longer, walk: walk + 60)]
+    /// The half step after week `stage`: next week's step, with no run longer than halfway (rounded down to
+    /// 30 s) between this week's longest run and next week's. nil in the last week.
+    public static func halfStep(after stage: Int) -> Schedule? {
+        guard stage >= 0, stage < lastStage else { return nil }
+        let from = weeks[stage].step.schedule.longestRun
+        let next = weeks[stage + 1].step.schedule
+        let cap = from + (next.longestRun - from) / 2 / 30 * 30
+        let blocks = next.blocks.map { block -> Block in
+            guard case let .runWalk(rounds, run, walk) = block else { return block }
+            return .runWalk(rounds: rounds, run: min(run, cap), walk: walk)
         }
-        return Schedule(name: "Taste of week \(stage + 2)", warmUp: week.warmUp, blocks: blocks, coolDown: week.coolDown)
+        return Schedule(name: "Half step to week \(stage + 2)", warmUp: next.warmUp, blocks: blocks, coolDown: next.coolDown)
     }
 
-    /// Whether `schedule` is the taste of plan week `stage`. Judged on the blocks only, so another
-    /// warm-up or cool-down still counts.
-    public static func isTaste(_ schedule: Schedule, stage: Int?) -> Bool {
-        guard let stage, let taste = taste(of: stage) else { return false }
-        return schedule.blocks == taste.blocks
+    /// Whether `schedule` is the half step after week `stage`. Judged on the blocks only.
+    public static func isHalfStep(_ schedule: Schedule, stage: Int?) -> Bool {
+        guard let stage, let half = halfStep(after: stage) else { return false }
+        return schedule.blocks == half.blocks
     }
 
-    private static func stage(_ week: Int, run: Int, walk: Int, rounds: Int, _ focus: String) -> Stage {
-        Stage(week: week,
-              schedule: Schedule(name: "Week \(week)", warmUp: 300, run: run, walk: walk, rounds: rounds, coolDown: 300),
-              focus: focus)
+    // MARK: Order
+
+    static func order(_ position: Position) -> Int { position.stage * sessionsPerStage + position.slot - 1 }
+
+    /// What follows week `stage`'s Easy: next week's first session, or in week 10 the goal run.
+    static func afterEasy(_ stage: Int) -> Position {
+        let week = weeks[stage]
+        if week.easySlot < week.sessions.count { return Position(stage: stage, slot: week.easySlot + 1) }
+        return stage < lastStage ? Position(stage: stage + 1, slot: 1) : Position(stage: stage, slot: week.stepSlot)
+    }
+
+    /// The session before `position`, skipping Easies (the gap rule's repeat); nil at the very start.
+    static func previous(_ position: Position) -> Position? {
+        let week = weeks[position.stage]
+        if let slot = (1..<max(1, position.slot)).reversed().first(where: { week.session($0).role != .easy }) {
+            return Position(stage: position.stage, slot: slot)
+        }
+        guard position.stage > 0 else { return nil }
+        return Position(stage: position.stage - 1, slot: weeks[position.stage - 1].stepSlot)
+    }
+
+    // MARK: Complaints (T6)
+
+    /// Where a complaint score of 4 or more after a session sends the runner (Isala): a recovery Easy picked by
+    /// role and week, or week 1 from 7. Never before week 1. nil below 4 (3 repeats the session).
+    /// - Parameter role: the session's role; a manual run counts as a Settle.
+    static func afterComplaint(_ score: Int, role: SessionRole, stage: Int) -> Position? {
+        guard score >= 4 else { return nil }
+        guard score < 7 else { return Position(stage: 0, slot: 1) }
+        let back = (role == .settle ? 1 : 0) + (score >= 5 ? 1 : 0)
+        let week = max(0, stage - back)
+        return Position(stage: week, slot: weeks[week].easySlot)
+    }
+
+    // MARK: Migration (T5)
+
+    /// The place on the 10-week plan of a session from the 8-week plan: the session with the same intervals,
+    /// else the Settle of the week it matches (`level(of:)`), at least week 1. Never an Easy: old weeks ran the
+    /// same session three times, and three Easies in a row would read as step-ups kept off (T7).
+    static func migrate(schedule: Schedule, stage: Int) -> Position {
+        for (index, week) in weeks.enumerated() {
+            if let slot = week.sessions.firstIndex(where: { $0.role != .easy && $0.schedule.blocks == schedule.blocks }) {
+                return Position(stage: index, slot: slot + 1)
+            }
+        }
+        return Position(stage: level(of: schedule) ?? 0, slot: 1)
+    }
+
+    // MARK: Building the table
+
+    private static func even(_ rounds: Int, _ run: Int, _ walk: Int) -> [Block] {
+        [.runWalk(rounds: rounds, run: run * 60, walk: walk * 60)]
+    }
+
+    /// Single runs with walks between them; one walk for all, or one per gap. The last block keeps a walk
+    /// for extra rounds (none is planned after the last run).
+    private static func ladder(_ runs: [Int], walks: [Int]) -> [Block] {
+        runs.enumerated().map { index, run in
+            .runWalk(rounds: 1, run: run * 60, walk: (index < walks.count ? walks[index] : walks.last ?? 0) * 60)
+        }
+    }
+
+    private static func nonStop(_ minutes: Int) -> [Block] { [.runWalk(rounds: 1, run: minutes * 60, walk: 0)] }
+
+    private static func session(_ week: Int, _ role: SessionRole, _ blocks: [Block]) -> PlanSession {
+        PlanSession(role: role, schedule: Schedule(name: "Week \(week) \(role.title)", warmUp: 300, blocks: blocks, coolDown: 300))
+    }
+
+    private static func stage(_ week: Int, _ focus: String, settle: [Block], stretch: [Block], easy: [Block]) -> Stage {
+        Stage(week: week, focus: focus, sessions: [
+            session(week, .settle, settle), session(week, .stretch, stretch), session(week, .easy, easy),
+        ])
+    }
+}
+
+/// T3: the Easy after a Stretch (or test) is optional. A run started within 3 days of the Stretch (with
+/// `DayCount`'s grace: until 76 h after it started) is the Easy; after that the plan runs `next` instead:
+/// next week's first session, or the Stretch again after a hard one. No skip button: running or not decides
+/// it (Dirk, 2026-12-19). Shared by phone and watch.
+public struct OptionalEasy: Codable, Hashable, Sendable {
+    public static let days = 3
+    /// Until when a run is the Easy.
+    public var until: Date
+    /// What a later run runs instead.
+    public var next: ActivePlan
+
+    public init(until: Date, next: ActivePlan) {
+        self.until = until
+        self.next = next
+    }
+
+    /// The Easy drops when it wasn't run in time.
+    public func drops(now: Date) -> Bool { now >= until }
+
+    /// What comes after the window: "on to week 4", "on to the goal run", "the Stretch again".
+    public var afterward: String {
+        next.sessionInStage == 1 ? "on to week \((next.stageIndex ?? 0) + 1)"
+            : next.role == .goal ? "on to the goal run" : "the \(next.role?.title ?? "Stretch") again"
+    }
+
+    public var reason: String {
+        "More than \(Self.days) days since the Stretch, so the optional Easy drops: \(afterward)."
     }
 }
 
@@ -84,19 +289,22 @@ public enum ProgressionPlan {
 public struct SessionOutcome: Hashable, Sendable {
     public var date: Date
     public var stageIndex: Int?
-    /// Which session of its week the watch ran. Places a rerun of a lower week (H13); nil in old records.
+    /// Which session of its week the watch ran (the role's slot). Places every planned run (H13, T2).
     public var sessionInStage: Int?
     public var completedPlannedRounds: Bool
     public var checkIn: CheckIn?
     /// Notable deviations from the schedule, as found by `RunAnalysis`.
     public var deviations: Set<Deviation.Kind>
-    /// The schedule that was run: places manual sessions on the plan, and tells a taste from a normal session.
+    /// The schedule that was run: places manual sessions on the plan, and tells a half step from a normal session.
     public var schedule: Schedule?
-    /// Actual seconds of each planned run (exercise never counts). For the early step-up and the taste (M8).
+    /// Actual seconds of each planned run (exercise never counts). For the early step-up.
     public var runs: [Int]
+    /// T13: the watch saw the run block finish without a pause, skip or early end. nil when unknown.
+    public var ranWhole: Bool?
 
     public init(date: Date, stageIndex: Int?, sessionInStage: Int? = nil, completedPlannedRounds: Bool,
-                checkIn: CheckIn?, deviations: Set<Deviation.Kind> = [], schedule: Schedule? = nil, runs: [Int] = []) {
+                checkIn: CheckIn?, deviations: Set<Deviation.Kind> = [], schedule: Schedule? = nil, runs: [Int] = [],
+                ranWhole: Bool? = nil) {
         self.date = date
         self.stageIndex = stageIndex
         self.sessionInStage = sessionInStage
@@ -105,6 +313,7 @@ public struct SessionOutcome: Hashable, Sendable {
         self.deviations = deviations
         self.schedule = schedule
         self.runs = runs
+        self.ranWhole = ranWhole
     }
 
     public init(_ record: SessionRecord, checkIn: CheckIn?) {
@@ -113,30 +322,36 @@ public struct SessionOutcome: Hashable, Sendable {
             .filter { $0.kind == .run && $0.round <= planned }.map(\.actual)
         self.init(date: record.startedAt, stageIndex: record.stageIndex, sessionInStage: record.sessionInStage,
                   completedPlannedRounds: record.completedPlannedRounds, checkIn: checkIn,
-                  deviations: Set(RunAnalysis.deviations(in: record).map(\.kind)), schedule: record.schedule, runs: runs)
+                  deviations: Set(RunAnalysis.deviations(in: record).map(\.kind)), schedule: record.schedule, runs: runs,
+                  ranWhole: record.ranWhole)
     }
 
-    /// A planned session that ran the taste of its week (M8).
-    public var isTaste: Bool { schedule.map { ProgressionPlan.isTaste($0, stage: stageIndex) } ?? false }
+    /// The role of the session that ran; nil for a manual run.
+    public var role: SessionRole? { ProgressionPlan.role(of: schedule, stage: stageIndex, slot: sessionInStage) }
 
-    /// Completed, comfortable, not Tough, nothing sore.
+    /// T6: complaints after the run (1 without a check-in).
+    var complaint: Int { checkIn?.complaintScore ?? 1 }
+
+    /// Completed, comfortable, not Tough, no complaints worth repeating for.
     var wentWell: Bool {
         guard completedPlannedRounds else { return false }
         guard let checkIn else { return true }
-        return checkIn.feeling != .tough && checkIn.comfortable && checkIn.knee == .none
+        return checkIn.feeling != .tough && checkIn.comfortable && checkIn.complaintScore <= Complaint.goOn
     }
+
+    /// T13: a test passed when it was run whole, out of breath too: the runner's answer, else what the watch saw.
+    var passedTest: Bool { checkIn?.testPassed ?? ranWhole ?? completedPlannedRounds }
 
     /// At least `ProgressionPlan.blocksNeeded` of the planned runs lasted `length` or more.
-    func reached(_ length: Int, stage: Int) -> Bool {
-        let rounds = schedule?.rounds ?? ProgressionPlan.fiveK[stage].schedule.rounds
-        return runs.filter { $0 >= length }.count >= ProgressionPlan.blocksNeeded(rounds: rounds)
+    func reached(_ length: Int) -> Bool {
+        runs.filter { $0 >= length }.count >= ProgressionPlan.blocksNeeded(rounds: max(runs.count, schedule?.rounds ?? 1))
     }
 
-    /// A manual run that went well enough to pull the plan up: checked in, completed, comfortable,
-    /// not tough, nothing sore. Its plan week, if it has one.
+    /// A manual run that went well enough to count on the plan: checked in, completed, comfortable, not tough,
+    /// no complaints. Its plan week, if it has one.
     var manualLevelEarned: Int? {
         guard stageIndex == nil, completedPlannedRounds, let checkIn, checkIn.feeling != .tough,
-              checkIn.comfortable, checkIn.knee == .none, let schedule else { return nil }
+              checkIn.comfortable, checkIn.complaintScore <= Complaint.goOn, let schedule else { return nil }
         return ProgressionPlan.level(of: schedule)
     }
 
@@ -150,16 +365,20 @@ public enum Decision: String, Codable, Sendable {
     case start, proceed, advance, repeatSession, stepBack, repeatAfterGap, stepBackAfterGap, maintain
     /// Walk breaks keep running long: offered, never applied automatically.
     case stepBackStructural
-    /// Runs extended because they felt good: step up after two sessions instead of three. Offered only.
+    /// A Stretch run long because it felt good: next week's Stretch now. Offered only.
     case advanceEarly
     /// A good manual run above the plan pulls it up one week, never past the manual run's own level.
     case advanceFromManual
-    /// "Taste of next week" (M8): offered only, the normal plan stays the fallback.
+    /// Retired with M8's taste (T7). Kept so stored plans and infos from before still decode; never decided.
     case taste
-    /// J3: an open injury note holds the step-up; the last session of the week comes again.
+    /// J3: an open injury note holds the step-up; the session just run comes again.
     case holdForInjury
     /// J4: a good run less than 48 h (44 with grace) after the previous one doesn't count toward stepping up.
     case restFirst
+    /// T7: the step-up was kept off twice: a half step, offered only (Try it / Stay steady).
+    case halfStep
+    /// T3: the optional Easy dropped (skipped, or more than 3 days after the Stretch). Applied without asking.
+    case easySkipped
 
     public var title: String {
         switch self {
@@ -177,15 +396,18 @@ public enum Decision: String, Codable, Sendable {
         case .taste: "A taste"
         case .holdForInjury: "Let it settle"
         case .restFirst: "Rest first"
+        case .halfStep: "Half step"
+        case .easySkipped: "Moving on"
         }
     }
 
-    /// The decision as watches before J3/J4 understand it (`PlanInfo`): they drop the whole info on an
+    /// The decision as watches before J3/J4/T understand it (`PlanInfo`): they drop the whole info on an
     /// unknown value. Each maps to one that gives the same gap handling.
     public var wire: Decision {
         switch self {
-        case .holdForInjury: .maintain
+        case .holdForInjury, .halfStep: .maintain
         case .restFirst: .repeatSession
+        case .easySkipped: .advance
         default: self
         }
     }
@@ -196,22 +418,55 @@ public struct Suggestion: Hashable, Sendable {
     public var sessionInStage: Int
     public var decision: Decision
     public var reason: String
-    /// What "Keep mine" / "Stay steady" applies instead: the normal plan. Only set for offers with a
-    /// fallback (`.stepBackStructural`, `.advanceEarly`).
-    public var alternative: ActivePlan? = nil
-    public var schedule: Schedule {
-        if decision == .taste, let taste = ProgressionPlan.taste(of: stageIndex) { return taste }
-        return ProgressionPlan.fiveK[stageIndex].schedule
-    }
-    public var stage: Stage { ProgressionPlan.fiveK[stageIndex] }
+    /// T3: the next session is an optional Easy: until when, and what runs instead.
+    public var optionalEasy: OptionalEasy?
+    /// The normal plan behind an offer (`.stepBackStructural`, `.advanceEarly`, `.halfStep`): what
+    /// "Keep mine" / "Stay steady" applies, and what ignoring the card means. Stored in an array so the
+    /// struct can hold one of its own kind.
+    private var fallbackStorage: [Suggestion] = []
 
-    /// Where the runner stands. An early step-up or a taste is only an offer (staying steady is the
+    public init(stageIndex: Int, sessionInStage: Int, decision: Decision, reason: String,
+                optionalEasy: OptionalEasy? = nil) {
+        self.stageIndex = stageIndex
+        self.sessionInStage = sessionInStage
+        self.decision = decision
+        self.reason = reason
+        self.optionalEasy = optionalEasy
+    }
+
+    init(_ position: Position, decision: Decision, reason: String, optionalEasy: OptionalEasy? = nil) {
+        self.init(stageIndex: position.stage, sessionInStage: position.slot, decision: decision, reason: reason,
+                  optionalEasy: optionalEasy)
+    }
+
+    public var fallback: Suggestion? {
+        get { fallbackStorage.first }
+        set { fallbackStorage = newValue.map { [$0] } ?? [] }
+    }
+
+    /// What "Keep mine" / "Stay steady" applies instead: the normal plan. Only set for offers.
+    public var alternative: ActivePlan? { fallback.map(ActivePlan.init) }
+
+    public var role: SessionRole { decision == .halfStep ? .halfStep : ProgressionPlan.session(stage: stageIndex, slot: sessionInStage).role }
+
+    public var schedule: Schedule {
+        if decision == .halfStep, let half = ProgressionPlan.halfStep(after: stageIndex) { return half }
+        return ProgressionPlan.session(stage: stageIndex, slot: sessionInStage).schedule
+    }
+
+    public var stage: Stage { ProgressionPlan.weeks[min(max(0, stageIndex), ProgressionPlan.lastStage)] }
+
+    /// Where the runner stands. An early step-up or a half step is only an offer (staying steady is the
     /// default), so it doesn't move them until they try it.
     public var position: Suggestion {
-        guard decision == .advanceEarly || decision == .taste, let stay = alternative, let stage = stay.stageIndex
-        else { return self }
-        return Suggestion(stageIndex: stage, sessionInStage: stay.sessionInStage ?? 1, decision: .proceed, reason: reason)
+        guard decision == .advanceEarly || decision == .halfStep, var stay = fallback else { return self }
+        stay.reason = reason
+        return stay
     }
+
+    /// What applies when the card is ignored: the fallback of an offer, else this. The watch on its own (T4)
+    /// can't offer anything, so it runs this.
+    public var whenIgnored: Suggestion { fallback ?? self }
 }
 
 /// Tunable thresholds for the rule layer.
@@ -225,9 +480,8 @@ public struct ProgressionPolicy: Sendable {
     /// Structural walking: a walk extended in `structuralCount` of the last `structuralWindow` planned sessions.
     public var structuralWindow = 5
     public var structuralCount = 3
-    /// Early step-up: runs extended with "Felt good" in `earlyCount` of the last `earlyWindow` planned sessions.
+    /// Early step-up: no soreness, discomfort or Tough in the last `earlyWindow` sessions of the plan.
     public var earlyWindow = 3
-    public var earlyCount = 2
     /// No early step-up within this many days of a step-back or of a hard run right after an early step-up.
     public var earlyCooldownDays = 14
 
@@ -236,18 +490,23 @@ public struct ProgressionPolicy: Sendable {
 }
 
 /// Deterministic hold / repeat / step-back logic. The language model never decides any of this.
+///
+/// The fold places every planned run where the watch ran it (the record's week and session), then moves on by
+/// that session's role (T2): a good Settle → the Stretch; a good Stretch or a passed test → the optional Easy,
+/// then next week; a hard Settle → the Settle again; a hard Stretch or a test "not yet" → an Easy, then the
+/// step again; an Easy (whatever it felt like) → next week. Complaints of 3 or more come first (T6).
 public enum ProgressionRules {
     /// - Parameters:
     ///   - structuralDeclinedAt: when the runner last declined a structural step-back;
     ///     only later sessions count toward a new pattern.
-    ///   - hasOpenInjury: an open injury note blocks an early step-up and holds the regular one (J3). It can
+    ///   - hasOpenInjury: an open injury note holds any step-up and makes the Easy compulsory (J3). It can
     ///     only make the plan more careful.
     public static func suggestion(
         history: [SessionOutcome], now: Date, policy: ProgressionPolicy = .standard,
         structuralDeclinedAt: Date? = nil, hasOpenInjury: Bool = false
     ) -> Suggestion {
-        let plan = ProgressionPlan.fiveK
-        let lastStage = plan.count - 1
+        let plan = ProgressionPlan.weeks
+        let lastStage = ProgressionPlan.lastStage
         let sessions = history.sorted { $0.date < $1.date }
 
         let notStarted = Suggestion(stageIndex: 0, sessionInStage: 1, decision: .start,
@@ -257,13 +516,17 @@ public enum ProgressionRules {
         // Only a planned session, or a manual one that steps the plan up, starts the plan.
         var started = sessions.contains { $0.stageIndex != nil }
 
-        // Fold the history into (stage, sessions banked at that stage).
-        // Manual sessions never bank progress. They count for pain, and a good one above the plan
-        // moves it up one week at a time, never past its own level.
-        var stage = 0
-        var banked = 0
+        var pos = Position(stage: 0, slot: 1)
         var decision = Decision.start
         var reason = ""
+        // After a hard Stretch (or a test "not yet"): the step to run again once the Easy is done.
+        var retry: Int?
+        // `pos` is an Easy that isn't optional: a complaint sent the runner there (T6).
+        var recovery = false
+        // Start of the step run that made `pos` an optional Easy, for its 3-day window (T3).
+        var easyFrom: Date?
+        // The session the latest step up left, while that step up stands: the injury hold goes back to it (J3).
+        var stepUpFrom: Position?
         // Planned sessions since the last step-back, for the structural walking rule.
         var sinceStepBack: [SessionOutcome] = []
         // For the early step-up cooldowns and limits.
@@ -271,12 +534,17 @@ public enum ProgressionRules {
         var lastHardAfterEarly: Date?
         var weeksLeftEarly: Set<Int> = []
         // Sessions of the plan's weeks with the week they counted in: planned ones, and good manual runs at
-        // the plan's level (M8b). For the early step-up and the taste.
+        // the plan's level (M8b). For the early step-up.
         var weekSessions: [(outcome: SessionOutcome, stage: Int)] = []
-        // Step-ups to the next week the runner kept off ("Keep mine"), in a row, and for which week (M8 (b)).
+        // Step-ups to the next week the runner kept off ("Keep mine"), in a row, and for which week (T7).
         var declined = (week: -1, count: 0)
-        // Where the runner stood before the latest step-up, for the injury hold (J3).
-        var beforeStepUp = (stage: 0, banked: 0)
+
+        func set(_ position: Position, _ newDecision: Decision, _ newReason: String, stepUp: Bool = false, from: Position? = nil) {
+            stepUpFrom = stepUp ? from : nil
+            pos = position
+            decision = newDecision
+            reason = newReason
+        }
 
         /// J4: whether `outcome` started a full rest after the run before it (any kind of run, start to start).
         /// Without it a good run doesn't count toward stepping up.
@@ -289,207 +557,230 @@ public enum ProgressionRules {
             return false
         }
 
-        /// A good session of the current week: bank it, and step up after three.
-        func bank(_ outcome: SessionOutcome, after previous: Date?) {
-            guard rested(outcome, after: previous) else { return }
-            banked += 1
-            if banked >= ProgressionPlan.sessionsPerStage {
-                if stage < lastStage {
-                    beforeStepUp = (stage, banked)
-                    stage += 1
-                    banked = 0
-                    decision = .advance
-                    reason = "Three comfortable sessions done. Time for a small step up."
-                } else {
-                    banked = ProgressionPlan.sessionsPerStage - 1
-                    decision = .maintain
-                    reason = "You're running 30 minutes non-stop. Keep it steady and enjoy it."
+        /// A session at `ran` with its role, complaints 2 or less: where it leads.
+        func progress(_ outcome: SessionOutcome, at ran: Position, role: SessionRole, previous: Date?) {
+            let week = plan[ran.stage]
+            switch role {
+            case .settle:
+                guard outcome.wentWell else {
+                    easyFrom = nil
+                    let tough = outcome.checkIn.map { $0.feeling == .tough || !$0.comfortable } ?? false
+                    set(ran, .repeatSession, tough ? "That one felt hard. Repeating it lets your body catch up."
+                        : "You stopped before the planned rounds, so this session comes around again.")
+                    return
                 }
-            } else {
-                decision = .proceed
-                reason = "Comfortable session. Same intervals again to let them settle."
+                guard rested(outcome, after: previous) else { easyFrom = nil; set(ran, decision, reason); return }
+                let next = Position(stage: ran.stage, slot: week.stepSlot)
+                set(next, .proceed, "Settle done, nice and steady. Next: this week's \(week.step.role.title.lowercased()), "
+                    + "\(week.step.schedule.summary).", stepUp: true, from: ran)
+            case .easy:
+                let target = retry.map { Position(stage: ran.stage, slot: $0) } ?? ProgressionPlan.afterEasy(ran.stage)
+                let again = retry != nil
+                (retry, recovery, easyFrom) = (nil, false, nil)
+                if target.stage > ran.stage {
+                    set(target, .advance, "Week \(ran.stage + 1) done. On to week \(target.stage + 1): "
+                        + "\(plan[target.stage].focus.lowercased()).", stepUp: true, from: ran)
+                } else if again {
+                    set(target, .proceed, "Easy done. Now the \(ProgressionPlan.session(target).role.title.lowercased()) "
+                        + "again, with fresh legs.", stepUp: true, from: ran)
+                } else {
+                    set(target, .proceed, "Easy done. Next: the goal run, 30 minutes non-stop.", stepUp: true, from: ran)
+                }
+            case .stretch, .test, .goal, .halfStep:
+                let passed = role.isTest ? outcome.passedTest : outcome.wentWell
+                guard passed else {
+                    // Not yet: an Easy first, then the step again. After a half step the step up is offered again.
+                    let easy = Position(stage: ran.stage, slot: week.easySlot)
+                    let tough = outcome.checkIn.map { $0.feeling == .tough || !$0.comfortable } ?? false
+                    set(easy, .repeatSession, role.isTest
+                        ? "Not yet, and that's fine: it's a big step. An Easy run first, then the \(role.title.lowercased()) again."
+                        : tough ? "That \(role.title.lowercased()) felt hard. An Easy run first, then try it again."
+                        : "You stopped before the end. An Easy run first, then the \(role.title.lowercased()) again.")
+                    retry = role == .halfStep ? nil : ran.slot
+                    recovery = false
+                    easyFrom = outcome.date
+                    return
+                }
+                guard rested(outcome, after: previous) else { easyFrom = nil; set(ran, decision, reason); return }
+                switch role {
+                case .goal:
+                    easyFrom = nil
+                    set(ran, .maintain, "30 minutes non-stop. You did it! Keep running it, steady and easy, and enjoy it.")
+                case .halfStep:
+                    easyFrom = nil
+                    set(Position(stage: ran.stage + 1, slot: 1), .advance,
+                        "The half step went well. Time to step up to week \(ran.stage + 2).", stepUp: true, from: ran)
+                default:
+                    let then = ran.stage < lastStage ? "start week \(ran.stage + 2)" : "go on to the goal run"
+                    set(Position(stage: ran.stage, slot: week.easySlot), .proceed, (role == .test
+                        ? "Test passed: 15 minutes non-stop! " : "Stretch done! ")
+                        + "An Easy run next if you like, within \(OptionalEasy.days) days. Run later, and you \(then).")
+                    retry = nil
+                    recovery = false
+                    easyFrom = outcome.date
+                }
             }
         }
 
         for (index, outcome) in sessions.enumerated() {
             let previous = index > 0 ? sessions[index - 1].date : nil
             var isFirstAfterEarly = false
-            if let s = outcome.stageIndex, s != stage {
-                // The session of that week the watch ran says where in it the runner was (H13): a later
-                // session of a lower week is no step-back but a step-up kept off ("Keep mine") or a gap repeat.
-                let resumed = min(max(0, (outcome.sessionInStage ?? 1) - 1), ProgressionPlan.sessionsPerStage - 1)
-                // A lower week from its first session means a step-back was applied (gap or accepted offer).
-                if s < stage, resumed == 0 { sinceStepBack = []; lastStepBack = outcome.date; declined = (-1, 0) }
-                // The week below right after a step-up: the runner kept that step-up off.
-                if s == stage - 1, resumed > 0, decision == .advance {
-                    declined = declined.week == s ? (s, declined.count + 1) : (s, 1)
+            if let s = outcome.stageIndex {
+                let stage = min(max(0, s), lastStage)
+                let ran = Position(stage: stage, slot: min(max(1, outcome.sessionInStage ?? 1), plan[stage].sessions.count))
+                let expected = pos
+                // The watch dropped an optional Easy (skipped, or too late): no deviation (T3).
+                let skipped = easyFrom != nil && !recovery && expected.slot == plan[expected.stage].easySlot
+                    && ran == (retry.map { Position(stage: expected.stage, slot: $0) } ?? ProgressionPlan.afterEasy(expected.stage))
+                if ran != expected, !skipped, outcome.role != .halfStep {
+                    // A lower week from its first session means a step-back was applied (gap or accepted offer).
+                    if ran.stage < expected.stage, ran.slot == 1 { sinceStepBack = []; lastStepBack = outcome.date; declined = (-1, 0) }
+                    // The week below right after a step-up: the runner kept that step-up off (or a gap repeat).
+                    if ran.stage == expected.stage - 1, ran.slot > 1, decision == .advance {
+                        declined = declined.week == ran.stage ? (ran.stage, declined.count + 1) : (ran.stage, 1)
+                    }
+                    // Further on than the plan: an accepted early step-up.
+                    if ProgressionPlan.order(ran) > ProgressionPlan.order(expected) {
+                        weeksLeftEarly.insert(expected.stage)
+                        isFirstAfterEarly = true
+                    }
                 }
-                // A higher one means an accepted early step-up: the fold advances on its own after three.
-                if s > stage { weeksLeftEarly.insert(stage); isFirstAfterEarly = true }
-                stage = min(max(0, s), lastStage)
-                banked = resumed
-            }
-            if outcome.stageIndex != nil {
+                if ran != expected { (retry, recovery) = (skipped ? retry : nil, false) }
+                if ran != expected, !skipped { easyFrom = nil }
+                pos = ran
                 sinceStepBack.append(outcome)
                 weekSessions.append((outcome, stage))
             }
             let isManual = outcome.stageIndex == nil
-            let check = outcome.checkIn
-            if isFirstAfterEarly, let check, check.feeling == .tough || !check.comfortable || check.knee != .none {
+            let complaint = outcome.complaint
+            if isFirstAfterEarly, let check = outcome.checkIn,
+               check.feeling == .tough || !check.comfortable || check.complaintScore > Complaint.goOn {
                 lastHardAfterEarly = outcome.date
             }
-            if check?.knee == .painful {
-                stage = max(0, stage - 1)
-                banked = 0
-                sinceStepBack = []
-                lastStepBack = outcome.date
-                declined = (-1, 0)
-                decision = .stepBack
-                reason = "You reported pain, so the next session is an easier one. Pain is a signal to back off, not push through."
-            } else if check?.knee == .mild {
-                decision = .repeatSession
-                reason = "A little soreness: repeat this session until it feels fine before adding more."
+
+            if complaint >= 3 {
+                // T6: complaints come first, also after a manual run (as a Settle at the plan's week).
+                let role = isManual ? .settle : outcome.role ?? .settle
+                easyFrom = nil
+                if let target = ProgressionPlan.afterComplaint(complaint, role: role, stage: pos.stage) {
+                    sinceStepBack = []
+                    lastStepBack = outcome.date
+                    declined = (-1, 0)
+                    retry = nil
+                    recovery = ProgressionPlan.session(target).role == .easy
+                    set(target, .stepBack, complaint >= 7
+                        ? "Complaints of \(complaint) out of 10: back to week 1 to rebuild. Easy does it, and see a "
+                            + "professional if it doesn't settle."
+                        : "Complaints of \(complaint) out of 10, so the next run is week \(target.stage + 1)'s Easy. "
+                            + "Back off now, build up again once it's settled.")
+                } else {
+                    if role == .easy { recovery = true }
+                    set(pos, .repeatSession, "Some complaints (3 out of 10): the same session again until it feels fine.")
+                }
             } else if isManual {
-                // Below the plan: ignored. At its level: a session of the week (M8b). Above: one week up.
-                guard let level = outcome.manualLevelEarned, level >= stage else { continue }
-                if level == stage, started {
-                    weekSessions.append((outcome, stage))
-                    bank(outcome, after: previous)
+                // Below the plan: ignored. At its level: the plan's Settle, Stretch or Easy, run instead (M8b);
+                // never a test or a recovery Easy. Above: one week up.
+                guard let level = outcome.manualLevelEarned, level >= pos.stage else { continue }
+                if level == pos.stage, started {
+                    let role = ProgressionPlan.session(pos).role
+                    guard role == .settle || role == .stretch || role == .easy, !recovery else { continue }
+                    weekSessions.append((outcome, pos.stage))
+                    progress(outcome, at: pos, role: role, previous: previous)
                     continue
                 }
-                guard level > stage, !started || rested(outcome, after: previous) else { continue }
-                beforeStepUp = (stage, banked)
-                stage += 1
-                banked = 0
+                guard level > pos.stage, pos.stage < lastStage, !started || rested(outcome, after: previous) else { continue }
                 started = true
-                decision = .advanceFromManual
-                reason = "Your own \(outcome.schedule?.summary ?? "schedule") went well, so the plan moves up "
-                    + "a week. Step by step, until it meets the level you ran."
-            } else if outcome.isTaste {
-                // A good taste offers the normal step-up; a hard one keeps the week, no step-back (M8).
-                if outcome.wentWell, stage < lastStage {
-                    // Without a full rest before it (J4), the week stays (`rested` gives the reason).
-                    guard rested(outcome, after: previous) else { continue }
-                    beforeStepUp = (stage, banked)
-                    stage += 1
-                    banked = 0
-                    decision = .advance
-                    reason = "The taste of week \(stage + 1) went well. Time to step up to it."
-                } else {
-                    decision = .maintain
-                    reason = "The taste was a big step. Stay with week \(stage + 1) for now; there's no rush."
-                }
-            } else if check?.feeling == .tough || check?.comfortable == false {
-                decision = .repeatSession
-                reason = "That one felt hard. Repeating it lets your body catch up."
-            } else if !outcome.completedPlannedRounds {
-                decision = .repeatSession
-                reason = "You stopped before the planned rounds, so this session comes around again."
+                (retry, recovery, easyFrom) = (nil, false, nil)
+                set(Position(stage: pos.stage + 1, slot: 1), .advanceFromManual,
+                    "Your own \(outcome.schedule?.summary ?? "schedule") went well, so the plan moves up a week. "
+                        + "Step by step, until it meets the level you ran.", stepUp: true, from: pos)
             } else {
-                bank(outcome, after: previous)
+                progress(outcome, at: pos, role: outcome.role ?? .settle, previous: previous)
             }
         }
 
         guard started else { return notStarted }
 
-        // Gap handling, measured from the last session of any kind (shared with the watch).
-        let gapDays = GapRule.days(since: last.date, now: now)
-        if let gap = GapRule.apply(stage: stage, banked: banked, decision: decision, gapDays: gapDays, policy: policy) {
-            (stage, banked, decision, reason) = gap
+        // T3: an Easy right after the step run that led to it is optional, unless something is sore.
+        var optionalEasy: OptionalEasy?
+        if let from = easyFrom, from == last.date, !recovery, !hasOpenInjury, pos.slot == plan[pos.stage].easySlot {
+            let next = retry.map { Position(stage: pos.stage, slot: $0) } ?? ProgressionPlan.afterEasy(pos.stage)
+            optionalEasy = OptionalEasy(until: DayCount.within(OptionalEasy.days, after: from),
+                                        next: ActivePlan(Suggestion(next, decision: .easySkipped, reason: "")))
         }
 
-        // J3: an open injury note holds any step-up the fold took: the week stays, its last session comes again.
-        // Checked after the gap handling, which already undoes a step-up after a long break.
-        if hasOpenInjury, decision == .advance || decision == .advanceFromManual {
-            stage = beforeStepUp.stage
-            banked = min(beforeStepUp.banked, ProgressionPlan.sessionsPerStage - 1)
-            decision = .holdForInjury
-            reason = "You mentioned something sore, so the plan stays with week \(stage + 1) for now. The step up "
-                + "waits until that has settled; staying steady is the careful choice."
+        // J3: an open injury note holds the latest step up: the session just run comes again.
+        if hasOpenInjury, let from = stepUpFrom {
+            let role = ProgressionPlan.session(from).role
+            set(from, .holdForInjury, "You mentioned something sore, so the plan stays with week \(from.stage + 1)'s "
+                + "\(role.title.lowercased()) for now. The step up waits until that has settled; staying steady is the careful choice.")
         }
+
+        // T3: the optional Easy drops after its window (shared with the watch: `GapRule.adjust`).
+        if let easy = optionalEasy, easy.drops(now: now), let stage = easy.next.stageIndex {
+            set(Position(stage: stage, slot: easy.next.sessionInStage ?? 1), .easySkipped, easy.reason)
+            optionalEasy = nil
+        }
+
+        // Gap handling, measured from the last session of any kind (shared with the watch).
+        let gapDays = GapRule.days(since: last.date, now: now)
+        if let gap = GapRule.apply(stage: pos.stage, slot: pos.slot, decision: decision, gapDays: gapDays, policy: policy) {
+            set(Position(stage: gap.stage, slot: gap.slot), gap.decision, gap.reason)
+            optionalEasy = nil
+        }
+
+        let normal = Suggestion(pos, decision: decision, reason: reason, optionalEasy: optionalEasy)
 
         // Walk breaks that keep running long: offer the week below the one actually run,
         // unless pain or a gap already steps back. Declining falls back to the normal plan.
         if let declined = structuralDeclinedAt { sinceStepBack.removeAll { $0.date <= declined } }
-        let ranWeek = min(stage, sessions.last(where: { $0.stageIndex != nil })?.stageIndex ?? 0)
+        let ranWeek = min(pos.stage, sessions.last(where: { $0.stageIndex != nil })?.stageIndex ?? 0)
         if ranWeek > 0, decision != .stepBack, decision != .stepBackAfterGap,
            let (hits, window) = StructuralWalking.pattern(sinceStepBack, policy: policy) {
-            let normal = Suggestion(stageIndex: stage, sessionInStage: banked + 1, decision: decision, reason: reason)
             let runs = hits == window ? "in your last \(hits) runs" : "in \(hits) of your last \(window) runs"
             var offer = Suggestion(
                 stageIndex: ranWeek - 1, sessionInStage: 1, decision: .stepBackStructural,
                 reason: "Your walk breaks ran long \(runs). A week back lets the running catch up. "
-                    + "Prefer to carry on with week \(stage + 1)? Tap Keep mine.")
-            offer.alternative = ActivePlan(normal)
+                    + "Prefer to carry on with week \(pos.stage + 1)? Tap Keep mine.")
+            offer.fallback = normal
             return offer
         }
 
-        // Two comfortable runs that went long because they felt good: offer the next week now.
-        // Checked after the gap handling, so a gap undoes it just like a normal step-up.
+        // A Stretch that went long because it felt good, as long as next week's: offer next week's Stretch now,
+        // instead of the Easy and next week's Settle. Never into the test week or the last week.
         let cooldownStart = now.addingTimeInterval(-Double(policy.earlyCooldownDays) * 86_400)
-        if decision == .proceed, banked == ProgressionPlan.sessionsPerStage - 1, stage + 1 < lastStage,
-           !hasOpenInjury, !weeksLeftEarly.contains(stage),
+        if decision == .proceed, optionalEasy != nil, !hasOpenInjury, pos.stage + 1 < lastStage,
+           plan[pos.stage + 1].step.role == .stretch, !weeksLeftEarly.contains(pos.stage),
+           let latest = weekSessions.last, latest.outcome.date == last.date, latest.outcome.role == .stretch,
+           latest.stage == pos.stage,
            (lastStepBack ?? .distantPast) < cooldownStart, (lastHardAfterEarly ?? .distantPast) < cooldownStart,
-           EarlyStepUp.isReady(weekSessions.suffix(policy.earlyWindow), policy: policy) {
+           EarlyStepUp.isReady(latest, window: weekSessions.suffix(policy.earlyWindow)) {
+            let next = plan[pos.stage + 1]
             var offer = Suggestion(
-                stageIndex: stage + 1, sessionInStage: 1, decision: .advanceEarly,
-                reason: "You kept running because it felt good, and nothing hurt. You could start week \(stage + 2) now, "
-                    + "or stay steady and finish week \(stage + 1) first.")
-            offer.alternative = ActivePlan(Suggestion(stageIndex: stage, sessionInStage: banked + 1,
-                                                      decision: decision, reason: reason))
+                stageIndex: pos.stage + 1, sessionInStage: next.stepSlot, decision: .advanceEarly,
+                reason: "You kept running because it felt good, as long as next week's runs, and nothing hurt. You could "
+                    + "go straight to week \(pos.stage + 2)'s Stretch, or stay steady with the Easy and week "
+                    + "\(pos.stage + 2)'s Settle first.")
+            offer.fallback = normal
             return offer
         }
 
-        // M8 (a): this week's runs went past halfway to the taste's longer run, and felt good: offer a taste
-        // as the suggestion (Try it / Stay steady). The early step-up's careful limits apply too: no trouble
-        // in its window, no recent step-back or hard run after an early step-up.
-        if decision == .proceed, !hasOpenInjury, let latest = weekSessions.last, latest.outcome.date == last.date,
-           latest.stage == stage, !latest.outcome.isTaste, EarlyStepUp.earnsTaste(latest.outcome, stage: stage),
-           !weekSessions.suffix(policy.earlyWindow).contains(where: { EarlyStepUp.hadTrouble($0.outcome) }),
-           (lastStepBack ?? .distantPast) < cooldownStart, (lastHardAfterEarly ?? .distantPast) < cooldownStart,
-           let longer = ProgressionPlan.tasteRun(of: stage) {
-            let normal = Suggestion(stageIndex: stage, sessionInStage: banked + 1, decision: decision, reason: reason)
+        // T7: the step-up to this week was kept off twice in a row. Offer a half step instead, staying steady
+        // with the week below as the fallback.
+        let kept = pos.stage - 1
+        if decision == .advance, declined.week == kept, declined.count >= 2, !hasOpenInjury,
+           let half = ProgressionPlan.halfStep(after: kept) {
+            let slot = plan[kept].easySlot
             var offer = Suggestion(
-                stageIndex: stage, sessionInStage: banked + 1, decision: .taste,
-                reason: "You kept going because it felt good. Try a taste of week \(stage + 2): some runs of "
-                    + "\(Format.minutes(longer)), the rest as you know them. Or stay steady with week \(stage + 1).")
-            offer.alternative = ActivePlan(normal)
+                stageIndex: kept, sessionInStage: slot, decision: .halfStep,
+                reason: "You've kept week \(kept + 1) twice instead of stepping up. Maybe a half step? Week \(kept + 2)'s "
+                    + "Stretch with runs of at most \(Format.minutes(half.longestRun)): \(half.summary).")
+            offer.fallback = Suggestion(stageIndex: kept, sessionInStage: slot, decision: .proceed,
+                                        reason: "Stay steady with week \(kept + 1).")
             return offer
         }
 
-        // M8 (b): the step-up to this week was kept off twice in a row. Offer a gentler taste instead,
-        // staying steady with the week below as the fallback.
-        let week = stage - 1
-        if decision == .advance, declined.week == week, declined.count >= 2, !hasOpenInjury,
-           let longer = ProgressionPlan.tasteRun(of: week) {
-            let stay = Suggestion(stageIndex: week, sessionInStage: ProgressionPlan.sessionsPerStage, decision: .proceed,
-                                  reason: "Stay steady with week \(week + 1).")
-            var offer = Suggestion(
-                stageIndex: week, sessionInStage: ProgressionPlan.sessionsPerStage, decision: .taste,
-                reason: "You've kept week \(week + 1) twice instead of stepping up. Maybe just a taste of "
-                    + "\(Format.minutes(longer))? Half the runs as you know them, the rest a bit longer.")
-            offer.alternative = ActivePlan(stay)
-            return offer
-        }
-
-        return Suggestion(stageIndex: stage, sessionInStage: banked + 1, decision: decision, reason: reason)
-    }
-
-    /// The runner asked for a taste in the chat (M9). The model only detects the request; this checks the
-    /// limits: one week ahead at most, never with pain or an open injury note, into week 8 only as the
-    /// special 15/5/20 taste. nil when it isn't allowed.
-    /// - Parameter position: where the runner stands on the plan (`Suggestion.position`). When the plan just
-    ///   stepped up a week, that week is already one ahead of what they ran, so no taste beyond it.
-    public static func requestedTaste(position: Suggestion, lastCheckIn: CheckIn?, hasOpenInjury: Bool) -> Suggestion? {
-        guard !hasOpenInjury, (lastCheckIn?.knee ?? PainLevel.none) == PainLevel.none,
-              position.decision != .advance, position.decision != .advanceFromManual,
-              let longer = ProgressionPlan.tasteRun(of: position.stageIndex) else { return nil }
-        var offer = Suggestion(
-            stageIndex: position.stageIndex, sessionInStage: position.sessionInStage, decision: .taste,
-            reason: "A taste of week \(position.stageIndex + 2), as you asked: some runs of \(Format.minutes(longer)), "
-                + "the rest as you know them.")
-        offer.alternative = ActivePlan(position)
-        return offer
+        return normal
     }
 }
 
@@ -499,26 +790,45 @@ public struct ActivePlan: Codable, Hashable, Sendable {
     public var schedule: Schedule
     public var stageIndex: Int?
     public var sessionInStage: Int?
+    /// T5: which plan the position refers to (`ProgressionPlan.version`). Plans from before the 10-week plan
+    /// have none; they are placed on it when decoded.
+    public var planVersion: Int?
 
     public init(schedule: Schedule, stageIndex: Int? = nil, sessionInStage: Int? = nil) {
         self.schedule = schedule
         self.stageIndex = stageIndex
         self.sessionInStage = sessionInStage
+        planVersion = ProgressionPlan.version
     }
 
     public init(_ suggestion: Suggestion) {
         self.init(schedule: suggestion.schedule, stageIndex: suggestion.stageIndex, sessionInStage: suggestion.sessionInStage)
     }
 
+    /// T5: a plan of the 8-week plan becomes the matching session of the 10-week plan (`ProgressionPlan.migrate`).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schedule = try c.decode(Schedule.self, forKey: .schedule)
+        stageIndex = try c.decodeIfPresent(Int.self, forKey: .stageIndex)
+        sessionInStage = try c.decodeIfPresent(Int.self, forKey: .sessionInStage)
+        planVersion = try c.decodeIfPresent(Int.self, forKey: .planVersion)
+        if planVersion == nil, let stage = stageIndex {
+            let place = ProgressionPlan.migrate(schedule: schedule, stage: stage)
+            (stageIndex, sessionInStage) = (place.stage, place.slot)
+            schedule = ProgressionPlan.session(place).schedule
+        }
+        planVersion = ProgressionPlan.version
+    }
+
     public var isManual: Bool { stageIndex == nil }
 
-    /// The taste of its week (M8).
-    public var isTaste: Bool { ProgressionPlan.isTaste(schedule, stage: stageIndex) }
+    /// The session's role in its week; nil for a manual schedule.
+    public var role: SessionRole? { ProgressionPlan.role(of: schedule, stage: stageIndex, slot: sessionInStage) }
 
+    /// "Week 3 · Stretch", "Week 6 · Test", "My schedule".
     public var title: String {
-        guard let stageIndex, let sessionInStage else { return "My schedule" }
-        if isTaste { return "Week \(stageIndex + 1) · Taste of week \(stageIndex + 2)" }
-        return "Week \(stageIndex + 1) · Session \(sessionInStage)"
+        guard let stageIndex, let role else { return "My schedule" }
+        return "Week \(stageIndex + 1) · \(role.title)"
     }
 
     public static let initial = ActivePlan(ProgressionRules.suggestion(history: [], now: .now))

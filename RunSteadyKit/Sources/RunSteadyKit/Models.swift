@@ -157,6 +157,15 @@ public struct Schedule: Hashable, Sendable {
     }
 
     public var hasExercise: Bool { blocks.contains(where: \.isExercise) }
+    /// Same warm-up, blocks and cool-down, whatever the name ("Week 4 Settle", "Half step to week 4").
+    public func sameIntervals(as other: Schedule) -> Bool {
+        warmUp == other.warmUp && blocks == other.blocks && coolDown == other.coolDown
+    }
+
+    /// One run without walks: the week-6 test, the goal run (T13).
+    public var isNonStop: Bool {
+        if blocks.count == 1, case .runWalk(1, _, 0) = blocks[0] { true } else { false }
+    }
     /// More than one block: a mix or an exercise block.
     public var isMixed: Bool { blocks.count > 1 }
 
@@ -196,14 +205,29 @@ public struct Schedule: Hashable, Sendable {
     }
 
     /// One block: "5 × 3 min run / 2 min walk". A mix: "2 × 5 min / 2 min, then 2 × 8 min / 3 min".
-    /// Single runs with walks between: "15 min run / 5 min walk / 20 min run".
+    /// Single runs with walks between (a ladder, T1): "6-10-6-6 min run / 2-3-2 min walk", "15-10-5 min run / 2 min walk".
     public var summary: String {
         guard blocks.count > 1 else { return blocks.first?.summary ?? "No intervals" }
         if !hasExercise, runWalkBlocks.allSatisfy({ $0.rounds == 1 }) {
-            return intervalSegments.map { "\(Format.minutes($0.target)) \($0.kind == .run ? "run" : "walk")" }
-                .joined(separator: " / ")
+            let segments = intervalSegments
+            let runs = segments.filter { $0.kind == .run }.map { Self.ladderMinutes($0.target) }
+            let walks = segments.filter { $0.kind == .walk }.map { Self.ladderMinutes($0.target) }
+            var text = runs.joined(separator: "-") + " min run"
+            if !walks.isEmpty { text += " / " + (Set(walks).count == 1 ? walks[0] : walks.joined(separator: "-")) + " min walk" }
+            return text
         }
-        return blocks.map(\.shortSummary).joined(separator: ", then ")
+        return blocks.enumerated().map { index, block in
+            // A single run with a walk before another run block: "2 min / 2 min, then 4 × 3 min / 3 min".
+            if case let .runWalk(1, run, walk) = block, walk > 0, index + 1 < blocks.count, !blocks[index + 1].isExercise {
+                return "\(Format.minutes(run)) / \(Format.minutes(walk))"
+            }
+            return block.shortSummary
+        }.joined(separator: ", then ")
+    }
+
+    /// 600 → "10", 450 → "7:30", for a ladder.
+    private static func ladderMinutes(_ seconds: Int) -> String {
+        seconds % 60 == 0 ? "\(seconds / 60)" : Format.clock(seconds)
     }
 }
 
@@ -277,6 +301,78 @@ public enum PainLevel: String, Codable, Sendable, CaseIterable {
         case .painful: "Painful"
         }
     }
+
+    /// T6: the complaint score an old answer stands for: none ≈ 1, a little sore ≈ 3, painful ≈ 5 (one week back before).
+    public var complaint: Int {
+        switch self {
+        case .none: 1
+        case .mild: 3
+        case .painful: 5
+        }
+    }
+
+    /// T6: the old answer a complaint score stands for, so pain rules, injury notes and coach facts keep working.
+    public init(complaint score: Int) {
+        switch score {
+        case ...2: self = .none
+        case 3: self = .mild
+        default: self = .painful
+        }
+    }
+}
+
+/// T6: "Any complaints?" after a run, 1–10 (Isala's VAS): anything that holds you back, such as pain, stiffness,
+/// irritation, tiredness or illness. 2 or less: go on. 3: same session again. 4 or more: back down (`ProgressionPlan.afterComplaint`).
+public enum Complaint {
+    public static let range = 1...10
+    /// The most that still means "go on".
+    public static let goOn = 2
+
+    public static func label(_ score: Int) -> String {
+        switch min(max(score, range.lowerBound), range.upperBound) {
+        case 1: "None"
+        case 2: "Barely"
+        case 3: "A little"
+        case 4: "Noticeable"
+        case 5...6: "Holds me back"
+        case 7...8: "A lot"
+        default: "Severe"
+        }
+    }
+
+    /// A face for the slider.
+    public static func face(_ score: Int) -> String {
+        switch score {
+        case ...2: "😀"
+        case 3: "🙂"
+        case 4: "😐"
+        case 5...6: "😕"
+        case 7...8: "😣"
+        default: "😫"
+        }
+    }
+}
+
+/// T13: "How did the end feel?" after a test, the talk test. It is the check-in's effort answer.
+public enum TalkTest: String, Codable, Sendable, CaseIterable {
+    case sentences, fewWords, outOfBreath
+
+    public var title: String {
+        switch self {
+        case .sentences: "Full sentences"
+        case .fewWords: "A few words"
+        case .outOfBreath: "Out of breath"
+        }
+    }
+
+    /// The effort score it stands for (`Effort`).
+    public var effort: Int {
+        switch self {
+        case .sentences: 4
+        case .fewWords: 7
+        case .outOfBreath: 9
+        }
+    }
 }
 
 /// Why a run differed from the schedule, answered with a tap in the check-in.
@@ -318,6 +414,13 @@ public struct CheckIn: Codable, Hashable, Sendable {
     public var reasons: [Deviation.ID: DeviationReason]?
     /// How hard the run felt, 1–10 (`Effort`). Optional so older check-ins still decode.
     public var effort: Int?
+    /// T6: complaints after the run, 1–10 (`Complaint`). nil in check-ins from before it: `knee` stands for it then.
+    public var complaint: Int?
+    /// T13: after the week-6 test or the goal run, "Did you run the whole time?" (filled in from the watch,
+    /// corrected by the runner). nil for other runs.
+    public var testPassed: Bool?
+    /// T13: "How did the end feel?" after a test (also stored as `effort`).
+    public var talk: TalkTest?
 
     public init(feeling: Feeling, comfortable: Bool, knee: PainLevel, note: String? = nil, date: Date = .now) {
         self.feeling = feeling
@@ -326,6 +429,15 @@ public struct CheckIn: Codable, Hashable, Sendable {
         self.note = note
         self.date = date
     }
+
+    /// T6: with a complaint score; `knee` follows from it (`PainLevel(complaint:)`).
+    public init(feeling: Feeling, comfortable: Bool, complaint: Int, note: String? = nil, date: Date = .now) {
+        self.init(feeling: feeling, comfortable: comfortable, knee: PainLevel(complaint: complaint), note: note, date: date)
+        self.complaint = min(max(complaint, Complaint.range.lowerBound), Complaint.range.upperBound)
+    }
+
+    /// The complaint score, also for check-ins from before T6 (from the knee answer).
+    public var complaintScore: Int { complaint ?? knee.complaint }
 }
 
 /// A finished session as recorded on the watch.
@@ -342,10 +454,18 @@ public struct SessionRecord: Codable, Hashable, Sendable, Identifiable {
     /// A synthetic record from the watch's diagnostics screen. The phone never stores it.
     /// Optional so records from older watch builds still decode.
     public var isTest: Bool?
+    /// T5: which plan `stageIndex`/`sessionInStage` refer to: `ProgressionPlan.version` (the 10-week plan).
+    /// nil in records from before it (the 8-week plan); those are placed on the new plan when decoded.
+    public var planVersion: Int?
+    /// T13: the runner paused while a run segment was on (a test then wasn't run whole). nil from older watches.
+    public var pausedInRun: Bool?
+    /// T13: distance covered in run segments, for a test's distance and pace. nil from older watches.
+    public var runDistanceMeters: Double?
 
     public init(
         id: UUID = UUID(), startedAt: Date, schedule: Schedule, stageIndex: Int?, sessionInStage: Int?,
-        segments: [SegmentRecord], distanceMeters: Double, averageHeartRate: Double?, isTest: Bool? = nil
+        segments: [SegmentRecord], distanceMeters: Double, averageHeartRate: Double?, isTest: Bool? = nil,
+        pausedInRun: Bool? = nil, runDistanceMeters: Double? = nil
     ) {
         self.id = id
         self.startedAt = startedAt
@@ -356,9 +476,47 @@ public struct SessionRecord: Codable, Hashable, Sendable, Identifiable {
         self.distanceMeters = distanceMeters
         self.averageHeartRate = averageHeartRate
         self.isTest = isTest
+        self.planVersion = ProgressionPlan.version
+        self.pausedInRun = pausedInRun
+        self.runDistanceMeters = runDistanceMeters
+    }
+
+    /// T5: a record from before the 10-week plan gets its place on it (`ProgressionPlan.migrate`); the schedule
+    /// stays what was run.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        schedule = try c.decode(Schedule.self, forKey: .schedule)
+        stageIndex = try c.decodeIfPresent(Int.self, forKey: .stageIndex)
+        sessionInStage = try c.decodeIfPresent(Int.self, forKey: .sessionInStage)
+        segments = try c.decode([SegmentRecord].self, forKey: .segments)
+        distanceMeters = try c.decode(Double.self, forKey: .distanceMeters)
+        averageHeartRate = try c.decodeIfPresent(Double.self, forKey: .averageHeartRate)
+        isTest = try c.decodeIfPresent(Bool.self, forKey: .isTest)
+        planVersion = try c.decodeIfPresent(Int.self, forKey: .planVersion)
+        pausedInRun = try c.decodeIfPresent(Bool.self, forKey: .pausedInRun)
+        runDistanceMeters = try c.decodeIfPresent(Double.self, forKey: .runDistanceMeters)
+        if planVersion == nil, let stage = stageIndex {
+            let place = ProgressionPlan.migrate(schedule: schedule, stage: stage)
+            (stageIndex, sessionInStage) = (place.stage, place.slot)
+        }
+        planVersion = ProgressionPlan.version
     }
 
     public var isTestRun: Bool { isTest == true }
+
+    /// The session's role in its plan week (T2); nil for a manual run.
+    public var role: SessionRole? { ProgressionPlan.role(of: schedule, stage: stageIndex, slot: sessionInStage) }
+
+    /// T13: every planned run reached its target, without a pause while running: a test run whole
+    /// (no pause, skip or early end).
+    public var ranWhole: Bool {
+        guard pausedInRun != true else { return false }
+        let planned = schedule.rounds
+        let runs = schedule.mergingClosingWalk(segments).filter { $0.kind == .run && $0.round <= planned }
+        return planned > 0 && runs.count >= planned && runs.allSatisfy { $0.actual >= $0.target }
+    }
 
     public var duration: Int { segments.reduce(0) { $0 + $1.actual } }
     public var roundsDone: Int { segments.filter { $0.kind == .run }.count }

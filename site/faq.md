@@ -158,7 +158,7 @@ Apple's official app for trying apps before they're in the App Store. Install Te
 
 ### What do you expect from testers?
 
-Ideally, that you follow the plan for about 8 weeks. Many things only show up over weeks: a missed week, a session that's too hard, a step up that comes too soon. Short feedback now and then is very welcome. Long reports aren't needed.
+Ideally, that you follow the plan for about 10 weeks. Many things only show up over weeks: a missed week, a session that's too hard, a step up that comes too soon. Short feedback now and then is very welcome. Long reports aren't needed.
 
 ### Do I need to be a beginner to test?
 

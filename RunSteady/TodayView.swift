@@ -19,6 +19,19 @@ struct TodayView: View {
         sessions.suggestion(structuralDeclinedAt: declinedAt, hasOpenInjury: hasOpenInjury)
     }
 
+    /// T3: the next session is the optional Easy (with its window and what a skip runs instead).
+    private var optionalEasy: OptionalEasy? {
+        let normal = suggestion.whenIgnored
+        guard pending == nil, let easy = normal.optionalEasy, ActivePlan(normal) == plan else { return nil }
+        return easy
+    }
+
+    /// T13: the week-6 test's benchmark, and the goal run compared with it.
+    private var benchmarks: (test: TestResult?, goal: TestResult?) {
+        let runs = sessions.compactMap { stored in stored.record.map { ($0, stored.checkIn) } }
+        return (TestResult.latestPassed(.test, in: runs), TestResult.latestPassed(.goal, in: runs))
+    }
+
     /// Where the user stands. A run that still awaits its check-in does not count yet.
     private var position: Suggestion {
         (pending == nil
@@ -71,6 +84,7 @@ struct TodayView: View {
                     SuggestionCard(suggestion: offer, style: plan.isManual ? .quiet : .full)
                 }
                 nextSessionCard
+                if benchmarks.test != nil || benchmarks.goal != nil { benchmarkCard }
                 weekStats
                 if let status = model.watchStatus { WatchStatusLine(status: status) }
             }
@@ -166,8 +180,9 @@ struct TodayView: View {
     private func choiceLine(_ session: StoredSession) -> String {
         if session.wrapUpPending == true { return "Steady is still wrapping up your check-in." }
         if let offer {
-            if offer.decision == .taste { return "Steady suggests a taste of week \(offer.stageIndex + 2). Try it or stay steady." }
-            return "Steady suggests week \(offer.stageIndex + 1), session \(offer.sessionInStage). Use it or keep yours."
+            if offer.decision == .halfStep { return "Steady suggests a half step. Try it or stay steady." }
+            if offer.decision == .advanceEarly { return "Steady suggests \(ActivePlan(offer).title) early. Try it or stay steady." }
+            return "Steady suggests \(ActivePlan(offer).title). Use it or keep yours."
         }
         return "Next up: \(plan.title). Confirm it to lock it in."
     }
@@ -179,12 +194,16 @@ struct TodayView: View {
                 Spacer()
                 if plan.isManual {
                     Chip(text: "Manual", symbol: "hand.raised.fill", color: .coolColor)
-                } else {
-                    Chip(text: "Plan", symbol: "sparkles", color: .brand)
+                } else if optionalEasy != nil {
+                    Chip(text: "Easy · optional", symbol: "leaf.fill", color: .walkColor)
+                        .accessibilityIdentifier("optionalEasyChip")
+                } else if let role = plan.role {
+                    Chip(text: role.title, symbol: role.symbol, color: role.color)
                 }
             }
             Text(plan.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             ScheduleSummary(schedule: plan.schedule)
+            if let easy = optionalEasy { optionalEasyRow(easy) }
             HStack(spacing: 10) {
                 watchPlanLine
                 Spacer()
@@ -198,6 +217,39 @@ struct TodayView: View {
                 .accessibilityIdentifier("editScheduleButton")
             }
         }
+    }
+
+    /// T3: a run within the window is the Easy; after it the plan moves on by itself (no skip button).
+    private func optionalEasyRow(_ easy: OptionalEasy) -> some View {
+        Text("Lighter, and optional. Run it by \(easy.until.formatted(.dateTime.weekday(.wide).hour().minute())); "
+             + "after that it's \(easy.afterward).")
+            .font(.footnote).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("optionalEasyLine")
+    }
+
+    /// T13: "Week 6 test · 15 min, 1.92 km · 7:49 /km", and after the goal run, the comparison.
+    private var benchmarkCard: some View {
+        Card {
+            HStack {
+                Eyebrow(text: benchmarks.goal == nil ? "Your benchmark" : "Goal reached")
+                Spacer()
+                Image(systemName: benchmarks.goal == nil ? "stopwatch.fill" : "flag.checkered")
+                    .foregroundStyle(Color.brand)
+            }
+            if let goal = benchmarks.goal {
+                Text(goal.line).font(.headline)
+                if let test = benchmarks.test {
+                    Text(goal.compared(with: test)).font(.subheadline).foregroundStyle(.secondary)
+                }
+            } else if let test = benchmarks.test {
+                Text(test.line).font(.headline)
+                Text("Fifteen minutes non-stop. The goal run will compare with this.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("benchmarkCard")
     }
 
     /// G9: only what the watch confirmed; nothing before it has reported. Re-evaluated every few
@@ -239,6 +291,11 @@ struct TodayView: View {
                 .accessibilityIdentifier("watchPlanLine")
         case .whenOpened:
             Label("Your watch gets it when you open Run Steady", systemImage: "applewatch")
+                .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("watchPlanLine")
+        case .pickedOnWatch(let held):
+            Label("After your run the watch moved on to \(held.title). Check in to confirm.", systemImage: "applewatch")
                 .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("watchPlanLine")
@@ -321,8 +378,10 @@ struct WhiteButtonStyle: ButtonStyle {
 struct HeroCard: View {
     let suggestion: Suggestion
 
+    private var weeks: Int { ProgressionPlan.weeks.count }
+
     private var progress: Double {
-        let total = Double(ProgressionPlan.fiveK.count * ProgressionPlan.sessionsPerStage)
+        let total = Double(weeks * ProgressionPlan.sessionsPerStage)
         let done = Double(suggestion.stageIndex * ProgressionPlan.sessionsPerStage + suggestion.sessionInStage - 1)
         return min(1, done / total)
     }
@@ -332,15 +391,18 @@ struct HeroCard: View {
             Eyebrow(text: "Your road to 5K", color: .white.opacity(0.8))
             HStack(alignment: .firstTextBaseline) {
                 Text("Week \(suggestion.stageIndex + 1)").font(.system(size: 40, weight: .heavy))
-                Text("of \(ProgressionPlan.fiveK.count)").font(.title3.weight(.bold)).opacity(0.8)
+                Text("of \(weeks)").font(.title3.weight(.bold)).opacity(0.8)
                 Spacer()
                 Text("\(Int(progress * 100))%").font(.title3.weight(.heavy))
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(.white.opacity(0.2), in: Capsule())
             }
             .foregroundStyle(.white)
-            Text("Session \(suggestion.sessionInStage) of \(ProgressionPlan.sessionsPerStage) · \(suggestion.stage.focus)")
+            // Week 6's focus already names the test: "Test: fifteen minutes non-stop", not "Test · Test: …".
+            let focus = suggestion.stage.focus
+            Text(focus.hasPrefix(suggestion.role.title) ? focus : "\(suggestion.role.title) · \(focus)")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
+                .accessibilityIdentifier("heroRoleLine")
 
             GeometryReader { geo in
                 let width = geo.size.width - 34
@@ -348,10 +410,10 @@ struct HeroCard: View {
                     Capsule().fill(.white.opacity(0.25)).frame(height: 10)
                     Capsule().fill(.white).frame(width: max(10, width * progress), height: 10)
                     HStack(spacing: 0) {
-                        ForEach(1..<ProgressionPlan.fiveK.count, id: \.self) { index in
+                        ForEach(1..<weeks, id: \.self) { index in
                             Spacer()
                             Circle().fill(Color.brandDeep.opacity(0.35)).frame(width: 4, height: 4)
-                            if index == ProgressionPlan.fiveK.count - 1 { Spacer() }
+                            if index == weeks - 1 { Spacer() }
                         }
                     }
                     .frame(width: width, height: 10)
@@ -426,8 +488,8 @@ struct SuggestionCard: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        // An early step-up or a taste defaults to staying steady, so that button gets the emphasis.
-        let early = (suggestion.decision == .advanceEarly || suggestion.decision == .taste) && style != .quiet
+        // An early step-up or a half step defaults to staying steady, so that button gets the emphasis.
+        let early = (suggestion.decision == .advanceEarly || suggestion.decision == .halfStep) && style != .quiet
         HStack(spacing: 10) {
             Button(style == .quiet ? "Ignore" : early ? "Stay steady" : "Keep mine") {
                 // Ignoring under a manual schedule keeps that schedule, offer or not.

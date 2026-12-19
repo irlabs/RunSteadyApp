@@ -6,6 +6,8 @@ struct HistoryView: View {
     @Query(sort: \StoredSession.startedAt, order: .reverse) private var sessions: [StoredSession]
 
     var body: some View {
+        // The longest run fills the width; every other row's bar is drawn to the same scale.
+        let scale = sessions.compactMap { $0.record?.segments.reduce(0) { $0 + $1.actual } }.max() ?? 1
         NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 12) {
@@ -17,7 +19,7 @@ struct HistoryView: View {
                     ForEach(sessions) { session in
                         if let record = session.record {
                             NavigationLink(value: session.id) {
-                                SessionRow(record: record, checkIn: session.checkIn)
+                                SessionRow(record: record, checkIn: session.checkIn, scale: scale)
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("sessionRow")
@@ -46,6 +48,7 @@ struct HistoryView: View {
 private struct SessionRow: View {
     let record: SessionRecord
     let checkIn: CheckIn?
+    let scale: Int
 
     var body: some View {
         Card {
@@ -60,12 +63,12 @@ private struct SessionRow: View {
                 Spacer()
                 if let checkIn {
                     Chip(text: checkIn.feeling.title, symbol: checkIn.feeling.symbol,
-                         color: checkIn.knee == .none ? .brand : checkIn.knee.color)
+                         color: ComplaintPicker.color(checkIn.complaintScore))
                 } else {
                     Chip(text: "Check in", symbol: "bubble.left.fill", color: .runColor)
                 }
             }
-            SegmentTimeline(records: record.segments, height: 12)
+            SegmentTimeline(records: record.segments, height: 12, scale: scale)
             HStack(spacing: 18) {
                 metric(Format.km(meters: record.distanceMeters), "km")
                 metric(Format.pace(secondsPerKm: record.paceSecondsPerKm), "min/km")
@@ -134,7 +137,14 @@ struct SessionDetailView: View {
                     Chip(text: checkIn.feeling.title, symbol: checkIn.feeling.symbol)
                     Chip(text: checkIn.comfortable ? "Comfortable" : "Not comfortable", symbol: "lungs.fill",
                          color: checkIn.comfortable ? .walkColor : .warmColor)
-                    Chip(text: checkIn.knee.title, symbol: "figure.walk", color: checkIn.knee.color)
+                    Chip(text: checkIn.complaintScore == 1 ? "No complaints" : "Complaints \(checkIn.complaintScore)/10",
+                         symbol: "figure.walk", color: ComplaintPicker.color(checkIn.complaintScore))
+                }
+                if let passed = checkIn.testPassed ?? (session.record?.role?.isTest == true ? session.record?.ranWhole : nil) {
+                    HStack(spacing: 8) {
+                        Chip(text: passed ? "Ran it whole" : "Not yet", symbol: "stopwatch.fill", color: passed ? .brand : .warmColor)
+                        if let talk = checkIn.talk { Chip(text: talk.title, symbol: "bubble.left.fill", color: .coolColor) }
+                    }
                 }
                 if let note = checkIn.note, !note.isEmpty {
                     Text("“\(note)”").font(.subheadline).foregroundStyle(.secondary)

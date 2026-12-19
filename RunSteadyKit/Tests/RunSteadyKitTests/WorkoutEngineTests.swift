@@ -92,13 +92,24 @@ private let schedule = Schedule(name: "Test", warmUp: 300, run: 60, walk: 120, r
         #expect(engine.totalElapsed == 30)
     }
 
-    @Test func continuousRunSkipsZeroLengthWalk() {
+    /// T13: a non-stop run (test, goal) has no walk and no extra rounds: next is the cool-down.
+    @Test func nonStopRunGoesToCoolDown() {
         let continuous = Schedule(name: "30", warmUp: 300, run: 1800, walk: 0, rounds: 1, coolDown: 300)
         var engine = WorkoutEngine(schedule: continuous)
         engine.next() // run 1
-        engine.next() // no walk -> run 2 (extra)
+        #expect(engine.upcoming?.kind == .coolDown)
+        engine.next()
+        #expect(engine.current.kind == .coolDown)
+        engine.next()
+        #expect(engine.isFinished)
+    }
+
+    @Test func runsWithoutWalksStillGetExtraRounds() {
+        var engine = WorkoutEngine(schedule: Schedule(name: "R", warmUp: 0, run: 60, walk: 0, rounds: 2, coolDown: 60))
+        engine.next() // run 2 (no warm-up: the engine starts in run 1)
+        engine.next() // extra run
         #expect(engine.current.kind == .run)
-        #expect(engine.current.round == 2)
+        #expect(engine.current.round == 3)
     }
 
     @Test func scheduleTotals() {

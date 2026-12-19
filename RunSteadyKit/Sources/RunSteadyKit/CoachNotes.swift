@@ -38,15 +38,11 @@ public struct NoteExtraction: Codable, Hashable, Sendable {
     public var newNotes: [NewNote]
     public var resolveIds: [String]
     public var mentionedIds: [String]
-    /// The runner asked for a taste of next week (M9). The model only detects the request; code checks
-    /// the limits (`ProgressionRules.requestedTaste`) and the runner's tap applies it.
-    public var wantsTaste: Bool
 
-    public init(newNotes: [NewNote] = [], resolveIds: [String] = [], mentionedIds: [String] = [], wantsTaste: Bool = false) {
+    public init(newNotes: [NewNote] = [], resolveIds: [String] = [], mentionedIds: [String] = []) {
         self.newNotes = newNotes
         self.resolveIds = resolveIds
         self.mentionedIds = mentionedIds
-        self.wantsTaste = wantsTaste
     }
 
     public init(from decoder: Decoder) throws {
@@ -54,14 +50,12 @@ public struct NoteExtraction: Codable, Hashable, Sendable {
         newNotes = try c.decode([NewNote].self, forKey: .newNotes)
         resolveIds = try c.decode([String].self, forKey: .resolveIds)
         mentionedIds = try c.decodeIfPresent([String].self, forKey: .mentionedIds) ?? []
-        wantsTaste = try c.decodeIfPresent(Bool.self, forKey: .wantsTaste) ?? false
     }
 
     enum CodingKeys: String, CodingKey {
         case newNotes = "new_notes"
         case resolveIds = "resolve_ids"
         case mentionedIds = "mentioned_ids"
-        case wantsTaste = "wants_taste"
     }
 }
 
@@ -81,6 +75,11 @@ public enum CoachNotes {
         case .mild: "A little sore in the knees or muscles after a run."
         case .painful: "Pain in the knees or muscles after a run."
         }
+    }
+
+    /// T6: the injury note a complaint score of 3 or more opens, as "A little sore" did.
+    public static func injuryText(complaint score: Int) -> String? {
+        score > Complaint.goOn ? "Complaints after a run: \(score) out of 10 (\(Complaint.label(score).lowercased()))." : nil
     }
 
     /// The changes to make for an extraction, given the open notes (id → kind).

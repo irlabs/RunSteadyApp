@@ -24,25 +24,29 @@ private func manual(
 }
 
 @Suite struct ManualLevelTests {
+    /// T1: each week's step (its Stretch) maps to its week; week 6's test runs less in total, so it sits lower.
     @Test func planWeeksMapToThemselves() {
-        for (index, stage) in ProgressionPlan.fiveK.enumerated() {
-            #expect(ProgressionPlan.level(of: stage.schedule) == index)
+        for (index, stage) in ProgressionPlan.weeks.enumerated() where stage.step.role == .stretch {
+            #expect(ProgressionPlan.level(of: stage.step.schedule) == index, "week \(index + 1)")
         }
+        #expect(ProgressionPlan.level(of: ProgressionPlan.weeks[5].step.schedule) == 3)
+        // The goal run, 30 min non-stop: week 10.
+        #expect(ProgressionPlan.level(of: ProgressionPlan.weeks[9].sessions[2].schedule) == 9)
     }
 
     @Test func sixTimesThreeIsWeekThree() {
-        // 18 min running (week 3: 15) with 3 min blocks (week 3).
+        // 18 min running (week 3's Stretch) with 3 min blocks (weeks 2 and 3).
         #expect(ProgressionPlan.level(of: schedule(run: 180, rounds: 6)) == 2)
     }
 
     @Test func longBlocksWeighMoreThanTotal() {
-        // Blocks at week 5 (8 min), total at week 3 (16 min): week 4.
-        #expect(ProgressionPlan.level(of: schedule(run: 480, rounds: 2)) == 3)
+        // Blocks at week 4 (8 min, past 5), total at week 2 (16 min): week 3.
+        #expect(ProgressionPlan.level(of: schedule(run: 480, rounds: 2)) == 2)
     }
 
     @Test func shortBlocksHoldBackALargeTotal() {
-        // Total at week 6 (24 min), blocks at week 3 (3 min): week 4, not 5.
-        #expect(ProgressionPlan.level(of: schedule(run: 180, rounds: 8)) == 3)
+        // Total at week 4 (24 min), blocks at week 3 (3 min): week 3, not 4.
+        #expect(ProgressionPlan.level(of: schedule(run: 180, rounds: 8)) == 2)
     }
 
     @Test func belowWeekOneHasNoLevel() {
@@ -92,6 +96,7 @@ private func manual(
         #expect(s.decision == .proceed)
     }
 
+    /// Also in the Easy's place: the manual run was run instead.
     @Test func manualRunsAtThePlansLevelCompleteTheWeek() {
         let h = [planned(0, stage: 2), manual(2, sixByThree), manual(4, sixByThree)]
         let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(5 * day))
@@ -148,11 +153,12 @@ private func manual(
 
 /// M4: a mix is judged on its longest run and the total over its run-walk blocks.
 @Suite struct MixLevelTests {
-    @Test func twoByFiveThenTwoByEightIsWeekFive() {
+    @Test func twoByFiveThenTwoByEightIsWeekFour() {
         let mix = Schedule(name: "Mix", warmUp: 300, blocks: [
             .runWalk(rounds: 2, run: 300, walk: 120), .runWalk(rounds: 2, run: 480, walk: 180),
         ], coolDown: 300)
-        #expect(ProgressionPlan.level(of: mix) == 4)
+        // 26 min in total (week 4: 20, week 5: 28), longest 8 min (week 4: 5, week 5: 10).
+        #expect(ProgressionPlan.level(of: mix) == 3)
     }
 
     @Test func exerciseNeverAddsToTheLevel() {

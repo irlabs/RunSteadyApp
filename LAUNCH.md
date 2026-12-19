@@ -7,7 +7,7 @@ What has to happen before Run Steady goes live for real, paying users. Developme
 1. Developer account and entity decision (O1, O2).
 2. Coach proxy, API key out of the app (C1). The check-in push relay (K2–K4) goes on the same backend.
 3. SwiftData schema versioning (E1).
-4. External TestFlight for a full 8 weeks (B1). In parallel: onboarding, subscription, eval harness, legal docs, website.
+4. External TestFlight for a full 10 weeks (B1). In parallel: onboarding, subscription, eval harness, legal docs, website.
 5. App Store submission (S1–S6).
 
 ## Organisation
@@ -62,7 +62,7 @@ Goal: the phone announces the check-in (with sound) as soon as the watch is back
 - [ ] P1. **StoreKit 2** subscription: yearly + monthly, free trial (introductory offer). Prefer this over token packs; they're confusing for users.
 - [ ] P2. **Paywall** placement: the core (rules, watch app, scripted check-in) stays free; the AI coach is the paid part.
 - [ ] P3. **Restore purchases**, handle expired, billing-retry and refunded states.
-- [ ] P4. **Free tier check**: injury notes from free text come only from the AI. Make sure the tap-based knee answers alone keep the free plan careful (they already open injury notes).
+- [ ] P4. **Free tier check**: injury notes from free text come only from the AI. Make sure the tap-based complaint score alone keeps the free plan careful (3 or more opens an injury note).
 
 ## Onboarding
 
@@ -96,7 +96,7 @@ Not legal advice; get the medical-device question (L4) checked by someone who kn
 
 ## Beta
 
-- [ ] B1. **External TestFlight** with about 10–20 real beginners for the **full 8 weeks**: gap, structural-walking and early-step-up rules only show up over weeks. Needs Beta App Review, C1 and the prod relay (TASKS K3f: `runsteady-prod`, hostname moved from dev) first. Start as early as possible.
+- [ ] B1. **External TestFlight** with about 10–20 real beginners for the **full 10 weeks**: gap, structural-walking and early-step-up rules only show up over weeks. Needs Beta App Review, C1 and the prod relay (TASKS K3f: `runsteady-prod`, hostname moved from dev) first. Start as early as possible.
 - [ ] B2. **Recruit testers** via the website waitlist (W2) and personal network.
 - [ ] B3. **Review coach transcripts** from testers (with consent) and add bad cases to the C2 scenario set.
 

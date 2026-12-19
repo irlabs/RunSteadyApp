@@ -7,7 +7,7 @@ private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
 /// A session whose walk breaks may have run long. `reason` is the tapped answer (nil = skipped).
 private func session(
-    _ daysAfterStart: Double, stage: Int?, walkExtended: Bool = false, reason: DeviationReason? = nil,
+    _ daysAfterStart: Double, stage: Int?, slot: Int = 1, walkExtended: Bool = false, reason: DeviationReason? = nil,
     knee: PainLevel = .none, checkedIn: Bool = true, runExtended: Bool = false
 ) -> SessionOutcome {
     var deviations: Set<Deviation.Kind> = []
@@ -17,7 +17,7 @@ private func session(
     if let reason {
         checkIn.reasons = [(walkExtended ? Deviation.Kind.walkExtended : .runExtended).rawValue: reason]
     }
-    return SessionOutcome(date: t0.addingTimeInterval(daysAfterStart * day), stageIndex: stage,
+    return SessionOutcome(date: t0.addingTimeInterval(daysAfterStart * day), stageIndex: stage, sessionInStage: slot,
                           completedPlannedRounds: true, checkIn: checkedIn ? checkIn : nil, deviations: deviations)
 }
 
@@ -80,14 +80,15 @@ private func isStructural(_ sessions: [SessionOutcome]) -> Bool {
         #expect(!isStructural([]))
     }
 
-    // MARK: Wired into the suggestion
+    // MARK: Wired into the suggestion (T2: each run is placed where the watch ran it, by role)
 
+    /// Week 4 Settle, Stretch, Easy, then week 5 Settle and Stretch.
     private let pattern = [
-        session(0, stage: 3, walkExtended: true, reason: .neededRest),
-        session(2, stage: 3, walkExtended: true),
-        session(4, stage: 3, walkExtended: true, reason: .discomfort),
-        session(6, stage: 4),
-        session(8, stage: 4),
+        session(0, stage: 3, slot: 1, walkExtended: true, reason: .neededRest),
+        session(2, stage: 3, slot: 2, walkExtended: true),
+        session(4, stage: 3, slot: 3, walkExtended: true, reason: .discomfort),
+        session(6, stage: 4, slot: 1),
+        session(8, stage: 4, slot: 2),
     ]
 
     @Test func patternOffersAStepBack() {
@@ -102,14 +103,16 @@ private func isStructural(_ sessions: [SessionOutcome]) -> Bool {
 
     @Test func keepMineFallsBackToTheNormalPlan() {
         let s = ProgressionRules.suggestion(history: pattern, now: t0.addingTimeInterval(10 * day))
-        #expect(s.alternative == ActivePlan(schedule: ProgressionPlan.fiveK[4].schedule, stageIndex: 4, sessionInStage: 3))
+        // After week 5's Stretch: its Easy, still optional.
+        #expect(s.alternative == ActivePlan(schedule: ProgressionPlan.weeks[4].sessions[2].schedule, stageIndex: 4, sessionInStage: 3))
+        #expect(s.whenIgnored.optionalEasy != nil)
         let normal = ProgressionRules.suggestion(history: [session(0, stage: 3)], now: t0.addingTimeInterval(2 * day))
         #expect(normal.alternative == nil)
     }
 
     @Test func stepUpRunStepsBackFromTheWeekActuallyRun() {
-        let h = (0..<3).map { session(Double($0 * 2), stage: 3, walkExtended: true, reason: .neededRest) }
-        let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(6 * day))
+        let h = (1...3).map { session(Double($0 * 2), stage: 3, slot: $0, walkExtended: true, reason: .neededRest) }
+        let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(7 * day))
         #expect(s.decision == .stepBackStructural)
         #expect(s.stageIndex == 2) // ran week 4 (index 3), so week 3; not "week 4 again"
         #expect(s.alternative?.stageIndex == 4) // declining keeps the step-up
@@ -119,9 +122,9 @@ private func isStructural(_ sessions: [SessionOutcome]) -> Bool {
 
     @Test func structuralWinsOverARepeat() {
         let h = [
-            session(0, stage: 3, walkExtended: true, reason: .neededRest),
-            session(2, stage: 3, walkExtended: true),
-            session(4, stage: 3, walkExtended: true, knee: .mild),
+            session(0, stage: 3, slot: 1, walkExtended: true, reason: .neededRest),
+            session(2, stage: 3, slot: 2, walkExtended: true),
+            session(4, stage: 3, slot: 3, walkExtended: true, knee: .mild),
         ]
         let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(6 * day))
         #expect(s.decision == .stepBackStructural)
@@ -133,17 +136,17 @@ private func isStructural(_ sessions: [SessionOutcome]) -> Bool {
     @Test func gapStepBackIsNotDoubled() {
         let s = ProgressionRules.suggestion(history: pattern, now: t0.addingTimeInterval(22 * day))
         #expect(s.decision == .stepBackAfterGap)
-        #expect(s.stageIndex == 3)
+        #expect(s.stageIndex == 4) // the Easy dropped (week 6), then a week back
     }
 
     @Test func decliningRestartsTheWindow() {
         let declined = t0.addingTimeInterval(9 * day)
-        let after = pattern + [session(10, stage: 4, walkExtended: true)]
+        let after = pattern + [session(10, stage: 4, slot: 3, walkExtended: true)]
         let s1 = ProgressionRules.suggestion(history: after, now: t0.addingTimeInterval(11 * day),
                                              structuralDeclinedAt: declined)
         #expect(s1.decision == .advance)
 
-        let more = after + [session(12, stage: 5, walkExtended: true), session(14, stage: 5, walkExtended: true)]
+        let more = after + [session(12, stage: 5, slot: 1, walkExtended: true), session(14, stage: 5, slot: 2, walkExtended: true)]
         let s2 = ProgressionRules.suggestion(history: more, now: t0.addingTimeInterval(15 * day),
                                              structuralDeclinedAt: declined)
         #expect(s2.decision == .stepBackStructural)
@@ -152,9 +155,9 @@ private func isStructural(_ sessions: [SessionOutcome]) -> Bool {
 
     @Test func noStructuralStepBackBelowWeekOne() {
         let h = [
-            session(0, stage: 0, walkExtended: true, reason: .neededRest),
-            session(2, stage: 0, walkExtended: true, reason: .neededRest),
-            session(4, stage: 0, walkExtended: true, reason: .neededRest, knee: .mild), // stays in week 1
+            session(0, stage: 0, slot: 1, walkExtended: true, reason: .neededRest),
+            session(2, stage: 0, slot: 2, walkExtended: true, reason: .neededRest),
+            session(4, stage: 0, slot: 3, walkExtended: true, reason: .neededRest, knee: .mild), // stays in week 1
         ]
         let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(6 * day))
         #expect(s.decision == .repeatSession)
@@ -162,27 +165,29 @@ private func isStructural(_ sessions: [SessionOutcome]) -> Bool {
     }
 
     @Test func painStepBackIsNotDoubled() {
-        let h = pattern + [session(10, stage: 4, knee: .painful)]
+        let h = pattern + [session(10, stage: 4, slot: 3, knee: .painful)]
         let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(12 * day))
         #expect(s.decision == .stepBack)
-        #expect(s.stageIndex == 3)
+        #expect(s.stageIndex == 3) // complaints 5 after an Easy: the Easy of a week earlier
+        #expect(s.sessionInStage == 3)
     }
 
     @Test func onlySessionsSinceTheLastStepBackCount() {
         let h = [
-            session(0, stage: 3, walkExtended: true, reason: .neededRest),
-            session(2, stage: 3, walkExtended: true, reason: .neededRest),
-            session(4, stage: 3, knee: .painful), // steps back to week 3
-            session(6, stage: 2, walkExtended: true, reason: .neededRest),
-            session(8, stage: 2),
+            session(0, stage: 3, slot: 1, walkExtended: true, reason: .neededRest),
+            session(2, stage: 3, slot: 2, walkExtended: true, reason: .neededRest),
+            session(4, stage: 3, slot: 3, knee: .painful), // to week 3's Easy
+            session(6, stage: 2, slot: 3, walkExtended: true, reason: .neededRest),
+            session(8, stage: 3, slot: 1),
         ]
         let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(10 * day))
         #expect(s.decision == .proceed)
-        #expect(s.stageIndex == 2)
+        #expect(s.stageIndex == 3)
+        #expect(s.sessionInStage == 2)
     }
 
     @Test func acceptedStructuralStepBackDoesNotTriggerTwiceInARow() {
-        let h = pattern + [session(10, stage: 3, walkExtended: true, reason: .neededRest)]
+        let h = pattern + [session(10, stage: 3, slot: 1, walkExtended: true, reason: .neededRest)]
         let s = ProgressionRules.suggestion(history: h, now: t0.addingTimeInterval(12 * day))
         #expect(s.decision == .proceed)
         #expect(s.stageIndex == 3)

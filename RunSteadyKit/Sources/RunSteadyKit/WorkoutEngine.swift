@@ -63,6 +63,8 @@ public struct WorkoutEngine: Sendable {
         case .warmUp: return intervals.first ?? PlannedSegment(kind: .run, round: 1, target: schedule.extraRun)
         default:
             if let position, position + 1 < intervals.count { return intervals[position + 1] }
+            // T13: a non-stop run (the test, the goal run) has no extra rounds: the cool-down follows.
+            if schedule.isNonStop { return PlannedSegment(kind: .coolDown, round: 0, target: schedule.coolDown) }
             if current.kind == .run, schedule.extraWalk > 0 {
                 return PlannedSegment(kind: .walk, round: current.round, target: schedule.extraWalk)
             }
@@ -132,6 +134,8 @@ public struct WorkoutEngine: Sendable {
         case .run, .walk, .exercise:
             if let position, position + 1 < intervals.count {
                 startInterval(position + 1)
+            } else if upcoming?.kind == .coolDown {
+                beginCoolDown()
             } else if let upcoming {
                 start(upcoming, position: nil)
             }

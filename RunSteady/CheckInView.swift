@@ -2,8 +2,9 @@ import RunSteadyKit
 import SwiftData
 import SwiftUI
 
-/// Post-run check-in as a short chat. The structured answers (effort slider, two fixed questions,
-/// reasons for deviations, one-off or not) feed the rule layer; the coach (language model or
+/// Post-run check-in as a short chat. The structured answers (effort slider, comfort, the complaint score (T6),
+/// reasons for deviations, one-off or not; after the week-6 test or the goal run: ran it whole, the talk test
+/// and the complaint score (T13)) feed the rule layer; the coach (language model or
 /// scripted fallback) only words the wrap-up and answers follow-ups. A typed answer instead of a
 /// button counts as no tap for the rules; it goes to the coach and the note extractor (F12).
 ///
@@ -19,7 +20,7 @@ struct CheckInView: View {
     @Query private var plans: [StoredPlan]
     let session: StoredSession
 
-    private enum Step: Equatable { case effort, comfort, knee, reason(Deviation), easier, wrapUp, chat }
+    private enum Step: Equatable { case whole, talk, effort, comfort, complaint, reason(Deviation), easier, wrapUp, chat }
     /// A free-text answer to one of the questions, with the question it answered.
     private struct TypedAnswer { let question: String; let text: String }
     @State private var step = Step.effort
@@ -29,7 +30,12 @@ struct CheckInView: View {
     @State private var effort: Int?
     @State private var feeling = Feeling.okay
     @State private var comfortable = true
-    @State private var knee = PainLevel.none
+    /// T6: the slider (nil until dragged), and the answer.
+    @State private var complaintSlider: Int?
+    @State private var complaint = 1
+    /// T13: after a test or the goal run. nil: not asked, or answered in words (the watch's view counts).
+    @State private var testPassed: Bool?
+    @State private var talk: TalkTest?
     /// Today's notable deviations, and those still to ask about.
     @State private var deviations: [Deviation] = []
     @State private var questions: [Deviation] = []
@@ -45,8 +51,6 @@ struct CheckInView: View {
     @FocusState private var typing: Bool
     /// `onAppear` can come again (e.g. after the keyboard or a sheet); start or resume only once.
     @State private var begun = false
-    /// M9: the runner asked for a taste in the chat, and the limits allow it: shown as the choice.
-    @State private var requestedTaste: Suggestion?
 
     private var transcript: [ChatMessage] { session.checkIn == nil ? messages : session.chat }
     /// H10: also true when this check-in was closed and reopened while its wrap-up was loading.
@@ -55,7 +59,6 @@ struct CheckInView: View {
 
     /// H4 / H9: the next session, pinned at the bottom until it is chosen or confirmed.
     private var choice: NextChoice? {
-        if let requestedTaste, wrapUpDone { return .decide(requestedTaste) }
         guard wrapUpDone, session.openChoice != nil else { return nil }
         return nextChoice(for: currentSuggestion())
     }
@@ -157,10 +160,20 @@ struct CheckInView: View {
             return
         }
         Store.resolveStaleNotes(in: context)
-        var intro = "Welcome back! \(record.roundsDone) rounds, \(Format.km(meters: record.distanceMeters)) km in \(Format.clock(record.duration))."
+        // A non-stop run (test, goal) has one round: name the run, not "1 rounds".
+        let rounds = record.roundsDone == 1 ? "One run" : "\(record.roundsDone) rounds"
+        var intro = "Welcome back! \(rounds), \(Format.km(meters: record.distanceMeters)) km in \(Format.clock(record.duration))."
         if record.extraRounds > 0 { intro += " That's \(record.extraRounds) more than planned." }
         say(intro)
-        say("How hard did it feel? 1 is very easy, 10 is all out.")
+        if let role = record.role, role.isTest {
+            // T13: the watch saw whether the run block went without a pause, skip or early end.
+            let minutes = record.schedule.longestRun / 60
+            say("That was the \(role == .goal ? "goal run" : "week 6 test"). Did you run the whole \(minutes) minutes? "
+                + (record.ranWhole ? "Your watch saw no pause or skip." : "Your watch saw a pause, a skip or an early end."))
+            step = .whole
+        } else {
+            say("How hard did it feel? 1 is very easy, 10 is all out.")
+        }
     }
 
     /// G11 / H10: back into a check-in whose answers are saved, at the end of the conversation, with
@@ -170,7 +183,9 @@ struct CheckInView: View {
         effort = checkIn.effort
         feeling = checkIn.feeling
         comfortable = checkIn.comfortable
-        knee = checkIn.knee
+        complaint = checkIn.complaintScore
+        testPassed = checkIn.testPassed
+        talk = checkIn.talk
         reasons = checkIn.reasons ?? [:]
         deviations = RunAnalysis.deviations(in: record, plannedSchedule: plannedSchedule(for: record))
         coachContext = makeContext(record: record, checkIn: checkIn, suggestion: currentSuggestion(), asking: [], isWrapUp: false)
@@ -211,13 +226,38 @@ struct CheckInView: View {
     private func choose(comfortable value: Bool, typed: Bool = false) {
         comfortable = value
         if !typed { answer(value ? "Yes, comfortable" : "Not really") }
-        say("Any trouble with knees or muscles?")
-        step = .knee
+        askComplaints()
     }
 
-    private func choose(knee value: PainLevel, typed: Bool = false) {
-        knee = value
-        if !typed { answer(value.title) }
+    /// T13: ran the test's run block whole or not.
+    private func choose(whole value: Bool?, typed: Bool = false) {
+        testPassed = value
+        CheckInReminder.markStarted(sessionID: session.id)
+        if !typed, let value { answer(value ? "Yes, all of it" : "Not quite") }
+        say("How did the end feel? Could you still talk?")
+        step = .talk
+    }
+
+    /// T13: the talk test is the effort answer for a test.
+    private func choose(talk value: TalkTest?, typed: Bool = false) {
+        talk = value
+        if let value {
+            if !typed { answer(value.title) }
+            effort = value.effort
+            feeling = Feeling(effort: value.effort)
+            comfortable = value != .outOfBreath
+        }
+        askComplaints()
+    }
+
+    private func askComplaints() {
+        say("Any complaints? Pain, stiffness, tiredness: anything that holds you back.")
+        step = .complaint
+    }
+
+    private func choose(complaint value: Int, typed: Bool = false) {
+        complaint = min(max(value, Complaint.range.lowerBound), Complaint.range.upperBound)
+        if !typed { answer(complaint == 1 ? "None" : "\(Complaint.face(complaint)) \(complaint) · \(Complaint.label(complaint))") }
         guard let record = session.record else { return }
         deviations = RunAnalysis.deviations(in: record, plannedSchedule: plannedSchedule(for: record))
         questions = CheckInQuestions.select(deviations)
@@ -249,7 +289,9 @@ struct CheckInView: View {
         answer(text)
         switch step {
         case .comfort: choose(comfortable: true, typed: true)
-        case .knee: choose(knee: .none, typed: true)
+        case .whole: choose(whole: nil, typed: true)
+        case .talk: choose(talk: nil, typed: true)
+        case .complaint: choose(complaint: 1, typed: true)
         case .reason(let deviation): choose(reason: nil, for: deviation, typed: true)
         case .easier: choose(keepEasier: nil, typed: true)
         case .effort, .wrapUp, .chat: break
@@ -272,10 +314,12 @@ struct CheckInView: View {
     }
 
     private func finish() {
-        guard let record = session.record, let score = effort else { return }
-        var checkIn = CheckIn(feeling: feeling, comfortable: comfortable, knee: knee)
+        guard let record = session.record, effort != nil || record.role?.isTest == true else { return }
+        var checkIn = CheckIn(feeling: feeling, comfortable: comfortable, complaint: complaint)
         checkIn.reasons = reasons.isEmpty ? nil : reasons
-        checkIn.effort = score
+        checkIn.effort = effort
+        checkIn.testPassed = testPassed
+        checkIn.talk = talk
         let typed = typedAnswers
         if !typed.isEmpty { checkIn.note = typed.map(\.text).joined(separator: " ") }
         session.checkIn = checkIn
@@ -284,8 +328,11 @@ struct CheckInView: View {
         let stored = model.storedPlan
         stored.dismissedSuggestion = nil
         let suggestion = currentSuggestion()
-        Diag.log("CheckIn", "\(record.shortID) (\(record.stageIndex.map { "week \($0 + 1) session \(record.sessionInStage ?? 1)" } ?? "own schedule")): "
-            + "effort \(score), \(feeling), comfortable \(comfortable), knee \(knee), completed \(record.completedPlannedRounds)"
+        Diag.log("CheckIn", "\(record.shortID) (\(record.stageIndex == nil ? "own schedule" : record.title)): "
+            + "effort \(effort.map(String.init) ?? "-"), \(feeling), comfortable \(comfortable), complaints \(complaint), "
+            + (record.role?.isTest == true ? "whole \(testPassed.map(String.init) ?? "-") (watch \(record.ranWhole)), "
+                + "talk \(talk?.rawValue ?? "-"), " : "")
+            + "completed \(record.completedPlannedRounds)"
             + " → rules say \(suggestion.logLabel): \(suggestion.reason) Plan \(stored.plan.title)")
         // G11 / H10: from here on the conversation is kept, and closing keeps everything.
         session.chat = messages
@@ -293,8 +340,8 @@ struct CheckInView: View {
         // H9: every check-in ends with a choice or an OK; until then Today keeps its card.
         session.openChoice = suggestion.key
         try? context.save()
-        Store.noteKnee(knee, sessionID: session.id, in: context)
-        EffortWriter.shared.save(score: score, for: record)
+        Store.noteComplaint(complaint, sessionID: session.id, in: context)
+        if let effort { EffortWriter.shared.save(score: effort, for: record) }
         step = .wrapUp
         model.wrapUp(session.id, running: true)
         Task {
@@ -304,35 +351,10 @@ struct CheckInView: View {
         }
     }
 
-    /// - Returns: whether the runner asked for a taste of next week (M9).
-    @discardableResult
-    private func extractNotes(from text: String, previous: String?) async -> Bool {
+    private func extractNotes(from text: String, previous: String?) async {
         let open = Store.openNotes(in: context).map { brief($0, askNow: false) }
-        guard let extraction = await model.coach.extractNotes(from: text, previous: previous, openNotes: open) else { return false }
+        guard let extraction = await model.coach.extractNotes(from: text, previous: previous, openNotes: open) else { return }
         Store.apply(extraction, sessionID: session.id, in: context)
-        return extraction.wantsTaste
-    }
-
-    /// M9: the model only detected the request. Code checks the limits (one week ahead, no pain, no open
-    /// injury note, week 8 only as the special taste) and builds the session; the runner's tap applies it.
-    private func offerRequestedTaste() {
-        let injury = Store.openNotes(in: context).contains { $0.kind == .injury }
-        let position = currentSuggestion().position
-        guard let taste = ProgressionRules.requestedTaste(position: position, lastCheckIn: session.checkIn,
-                                                          hasOpenInjury: injury) else {
-            Diag.log("CheckIn", "Taste asked for, not allowed (injury \(injury), knee \(session.checkIn?.knee.rawValue ?? "?"), "
-                + "week \(position.stageIndex + 1))")
-            let atTop = position.stageIndex + 1 >= ProgressionPlan.fiveK.count
-            let steppingUp = position.decision == .advance || position.decision == .advanceFromManual
-            say(atTop ? "You're already at the top of the plan, so there's nothing to taste. Enjoy the 30 minutes."
-                : steppingUp ? "The plan already moves you up to week \(position.stageIndex + 1). One step at a time."
-                : "Not while something's sore. Let's keep to the plan until that has settled.")
-            return
-        }
-        Diag.log("CheckIn", "Taste asked for: offering \(taste.logLabel)")
-        requestedTaste = taste
-        say("Here's a taste of week \(taste.stageIndex + 2): \(taste.schedule.summary). Tap Try it if you'd like it, "
-            + "or stay steady.")
     }
 
     /// The rule layer decides; the coach explains. Runs on after the sheet is closed (H10): what it
@@ -377,12 +399,13 @@ struct CheckInView: View {
             record: record, checkIn: checkIn, suggestion: suggestion, card: nextChoice(for: suggestion),
             plan: plans.first?.plan ?? model.storedPlan.plan, hasOpenInjury: hasOpenInjury,
             // J4: tapped soreness, or an injury note opened or mentioned since the answers (typed).
-            sore: checkIn.knee != .none || notes.contains { $0.kind == .injury && $0.lastMentionedAt >= checkIn.date },
+            sore: checkIn.complaintScore > Complaint.goOn || notes.contains { $0.kind == .injury && $0.lastMentionedAt >= checkIn.date },
             recovery: RecoveryFacts(record, earlier: others.compactMap(\.record)),
             deviations: deviations,
             notes: notes.map { brief($0, askNow: asking.contains($0)) },
             recentRuns: RunSummary.recent(others.compactMap { s in s.record.map { ($0, s.checkIn) } }, now: .now),
-            keepEasier: keepEasier)
+            keepEasier: keepEasier,
+            easyTaken: PlanFacts.easyTaken(before: record, earlier: others.compactMap(\.record)))
         result.isWrapUp = isWrapUp
         return result
     }
@@ -407,9 +430,8 @@ struct CheckInView: View {
         Task { await coachReply(coachContext) }
         // A second, separate call: what's worth remembering from this message.
         Task {
-            let wantsTaste = await extractNotes(from: text, previous: previous)
+            await extractNotes(from: text, previous: previous)
             refreshSuggestion()
-            if wantsTaste { offerRequestedTaste() }
         }
     }
 
@@ -508,14 +530,26 @@ struct CheckInView: View {
                     .buttonStyle(ReplyStyle(color: .warmColor)).accessibilityIdentifier("comfort-no")
             }
             typedAnswerRow
-        case .knee:
+        case .whole:
+            let watchSaysWhole = session.record?.ranWhole ?? true
             HStack(spacing: 8) {
-                ForEach(PainLevel.allCases, id: \.self) { value in
-                    Button(value.title) { choose(knee: value) }
-                        .buttonStyle(ReplyStyle(color: value.color))
-                        .accessibilityIdentifier("knee-\(value.rawValue)")
+                Button("Yes, all of it") { choose(whole: true) }
+                    .buttonStyle(ReplyStyle(color: watchSaysWhole ? .brand : .secondary)).accessibilityIdentifier("whole-yes")
+                Button("Not quite") { choose(whole: false) }
+                    .buttonStyle(ReplyStyle(color: watchSaysWhole ? .secondary : .warmColor)).accessibilityIdentifier("whole-no")
+            }
+            typedAnswerRow
+        case .talk:
+            HStack(spacing: 8) {
+                ForEach(TalkTest.allCases, id: \.self) { value in
+                    Button(value.title) { choose(talk: value) }
+                        .buttonStyle(ReplyStyle(color: EffortPicker.color(value.effort)))
+                        .accessibilityIdentifier("talk-\(value.rawValue)")
                 }
             }
+            typedAnswerRow
+        case .complaint:
+            ComplaintPicker(score: $complaintSlider) { choose(complaint: $0) }
             typedAnswerRow
         case .reason(let deviation):
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {

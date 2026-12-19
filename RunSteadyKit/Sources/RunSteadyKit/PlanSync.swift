@@ -31,11 +31,14 @@ public struct PlanReceipt: Codable, Hashable, Sendable {
     public var decidedAt: Date?
     /// When the watch reported this (watch clock).
     public var reportedAt: Date
+    /// T4: the watch picked this session itself after a run, with the same rules, before the phone decided.
+    public var pickedOnWatch: Bool?
 
-    public init(plan: ActivePlan, decidedAt: Date?, reportedAt: Date) {
+    public init(plan: ActivePlan, decidedAt: Date?, reportedAt: Date, pickedOnWatch: Bool? = nil) {
         self.plan = plan
         self.decidedAt = decidedAt
         self.reportedAt = reportedAt
+        self.pickedOnWatch = pickedOnWatch
     }
 
     /// Same session and same decision. Dates within a second, as they travel through storage and JSON.
@@ -58,6 +61,9 @@ public enum WatchPlanStatus: Equatable, Sendable {
     case whenOpened
     /// The watch reported after the send, still with another plan.
     case older(ActivePlan)
+    /// T4: after a run the watch moved on by itself, to another session than this phone's plan (the check-in
+    /// decides; the phone's plan wins once it's sent).
+    case pickedOnWatch(ActivePlan)
 
     /// - Parameters:
     ///   - decidedAt: when the phone set or kept `plan`.
@@ -67,7 +73,10 @@ public enum WatchPlanStatus: Equatable, Sendable {
         guard let watch else { return .unknown }
         if watch.matches(plan: plan, decidedAt: decidedAt) { return .onWatch }
         let since = max(sentAt ?? decidedAt, decidedAt)
-        if watch.reportedAt > since { return .older(watch.plan) }
+        if watch.reportedAt > since {
+            if watch.pickedOnWatch == true { return watch.plan == plan ? .onWatch : .pickedOnWatch(watch.plan) }
+            return .older(watch.plan)
+        }
         return now.timeIntervalSince(since) >= patience ? .whenOpened : .sending
     }
 

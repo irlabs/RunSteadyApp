@@ -127,7 +127,7 @@ struct ScheduleSummary: View {
 extension Decision {
     var color: Color {
         switch self {
-        case .start, .proceed, .advance, .advanceEarly, .advanceFromManual, .maintain, .taste: .brand
+        case .start, .proceed, .advance, .advanceEarly, .advanceFromManual, .maintain, .taste, .halfStep, .easySkipped: .brand
         case .repeatSession, .repeatAfterGap, .holdForInjury, .restFirst: .warmColor
         case .stepBack, .stepBackAfterGap, .stepBackStructural: .coolColor
         }
@@ -140,12 +140,36 @@ extension Decision {
         case .advance: "arrow.up.right"
         case .advanceEarly: "hare.fill"
         case .taste: "sparkles"
+        case .halfStep: "stairs"
+        case .easySkipped: "forward.fill"
         case .advanceFromManual: "arrow.up.right"
         case .maintain: "equal"
         case .holdForInjury: "bandage.fill"
         case .restFirst: "moon.zzz.fill"
         case .repeatSession, .repeatAfterGap: "arrow.triangle.2.circlepath"
         case .stepBack, .stepBackAfterGap, .stepBackStructural: "arrow.down.right"
+        }
+    }
+}
+
+extension SessionRole {
+    var symbol: String {
+        switch self {
+        case .settle: "repeat"
+        case .stretch: "arrow.up.forward"
+        case .easy: "leaf.fill"
+        case .test: "stopwatch.fill"
+        case .goal: "flag.checkered"
+        case .halfStep: "stairs"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .settle: .coolColor
+        case .stretch, .halfStep: .runColor
+        case .easy: .walkColor
+        case .test, .goal: .brand
         }
     }
 }

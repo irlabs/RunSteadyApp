@@ -11,9 +11,9 @@ Run Steady is an iPhone and Apple Watch app for a slow, steady run-walk progress
 
 ## Default progression and gap handling
 
-Schedule recommendations follow common run-walk practice for beginners: small, gradual steps up from short run intervals, about three sessions a week with rest days, building towards a continuous 5K in roughly eight weeks. A 10K would be a later phase.
+Schedule recommendations follow common run-walk practice for beginners: small, gradual steps up from short run intervals, three sessions a week with rest days, building towards 30 minutes of continuous running (about 5K) in ten weeks. Each session has a job: a Settle (last week's step as even repeats), a Stretch (this week's step) and a lighter, optional Easy. Week 6 has a 15-minute test instead of a Stretch; week 10 ends with the 30-minute goal run. The running part of a session stays at 35 minutes or less. A 10K would be a later phase.
 
-After missed sessions or a longer break, the app repeats or steps back to an easier session, again following common practice, and holds or backs off when pain is reported.
+After a Stretch, a run started within 3 days is the Easy; a later run starts next week by itself (no skip button). After missed sessions or a longer break, the app repeats or steps back to an easier session (6, 12 and 24 days), again following common practice. After each run the check-in asks for a complaint score (1–10: pain, stiffness, tiredness, anything that holds you back): 3 repeats the session, 4 or more goes back to an easier week's Easy, 7 or more back to week 1. The watch follows the plan on its own, with the same rules; the phone's plan wins once it syncs, since it has the check-ins.
 
 ## Watch app (fully standalone, no phone needed)
 
@@ -33,7 +33,7 @@ After missed sessions or a longer break, the app repeats or steps back to an eas
 - Schedule editor: full manual control, for example exactly 3 minutes walking and 1 minute running, with repeats, warm-up and cool-down. Manual schedules always override the automatic progression.
 - After a run, the app suggests the next schedule, which the user can accept or ignore.
 - Session history, including actual segment durations and overruns.
-- Post-run check-in on the phone: how did it go, was it comfortable, any knee issues. Answers are logged.
+- Post-run check-in on the phone: how did it go, was it comfortable, any complaints (1–10). After the week-6 test and the goal run: ran it whole, the talk test, complaints; the test's distance is kept as a benchmark. Answers are logged.
 - When the watch comes back in range of the phone, the phone sends a notification prompting the check-in. The ping may arrive slightly after reconnecting.
 
 ## How the language model fits in
@@ -46,7 +46,7 @@ After missed sessions or a longer break, the app repeats or steps back to an eas
 
 ## Open items for later
 
-- Week-by-week progression table for 5K, then 10K phase.
+- 10K phase (the 5K table is in TASKS-ARCHIVE.md, Phase T).
 - Exact step-back rules by gap length and by reported discomfort.
 - Data sync design between watch and phone, and how schedules reach the watch.
 - Which language model and how its conversation data is handled.

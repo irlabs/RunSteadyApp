@@ -17,6 +17,8 @@ final class PhoneDemoUITests: XCTestCase {
         // Today
         XCTAssertTrue(app.buttons["checkInButton"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Week 2"].exists)
+        XCTAssertTrue(app.staticTexts["of 10"].exists)
+        XCTAssertTrue(app.staticTexts["heroRoleLine"].label.hasPrefix("Easy · "))
         pause(2.5)
         app.swipeUp()
         pause(1.5)
@@ -47,15 +49,25 @@ final class PhoneDemoUITests: XCTestCase {
         app.buttons["effortDone"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '3 · '")).firstMatch.waitForExistence(timeout: 3))
         pause(1.5)
-        app.buttons["comfort-yes"].tap()
-        pause(1.5)
         // A typed answer instead of a button (F12): counts as no tap, goes to the coach. Nothing sore in it: an
         // injury note the coach extracts would hold the step-up this walkthrough takes (J3).
         let typed = app.textFields["typedAnswerField"]
         XCTAssertTrue(typed.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["comfort-yes"].exists)
         typed.tap()
-        typed.typeText("All good, nothing to report")
+        typed.typeText("Yes, could chat all the way")
         app.buttons["typedAnswerSend"].tap()
+        // T6: complaints, 1–10 with faces. A slide shows the scale; "None" answers.
+        let complaints = app.descendants(matching: .any).matching(identifier: "complaintSlider").firstMatch
+        XCTAssertTrue(complaints.waitForExistence(timeout: 5))
+        pause(1)
+        complaints.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: complaints.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.6)
+        XCTAssertTrue(app.buttons["complaintDone"].isEnabled)
+        pause(1.2)
+        app.buttons["complaint-none"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == 'None'")).firstMatch.waitForExistence(timeout: 3))
         // Up to two "what happened?" questions about how the run differed from the plan.
         for _ in 0..<2 {
             pause(1.5)
@@ -70,7 +82,7 @@ final class PhoneDemoUITests: XCTestCase {
         app.buttons["checkInClose"].tap()
         let choose = app.buttons["chooseNextButton"]
         XCTAssertTrue(choose.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Week 2 · Session 3"].exists) // next session not changed yet
+        XCTAssertTrue(app.staticTexts["Week 2 · Easy"].exists) // next session not changed yet
         pause(2)
         choose.tap()
         // H4: the next session is pinned at the bottom with its buttons; the conversation ends above it.
@@ -90,9 +102,10 @@ final class PhoneDemoUITests: XCTestCase {
         pause(4)
         use.tap() // applies it and closes the check-in
 
-        // Today now shows the accepted next step. J4: the last run was minutes ago, so the rest line stands
+        // Today now shows the accepted next step: next week's Settle. J4: the last run was minutes ago, so the rest line stands
         // where the watch line ("On your watch", G9) would be.
         XCTAssertTrue(app.staticTexts["Week 3"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Week 3 · Settle"].exists)
         XCTAssertFalse(app.buttons["chooseNextButton"].exists)
         let rest = app.staticTexts["restLine"]
         XCTAssertTrue(rest.waitForExistence(timeout: 5))
@@ -140,10 +153,21 @@ final class PhoneDemoUITests: XCTestCase {
         XCTAssertFalse(app.buttons["keepMineButton"].exists)
         pause(1)
 
-        // Plan
+        // Plan: ten weeks, each with its Settle, Stretch and optional Easy.
         app.tabBars.buttons["Plan"].tap()
+        // Role and detail share one line: "Easy · optional  4 × 2 min run / 2 min walk".
+        XCTAssertTrue(planRow("Easy · optional").waitForExistence(timeout: 5))
         pause(2)
         app.swipeUp()
+        pause(1.5)
+        app.swipeUp()
+        pause(1.5)
+        app.swipeUp()
+        XCTAssertTrue(planRow("Test  15 min continuous run").exists)
+        pause(1.5)
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertTrue(planRow("Goal  30 min continuous run").exists)
         pause(2)
 
         // History and detail. M10: the seeded playground run, a mix with an exercise block.
@@ -181,7 +205,7 @@ final class PhoneDemoUITests: XCTestCase {
         app.buttons["comfort-yes"].tap()
         let typed = app.textFields["typedAnswerField"]
         XCTAssertTrue(typed.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["knee-none"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["complaint-none"].waitForExistence(timeout: 3))
         typed.tap()
         typed.typeText("Both shins feel tight on the outside, a bit like yesterday, and my left knee was stiff on the "
             + "stairs this morning. Nothing sharp, but I notice it when I walk down. The calves are fine though.")
@@ -206,7 +230,7 @@ final class PhoneDemoUITests: XCTestCase {
         app.launchArguments = ["-demoSeed", "YES", "-demoSameNext", "YES"]
         app.launch()
         XCTAssertTrue(app.buttons["checkInButton"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Week 2 · Session 2"].exists)
+        XCTAssertTrue(app.staticTexts["Week 2 · Easy"].exists)
         pause(1.5)
         app.buttons["checkInButton"].tap()
         let slider = app.descendants(matching: .any).matching(identifier: "effortSlider").firstMatch
@@ -220,7 +244,8 @@ final class PhoneDemoUITests: XCTestCase {
         pause(1)
         app.buttons["comfort-yes"].tap()
         pause(1)
-        app.buttons["knee-none"].tap()
+        XCTAssertTrue(app.buttons["complaint-none"].waitForExistence(timeout: 3))
+        app.buttons["complaint-none"].tap()
         for _ in 0..<2 {
             pause(1.2)
             let skip = app.buttons["reason-skip"]
@@ -230,26 +255,33 @@ final class PhoneDemoUITests: XCTestCase {
         let ok = app.buttons["confirmNextButton"]
         XCTAssertTrue(ok.waitForExistence(timeout: 45))
         XCTAssertFalse(app.buttons["useSuggestionButton"].exists)
-        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Session 3"].exists)
+        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Easy"].exists)
         pause(3)
         ok.tap()
         // Back on Today: the session is locked in, nothing left to choose.
-        XCTAssertTrue(app.staticTexts["Week 2 · Session 3"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Week 2 · Easy"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["chooseNextButton"].exists)
         XCTAssertFalse(app.buttons["checkInButton"].exists)
-        pause(2)
+        // T3: the Easy after the Stretch is optional: it counts within 3 days, after that the plan moves on by
+        // itself. No skip button.
+        XCTAssertTrue(app.staticTexts["optionalEasyChip"].exists || app.staticTexts["Easy · optional"].exists)
+        let line = app.staticTexts["optionalEasyLine"]
+        XCTAssertTrue(line.exists)
+        XCTAssertTrue(line.label.hasSuffix("after that it's on to week 3."), line.label)
+        XCTAssertFalse(app.buttons["skipEasyButton"].exists)
+        pause(3)
     }
 
-    /// M8: two runs kept going past halfway to next week's run length because they felt good: Today
-    /// offers a taste of next week (Try it / Stay steady); trying it makes it the next session.
-    func testTasteOffer() {
+    /// T2: a Stretch that went long because it felt good, as long as next week's runs: Today offers next week's
+    /// Stretch early (Try it / Stay steady); trying it makes it the next session.
+    func testEarlyStepUpOffer() {
         app.terminate()
-        app.launchArguments = ["-demoSeed", "YES", "-demoTasteOffer", "YES"]
+        app.launchArguments = ["-demoSeed", "YES", "-demoEarly", "YES"]
         app.launch()
         let card = app.otherElements["suggestionCard"]
         XCTAssertTrue(card.waitForExistence(timeout: 15))
-        XCTAssertTrue(card.staticTexts["A taste"].exists)
-        XCTAssertTrue(card.staticTexts["Week 2 · Taste of week 3"].exists)
+        XCTAssertTrue(card.staticTexts["Ready early"].exists)
+        XCTAssertTrue(card.staticTexts["Week 3 · Stretch"].exists)
         XCTAssertEqual(app.buttons["keepMineButton"].label, "Stay steady")
         pause(3)
         app.swipeUp()
@@ -259,11 +291,53 @@ final class PhoneDemoUITests: XCTestCase {
         XCTAssertEqual(app.buttons["useSuggestionButton"].label, "Try it")
         app.buttons["useSuggestionButton"].tap()
         XCTAssertFalse(app.otherElements["suggestionCard"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.staticTexts["Week 2 · Taste of week 3"].exists)
+        XCTAssertTrue(app.staticTexts["Week 3 · Stretch"].exists)
         pause(2)
         app.tabBars.buttons["Plan"].tap()
-        XCTAssertTrue(app.otherElements["tasteCard"].waitForExistence(timeout: 5) || app.staticTexts["Next: a taste of week 3".uppercased()].exists)
+        pause(2.5)
+    }
+
+    /// T13: the week-6 test: ran it whole (filled in from the watch), the talk test, complaints; then the
+    /// benchmark on Today.
+    func testTestCheckIn() {
+        app.terminate()
+        app.launchArguments = ["-demoSeed", "YES", "-demoTest", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["checkInButton"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Week 6 · Test"].exists)
+        pause(2)
+        app.buttons["checkInButton"].tap()
+        let whole = app.buttons["whole-yes"]
+        XCTAssertTrue(whole.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Did you run the whole 15 minutes?'"))
+            .firstMatch.exists)
+        pause(2)
+        whole.tap()
+        let talk = app.buttons["talk-fewWords"]
+        XCTAssertTrue(talk.waitForExistence(timeout: 3))
+        pause(1.5)
+        talk.tap()
+        XCTAssertTrue(app.buttons["complaint-none"].waitForExistence(timeout: 3))
+        pause(1.5)
+        app.buttons["complaint-none"].tap()
+        for _ in 0..<2 {
+            pause(1.2)
+            let skip = app.buttons["reason-skip"]
+            guard skip.exists else { break }
+            skip.tap()
+        }
+        let use = app.buttons["useSuggestionButton"]
+        let ok = app.buttons["confirmNextButton"]
+        XCTAssertTrue(use.waitForExistence(timeout: 45) || ok.exists)
         pause(3)
+        (use.exists ? use : ok).tap()
+        let benchmark = app.otherElements["benchmarkCard"].exists ? app.otherElements["benchmarkCard"]
+            : app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Week 6 test · 15 min'")).firstMatch
+        XCTAssertTrue(benchmark.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Week 6 · Easy"].exists)
+        pause(1)
+        app.swipeUp()
+        pause(2.5)
     }
 
     /// G4: tapping the check-in notification opens the run's summary full screen (here via -demoOpenRun).
@@ -298,5 +372,10 @@ final class PhoneDemoUITests: XCTestCase {
         pause(1.5)
         app.buttons["Done"].tap()
         XCTAssertTrue(title.waitForExistence(timeout: 5))
+    }
+
+    /// A Plan tab session row whose one-line text contains `text`.
+    private func planRow(_ text: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 }

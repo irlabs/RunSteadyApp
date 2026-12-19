@@ -11,10 +11,13 @@ public struct PlanInfo: Codable, Hashable, Sendable {
     public var decision: Decision?
     /// Heart rate zones from the phone's date of birth. The watch falls back to its own.
     public var zones: HeartRateZones?
+    /// T3: the plan is an optional Easy: until when, and what runs instead after that (or after a skip).
+    public var optionalEasy: OptionalEasy?
 
-    public init(decidedAt: Date, decision: Decision?, zones: HeartRateZones?) {
+    public init(decidedAt: Date, decision: Decision?, zones: HeartRateZones?, optionalEasy: OptionalEasy? = nil) {
         self.decidedAt = decidedAt
         self.decision = decision
         self.zones = zones
+        self.optionalEasy = optionalEasy
     }
 }

@@ -137,7 +137,9 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        let info = PlanInfo(decidedAt: stored.updatedAt, decision: decision(for: stored.plan), zones: zones)
+        let today = suggestionFor(stored.plan)
+        let info = PlanInfo(decidedAt: stored.updatedAt, decision: today?.decision.wire, zones: zones,
+                            optionalEasy: today?.optionalEasy)
         planSentAt = .now
         Connectivity.shared.send(stored.plan, info: info, viaMessage: viaMessage)
     }
@@ -148,15 +150,20 @@ final class AppModel: ObservableObject {
         pushPlan(viaMessage: true)
     }
 
-    /// Why the rules chose `plan`, when it is today's suggestion; nil lets the watch infer it.
-    private func decision(for plan: ActivePlan) -> Decision? {
+    /// Today's suggestion from all stored runs, check-ins, notes and choices.
+    var currentSuggestion: Suggestion {
+        let sessions = (try? container.mainContext.fetch(FetchDescriptor<StoredSession>())) ?? []
+        let stored = storedPlan
+        return sessions.suggestion(structuralDeclinedAt: stored.structuralDeclinedAt, hasOpenInjury: hasOpenInjury)
+    }
+
+    /// Today's suggestion (what applies when its card is ignored), when that is `plan`: its decision (as older
+    /// watches know it: J3/J4's holds map to an older decision with the same gap handling) and its optional Easy
+    /// window. nil lets the watch infer the decision.
+    private func suggestionFor(_ plan: ActivePlan) -> Suggestion? {
         guard !plan.isManual else { return nil }
-        let context = container.mainContext
-        let sessions = (try? context.fetch(FetchDescriptor<StoredSession>())) ?? []
-        let injury = Store.openNotes(in: context).contains { $0.kind == .injury }
-        let suggestion = sessions.suggestion(structuralDeclinedAt: storedPlan.structuralDeclinedAt, hasOpenInjury: injury)
-        // As older watches know it (J3/J4's holds map to an older decision with the same gap handling).
-        return ActivePlan(suggestion) == plan ? suggestion.decision.wire : nil
+        let suggestion = currentSuggestion
+        return [suggestion, suggestion.whenIgnored].first { ActivePlan($0) == plan }
     }
 
     /// An open injury note: makes the plan more careful (J3), never less.
@@ -205,7 +212,10 @@ final class AppModel: ObservableObject {
         guard !open.isEmpty else { return }
         Diag.log("Plan", "Choice settled for \(open.map(\.id.short).joined(separator: ",")) on \(storedPlan.plan.title)")
         open.forEach { $0.openChoice = nil }
+        // T4: a decision after the run, also when the plan stays: the watch drops its own pick for it.
+        storedPlan.updatedAt = .now
         try? container.mainContext.save()
+        pushPlan()
         // K1b: the check-in is finished at this choice, so its reminder goes now.
         open.forEach { CheckInReminder.cancel(for: $0.id) }
     }
@@ -244,12 +254,18 @@ final class AppModel: ObservableObject {
             Diag.log("Plan", "\(what): own schedule, asks")
             return true
         }
-        if next.schedule == current.schedule {
+        // T3: the optional Easy dropped (skipped, or its 3 days passed): the watch does the same on its own.
+        if suggestion.decision == .easySkipped {
+            Diag.log("Plan", "\(what): optional Easy dropped, applied silently")
+            apply(next)
+            return false
+        }
+        if next.schedule.sameIntervals(as: current.schedule) {
             Diag.log("Plan", "\(what): same intervals, applied silently")
             apply(next)
             return false
         }
-        if let fallback = suggestion.alternative, fallback != current, fallback.schedule == current.schedule {
+        if let fallback = suggestion.alternative, fallback != current, fallback.schedule.sameIntervals(as: current.schedule) {
             Diag.log("Plan", "\(what): fallback \(fallback.title) has the same intervals, applied silently")
             apply(fallback)
         } else {

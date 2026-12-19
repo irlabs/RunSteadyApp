@@ -5,7 +5,7 @@ import Testing
     private let phone = AppVersion(version: "1.1", build: "261116.1530", syncProtocol: 2)
 
     @Test func notInstalledWinsOverAnyStaleReport() {
-        let watch = AppVersion(version: "1.1", build: "261116.1530", syncProtocol: 2)
+        let watch = AppVersion(version: "1.1", build: "261116.1530", syncProtocol: SyncProtocol.current)
         #expect(WatchAppStatus.evaluate(phone: phone, watch: watch, watchAppInstalled: false) == .notInstalled)
         #expect(WatchAppStatus.evaluate(phone: phone, watch: nil, watchAppInstalled: false) == .notInstalled)
     }
@@ -15,7 +15,7 @@ import Testing
     }
 
     @Test func sameBuildIsUpToDate() {
-        let watch = AppVersion(version: "1.1", build: "261116.1530", syncProtocol: 2)
+        let watch = AppVersion(version: "1.1", build: "261116.1530", syncProtocol: SyncProtocol.current)
         #expect(WatchAppStatus.evaluate(phone: phone, watch: watch, watchAppInstalled: true) == .upToDate)
     }
 
@@ -38,10 +38,11 @@ import Testing
 
 /// M5: blocks changed the plan and run payloads.
 @Suite struct SyncProtocolTests {
-    @Test func blocksNeedProtocolTwo() {
-        #expect(SyncProtocol.current >= 2)
-        #expect(SyncProtocol.minimumWatch == 2)
-        let old = AppVersion(version: "0.8.7", build: "261209.1200", syncProtocol: 1)
+    /// T5: the 10-week plan changed what a week number means; an older watch would run the wrong week.
+    @Test func theTenWeekPlanNeedsProtocolThree() {
+        #expect(SyncProtocol.current >= 3)
+        #expect(SyncProtocol.minimumWatch == 3)
+        let old = AppVersion(version: "0.8.8", build: "261218.1200", syncProtocol: 2)
         let phone = AppVersion(version: "0.9", build: "261215.1200")
         #expect(WatchAppStatus.evaluate(phone: phone, watch: old, watchAppInstalled: true) == .tooOld(watch: old))
     }

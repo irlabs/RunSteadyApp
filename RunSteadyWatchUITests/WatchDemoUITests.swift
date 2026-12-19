@@ -8,19 +8,19 @@ final class WatchDemoUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Week 2, session 3, fast-forwarded, welcome already done, zones for a 50-year-old.
+    /// Week 2's Settle, fast-forwarded, welcome already done, zones for a 50-year-old.
     private func launch(_ overrides: [String: String] = [:]) {
-        let defaults = ["inMemory": "YES", "demoStage": "1", "demoSession": "3", "timeScale": "40",
+        let defaults = ["inMemory": "YES", "demoStage": "1", "demoSession": "1", "timeScale": "40",
                         "welcomeDone": "YES", "demoAge": "50"]
         app.launchArguments = defaults.merging(overrides) { $1 }.sorted { $0.key < $1.key }
             .flatMap { ["-\($0.key)", $0.value] }
         app.launch()
     }
 
-    private func waitForTarget(extra: TimeInterval = 0.4) {
+    private func waitForTarget(extra: TimeInterval = 0.4, timeout: TimeInterval = 20) {
         let over = NSPredicate(format: "label BEGINSWITH 'Over'")
         let reached = expectation(for: over, evaluatedWith: app.staticTexts["statusLabel"])
-        wait(for: [reached], timeout: 20)
+        wait(for: [reached], timeout: timeout)
         Thread.sleep(forTimeInterval: extra)
     }
 
@@ -28,6 +28,8 @@ final class WatchDemoUITests: XCTestCase {
         launch()
         let next = app.buttons["nextButton"]
         XCTAssertTrue(app.buttons["startButton"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Week 2 · Settle"].exists)
+        XCTAssertTrue(app.staticTexts["roleLine"].label.hasPrefix("Settle · "))
         // G7: no walk after the last run, so week 2 is 2 min shorter.
         XCTAssertEqual(app.staticTexts["startDuration"].label, "≈ 32 min")
         XCTAssertFalse(app.staticTexts["welcomeBack"].exists)
@@ -76,7 +78,9 @@ final class WatchDemoUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         app.buttons["doneButton"].tap()
         XCTAssertTrue(app.buttons["startButton"].waitForExistence(timeout: 5))
-        Thread.sleep(forTimeInterval: 1.5)
+        // T4: without the phone, the watch moves on by itself: the Settle went well, so the Stretch is next.
+        XCTAssertTrue(app.staticTexts["Week 2 · Stretch"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 2.5)
 
         // The diagnostics log shows what the run did with the music (H7: a dip per cue, restored right
         // after) and the trace of the first 2 km (H8).
@@ -192,11 +196,40 @@ final class WatchDemoUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
     }
 
-    /// M10: week 4's taste of week 5 runs as two blocks.
-    func testTasteSession() {
-        launch(["demoStage": "3", "demoSession": "2", "demoTaste": "YES"])
-        XCTAssertTrue(app.staticTexts["Week 4 · Taste of week 5"].waitForExistence(timeout: 15))
-        XCTAssertEqual(app.staticTexts["startSummary"].label, "2 × 5 min / 2 min, then 2 × 8 min / 3 min")
+    /// T3 / T9: the Easy after a Stretch is shown as optional; no skip button (running or not decides it).
+    func testOptionalEasy() {
+        launch(["demoStage": "1", "demoSession": "3", "demoOptional": "YES"])
+        XCTAssertTrue(app.staticTexts["Week 2 · Easy"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.staticTexts["roleLine"].label, "Easy · optional")
+        XCTAssertTrue(app.buttons["startButton"].exists)
+        XCTAssertFalse(app.buttons["skipEasyButton"].exists)
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    /// T13: week 6's test, 15 minutes non-stop: no walk prompts, straight to the cool-down; run whole, the
+    /// watch moves on to the optional Easy by itself.
+    func testWeekSixTest() {
+        launch(["demoStage": "5", "demoSession": "2"])
+        XCTAssertTrue(app.staticTexts["Week 6 · Test"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.staticTexts["roleLine"].label, "Test · 15 min")
+        XCTAssertEqual(app.staticTexts["startSummary"].label, "15 min continuous run")
+        Thread.sleep(forTimeInterval: 2.5)
+        app.buttons["startButton"].tap()
+        let next = app.buttons["nextButton"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap() // warm-up → the run
+        XCTAssertEqual(app.staticTexts["roundLabel"].label, "Round 1 of 1")
+        XCTAssertTrue(next.label.hasPrefix("Cool"), next.label)
+        waitForTarget(extra: 1, timeout: 40)
+        next.tap() // → cool-down, no walk
+        XCTAssertTrue(app.staticTexts["roundLabel"].label == "Almost done")
+        Thread.sleep(forTimeInterval: 1.5)
+        next.tap() // Finish
+        XCTAssertTrue(app.buttons["doneButton"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 2)
+        app.buttons["doneButton"].tap()
+        XCTAssertTrue(app.staticTexts["Week 6 · Easy"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["roleLine"].label, "Easy · optional")
         Thread.sleep(forTimeInterval: 2.5)
     }
 
@@ -205,8 +238,8 @@ final class WatchDemoUITests: XCTestCase {
         launch(["demoStage": "3", "demoSession": "2", "demoGapDays": "14"])
         let line = app.staticTexts["welcomeBack"]
         XCTAssertTrue(line.waitForExistence(timeout: 15))
-        XCTAssertEqual(line.label, "Welcome back, it's been 2 weeks → Week 3")
-        XCTAssertTrue(app.staticTexts["Week 3 · Session 1"].exists)
+        XCTAssertEqual(line.label, "Welcome back, it's been 2 weeks → Week 3 · Settle")
+        XCTAssertTrue(app.staticTexts["Week 3 · Settle"].exists)
         Thread.sleep(forTimeInterval: 2.5)
     }
 

@@ -24,7 +24,8 @@ struct EffortPicker: View {
                 Spacer()
             }
             .animation(.snappy, value: effort)
-            EffortTrack(value: $effort)
+            ScoreTrack(value: $effort, range: Effort.range, color: Self.color, name: "Effort",
+                       valueText: { "\($0), \(Effort.label($0))" }, identifier: "effortSlider")
             // H2: the button's room is there from the start, so the first drag doesn't move the
             // slider up under the finger. It only shows (and counts) once there is a value.
             Button("Next", action: onDone)
@@ -46,11 +47,59 @@ struct EffortPicker: View {
     }
 }
 
-/// The track: ten tick marks, a fill and a thumb once there is a value, a dashed ghost thumb before.
-private struct EffortTrack: View {
+/// T6: "Any complaints?" 1–10 with faces (Isala style). "None" answers 1 at once; the slider works like the
+/// effort one (only a drag sets a value), with "Next" once it has one.
+struct ComplaintPicker: View {
+    @Binding var score: Int?
+    var onDone: (Int) -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                if let score {
+                    Text(Complaint.face(score)).font(.system(size: 30))
+                    Text("\(score)").font(.system(size: 34, weight: .heavy)).monospacedDigit()
+                        .foregroundStyle(Self.color(score))
+                        .contentTransition(.numericText())
+                    Text(Complaint.label(score)).font(.headline).foregroundStyle(.secondary)
+                } else {
+                    Label("Slide if anything holds you back", systemImage: "hand.point.up.left.fill")
+                        .font(.headline).foregroundStyle(.secondary)
+                        .frame(height: 41)
+                }
+                Spacer()
+            }
+            .animation(.snappy, value: score)
+            ScoreTrack(value: $score, range: Complaint.range, color: Self.color, name: "Complaints",
+                       valueText: { "\($0), \(Complaint.label($0))" }, identifier: "complaintSlider")
+            HStack(spacing: 8) {
+                Button("None") { onDone(1) }
+                    .buttonStyle(ReplyStyle(color: .brand))
+                    .accessibilityIdentifier("complaint-none")
+                Button("Next") { if let score { onDone(score) } }
+                    .buttonStyle(ReplyStyle(color: score.map(Self.color) ?? .secondary))
+                    .accessibilityIdentifier("complaintDone")
+                    .opacity(score == nil ? 0.35 : 1)
+                    .disabled(score == nil)
+            }
+        }
+        .animation(.snappy, value: score == nil)
+    }
+
+    static func color(_ score: Int) -> Color {
+        score <= Complaint.goOn ? .brand : score == 3 ? .warmColor : .heart
+    }
+}
+
+/// The track: a tick mark per score, a fill and a thumb once there is a value, a dashed ghost thumb before.
+private struct ScoreTrack: View {
     @Binding var value: Int?
+    let range: ClosedRange<Int>
+    let color: (Int) -> Color
+    let name: String
+    let valueText: (Int) -> String
+    let identifier: String
     private let thumb: CGFloat = 28
-    private let range = Effort.range
 
     var body: some View {
         GeometryReader { geo in
@@ -67,10 +116,10 @@ private struct EffortTrack: View {
                 .padding(.horizontal, thumb / 2 - 2)
                 if let value {
                     let x = position(of: value, usable: usable)
-                    Capsule().fill(EffortPicker.color(value))
+                    Capsule().fill(color(value))
                         .frame(width: x + thumb / 2, height: 8)
                     Circle().fill(.white)
-                        .overlay(Circle().strokeBorder(EffortPicker.color(value), lineWidth: 3))
+                        .overlay(Circle().strokeBorder(color(value), lineWidth: 3))
                         .frame(width: thumb, height: thumb)
                         .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
                         .offset(x: x)
@@ -92,8 +141,8 @@ private struct EffortTrack: View {
         .frame(height: 44)
         .sensoryFeedback(.selection, trigger: value)
         .accessibilityElement()
-        .accessibilityLabel("Effort")
-        .accessibilityValue(value.map { "\($0), \(Effort.label($0))" } ?? "Not rated")
+        .accessibilityLabel(name)
+        .accessibilityValue(value.map(valueText) ?? "Not rated")
         .accessibilityAdjustableAction { direction in
             let current = value ?? (range.lowerBound + range.upperBound) / 2
             switch direction {
@@ -102,7 +151,7 @@ private struct EffortTrack: View {
             @unknown default: break
             }
         }
-        .accessibilityIdentifier("effortSlider")
+        .accessibilityIdentifier(identifier)
     }
 
     private func position(of score: Int, usable: CGFloat) -> CGFloat {

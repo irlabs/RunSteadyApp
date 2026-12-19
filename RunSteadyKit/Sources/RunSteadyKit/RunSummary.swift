@@ -2,14 +2,13 @@ import Foundation
 
 /// Short, code-written facts about runs for the coach prompt. The model talks about these; it never computes them.
 public enum RunSummary {
-    /// e.g. "2 days ago: week 2 session 3, 6 of 6 rounds, 3.21 km, Great, comfortable, No issues.
+    /// e.g. "2 days ago: week 2 Settle, 6 of 6 rounds, 3.21 km, Great, comfortable, complaints 1/10.
     /// Walk breaks ran long (+1:10): Needed the rest."
     public static func line(_ record: SessionRecord, checkIn: CheckIn?, now: Date) -> String {
         let days = max(0, Calendar(identifier: .gregorian).dateComponents([.day], from: record.startedAt, to: now).day ?? 0)
         let when = days == 0 ? "Today" : days == 1 ? "Yesterday" : "\(days) days ago"
         let plan = record.stageIndex.map { stage in
-            ProgressionPlan.isTaste(record.schedule, stage: stage)
-                ? "week \(stage + 1), a taste of week \(stage + 2)" : "week \(stage + 1) session \(record.sessionInStage ?? 1)"
+            "week \(stage + 1) \((ProgressionPlan.role(of: record.schedule, stage: stage, slot: record.sessionInStage) ?? .settle).title)"
         } ?? "own schedule"
         var text = "\(when): \(plan)\(record.schedule.isMixed ? " (\(record.schedule.summary))" : ""), "
             + "\(record.roundsDone) of \(record.schedule.rounds) rounds, "
@@ -17,7 +16,10 @@ public enum RunSummary {
         // M9: exercise blocks are not running; the coach hears about them separately.
         if record.exerciseSeconds > 0 { text += ", exercise \(Format.clock(record.exerciseSeconds))" }
         if let checkIn {
-            text += ", \(checkIn.feeling.title), \(checkIn.comfortable ? "comfortable" : "not comfortable"), \(checkIn.knee.title)."
+            text += ", \(checkIn.feeling.title), \(checkIn.comfortable ? "comfortable" : "not comfortable"), "
+                + "complaints \(checkIn.complaintScore)/10"
+            if let passed = checkIn.testPassed { text += passed ? ", ran the whole test" : ", test not whole" }
+            text += "."
         } else {
             text += ", no check-in."
         }

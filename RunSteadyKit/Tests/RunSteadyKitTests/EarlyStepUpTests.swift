@@ -5,21 +5,26 @@ import Testing
 private let day: TimeInterval = 86_400
 private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
-/// A planned session. `feltGood` = runs extended with the "Felt good" reason; by default every run
-/// reached next week's run length (M8a). `runs` overrides the actual run lengths.
+/// A planned session of week `stage` (0-based), session `slot`. `feltGood` = runs extended with the "Felt good"
+/// reason; by default every run then reached next week's step run length (M8a). `runs` overrides the run lengths.
 private func session(
-    _ days: Double, stage: Int, feltGood: Bool = false, reason: DeviationReason = .feltGood,
+    _ days: Double, stage: Int, slot: Int, feltGood: Bool = false, reason: DeviationReason = .feltGood,
     feeling: Feeling = .okay, comfortable: Bool = true, knee: PainLevel = .none, completed: Bool = true,
     runs: [Int]? = nil
 ) -> SessionOutcome {
     var checkIn = CheckIn(feeling: feeling, comfortable: comfortable, knee: knee)
     if feltGood { checkIn.reasons = [Deviation.Kind.runExtended.rawValue: reason] }
-    let week = ProgressionPlan.fiveK[stage].schedule
-    let next = ProgressionPlan.fiveK[min(stage + 1, ProgressionPlan.fiveK.count - 1)].schedule.longestRun
+    let week = ProgressionPlan.session(stage: stage, slot: slot).schedule
+    let next = ProgressionPlan.weeks[min(stage + 1, ProgressionPlan.lastStage)].step.schedule.longestRun
     let actual = runs ?? Array(repeating: feltGood ? next : week.longestRun, count: week.rounds)
-    return SessionOutcome(date: t0.addingTimeInterval(days * day), stageIndex: stage,
+    return SessionOutcome(date: t0.addingTimeInterval(days * day), stageIndex: stage, sessionInStage: slot,
                           completedPlannedRounds: completed, checkIn: checkIn,
-                          deviations: feltGood ? [.runExtended] : [], runs: actual)
+                          deviations: feltGood ? [.runExtended] : [], schedule: week, runs: actual)
+}
+
+/// Week `stage`'s Settle (day `days`) and a Stretch two days later.
+private func week(_ days: Double, stage: Int, feltGood: Bool = true, runs: [Int]? = nil) -> [SessionOutcome] {
+    [session(days, stage: stage, slot: 1), session(days + 2, stage: stage, slot: 2, feltGood: feltGood, runs: runs)]
 }
 
 private func suggest(_ history: [SessionOutcome], at days: Double, injury: Bool = false) -> Suggestion {
@@ -27,151 +32,142 @@ private func suggest(_ history: [SessionOutcome], at days: Double, injury: Bool 
 }
 
 @Suite struct EarlyStepUpTests {
-    @Test func twoFeltGoodRunsOfferAnEarlyStepUp() {
-        let s = suggest([session(0, stage: 2, feltGood: true), session(2, stage: 2, feltGood: true)], at: 3)
+    @Test func aFeltGoodStretchOffersNextWeeksStretch() {
+        let s = suggest(week(0, stage: 2), at: 3)
         #expect(s.decision == .advanceEarly)
         #expect(s.stageIndex == 3)
-        #expect(s.sessionInStage == 1)
-        // Stay steady: the third session of the current week, as normal.
-        #expect(s.alternative == ActivePlan(schedule: ProgressionPlan.fiveK[2].schedule, stageIndex: 2, sessionInStage: 3))
+        #expect(s.sessionInStage == ProgressionPlan.weeks[3].stepSlot)
+        #expect(s.role == .stretch)
+        // Stay steady: this week's optional Easy, as normal.
+        #expect(s.alternative == ActivePlan(schedule: ProgressionPlan.session(stage: 2, slot: 3).schedule,
+                                            stageIndex: 2, sessionInStage: 3))
+        #expect(s.fallback?.optionalEasy != nil)
     }
 
     @Test func anOfferDoesNotMoveTheRunnerYet() {
-        let s = suggest([session(0, stage: 2, feltGood: true), session(2, stage: 2, feltGood: true)], at: 3)
+        let s = suggest(week(0, stage: 2), at: 3)
         #expect(s.position.stageIndex == 2)
         #expect(s.position.sessionInStage == 3)
-        let normal = suggest([session(0, stage: 2)], at: 1)
+        let normal = suggest([session(0, stage: 2, slot: 1)], at: 1)
         #expect(normal.position == normal)
     }
 
-    @Test func oneFeltGoodRunIsNotEnough() {
-        // One is a taste (M8), not an early step-up.
-        let s = suggest([session(0, stage: 2), session(2, stage: 2, feltGood: true)], at: 3)
-        #expect(s.decision == .taste)
+    @Test func aStretchThatDidntGoLongIsNotEnough() {
+        let s = suggest(week(0, stage: 2, feltGood: false), at: 3)
+        #expect(s.decision == .proceed)
+        #expect(s.sessionInStage == 3)
+    }
+
+    @Test func aSettleThatWentLongDoesntCount() {
+        let s = suggest([session(0, stage: 2, slot: 1, feltGood: true)], at: 1)
+        #expect(s.decision == .proceed)
+        #expect(s.sessionInStage == 2)
     }
 
     @Test func incidentalReasonsOtherThanFeltGoodDontCount() {
-        let s = suggest([session(0, stage: 2, feltGood: true, reason: .traffic),
-                         session(2, stage: 2, feltGood: true)], at: 3)
-        #expect(s.decision == .taste)
+        let h = [session(0, stage: 2, slot: 1), session(2, stage: 2, slot: 2, feltGood: true, reason: .traffic)]
+        #expect(suggest(h, at: 3).decision == .proceed)
     }
 
-    @Test func feltGoodNeverSkipsTheThirdSessionWhenAdvancingAnyway() {
-        let h = [0.0, 2, 4].map { session($0, stage: 2, feltGood: true) }
-        let s = suggest(h, at: 5)
-        #expect(s.decision == .advance)
-        #expect(s.stageIndex == 3)
-    }
-
-    @Test func soreToughOrUncomfortableInTheLastThreeBlocks() {
-        for spoiler in [session(0, stage: 2, knee: .mild),
-                        session(0, stage: 2, feeling: .tough),
-                        session(0, stage: 2, comfortable: false)] {
-            let s = suggest([spoiler, session(2, stage: 2, feltGood: true), session(4, stage: 2, feltGood: true)], at: 5)
+    @Test func soreToughOrUncomfortableInTheLastThreeSessions() {
+        for spoiler in [session(0, stage: 2, slot: 1, knee: .mild),
+                        session(0, stage: 2, slot: 1, feeling: .tough),
+                        session(0, stage: 2, slot: 1, comfortable: false)] {
+            // The Settle is run twice (a hard one comes again; mild complaints too).
+            let h = [spoiler, session(2, stage: 2, slot: 1), session(4, stage: 2, slot: 2, feltGood: true)]
+            let s = suggest(h, at: 5)
             #expect(s.decision == .proceed)
             #expect(s.stageIndex == 2)
+            #expect(s.sessionInStage == 3)
         }
     }
 
     @Test func openInjuryNoteBlocks() {
-        let s = suggest([session(0, stage: 2, feltGood: true), session(2, stage: 2, feltGood: true)], at: 3, injury: true)
+        let s = suggest(week(0, stage: 2), at: 3, injury: true)
         #expect(s.decision == .proceed)
+        #expect(s.sessionInStage == 3)
+        #expect(s.optionalEasy == nil) // and the Easy isn't optional
     }
 
     @Test func recentStepBackBlocks() {
         let h = [
-            session(0, stage: 3, knee: .painful), // steps back to week 3
-            session(2, stage: 2, completed: false),
-            session(4, stage: 2, feltGood: true),
-            session(6, stage: 2, feltGood: true),
-        ]
+            session(0, stage: 3, slot: 1, knee: .painful), // complaints 5 → week 3's Easy
+            session(2, stage: 2, slot: 3),
+        ] + week(4, stage: 3)
         #expect(suggest(h, at: 7).decision == .proceed)
     }
 
     @Test func stepBackOverTwoWeeksAgoDoesNotBlock() {
         let h = [
-            session(0, stage: 3, knee: .painful),
-            session(5, stage: 2, completed: false),
-            session(10, stage: 2, completed: false),
-            session(15, stage: 2, feltGood: true),
-            session(17, stage: 2, feltGood: true),
-        ]
+            session(0, stage: 3, slot: 1, knee: .painful),
+            session(5, stage: 2, slot: 3),
+            session(10, stage: 3, slot: 1, completed: false),
+        ] + week(15, stage: 3)
         #expect(suggest(h, at: 18).decision == .advanceEarly)
     }
 
-    @Test func neverEarlyIntoTheLastWeek() {
-        // Only the special 15/5/20 taste leads there (M8).
-        let s = suggest([session(0, stage: 6, feltGood: true), session(2, stage: 6, feltGood: true)], at: 3)
-        #expect(s.decision == .taste)
-        #expect(s.stageIndex == 6)
+    @Test func neverEarlyIntoTheTestWeekOrTheLastWeek() {
+        // Week 5 → week 6 is the test; week 9 → week 10.
+        for stage in [4, 8] {
+            let s = suggest(week(0, stage: stage), at: 3)
+            #expect(s.decision == .proceed)
+            #expect(s.stageIndex == stage)
+        }
+        #expect(suggest(week(0, stage: 7), at: 3).decision == .advanceEarly)
+        #expect(suggest(week(0, stage: 5).prefix(1) + [session(2, stage: 5, slot: 3)] + week(4, stage: 6), at: 7)
+            .decision == .advanceEarly)
     }
 
     @Test func aGapRepeatsInstead() {
-        let s = suggest([session(0, stage: 2, feltGood: true), session(2, stage: 2, feltGood: true)], at: 9)
+        let s = suggest(week(0, stage: 2), at: 9)
         #expect(s.decision == .repeatAfterGap)
         #expect(s.stageIndex == 2)
     }
 
     @Test func consecutiveEarlyStepUpsAreAllowedAfterAGoodRun() {
-        let h = [
-            session(0, stage: 2, feltGood: true),
-            session(2, stage: 2, feltGood: true),
-            session(4, stage: 3), // accepted early step-up, felt fine
-            session(6, stage: 3, feltGood: true),
-        ]
-        let s = suggest(h, at: 7)
+        // Accepted: week 4's Stretch right after week 3's, felt good again.
+        let h = week(0, stage: 2) + [session(4, stage: 3, slot: 2, feltGood: true)]
+        let s = suggest(h, at: 5)
         #expect(s.decision == .advanceEarly)
         #expect(s.stageIndex == 4)
     }
 
     @Test func safetyNetAfterAToughEarlyStepUp() {
-        let h = [
-            session(0, stage: 2, feltGood: true),
-            session(2, stage: 2, feltGood: true),
-            session(4, stage: 3, feeling: .tough), // the run after the early step-up
-        ]
+        let h = week(0, stage: 2) + [session(4, stage: 3, slot: 2, feeling: .tough)]
         let next = suggest(h, at: 5)
         #expect(next.decision == .repeatSession)
         #expect(next.stageIndex == 3)
+        #expect(next.sessionInStage == 3) // an Easy, then the Stretch again
 
-        let later = h + [session(6, stage: 3, completed: false),
-                         session(8, stage: 3, feltGood: true), session(10, stage: 3, feltGood: true)]
-        #expect(suggest(later, at: 11).decision == .proceed) // within ~2 weeks of the tough run
+        let later = h + [session(6, stage: 3, slot: 3), session(8, stage: 3, slot: 2, feltGood: true)]
+        #expect(suggest(later, at: 9).decision == .proceed) // within ~2 weeks of the tough run
     }
 
     @Test func eachWeekCanBeLeftEarlyOnlyOnce() {
-        let h = [
-            session(0, stage: 2, feltGood: true),
-            session(2, stage: 2, feltGood: true),
-            session(4, stage: 3, knee: .painful), // back to week 3
-            session(8, stage: 2, completed: false),
-            session(12, stage: 2, completed: false),
-            session(16, stage: 2, completed: false),
-            session(20, stage: 2, feltGood: true),
-            session(22, stage: 2, feltGood: true),
+        let h = week(0, stage: 2) + [
+            session(4, stage: 3, slot: 2, knee: .painful), // complaints 5 on a Stretch → week 3's Easy
+            session(6, stage: 2, slot: 3),
+            // Kept the step-up off: week 3's Stretch again, felt good. Week 3 was already left early once.
+            session(22, stage: 2, slot: 2, feltGood: true),
         ]
-        // A taste is still fine (M8).
-        #expect(suggest(h, at: 23).decision == .taste)
+        #expect(suggest(h, at: 23).decision == .proceed)
     }
 
     /// M8a: a session counts only when enough runs reached next week's full run length.
     @Test func halfwayExtensionsDontCountTowardAnEarlyStepUp() {
-        // Week 4 (5 min runs, 4 rounds): 7 min runs are past halfway to 8 min, not the full length.
-        let h = [session(0, stage: 3, feltGood: true, runs: [420, 420, 420, 420]),
-                 session(2, stage: 3, feltGood: true, runs: [420, 420, 420, 420])]
+        // Week 4's Stretch (4 × 5 min): 6 min runs are not week 5's 10 min.
+        let h = week(0, stage: 3, runs: [360, 360, 360, 360])
         #expect(suggest(h, at: 3).decision != .advanceEarly)
     }
 
     @Test func twoRunsAtFullLengthAreEnough() {
-        // min(2, ⌈4/2⌉) = 2 of the 4 runs at 8 min.
-        let runs = [480, 480, 300, 300]
-        let h = [session(0, stage: 3, feltGood: true, runs: runs), session(2, stage: 3, feltGood: true, runs: runs)]
+        // min(2, ⌈4/2⌉) = 2 of the 4 runs at week 5's 10 min.
+        let h = week(0, stage: 3, runs: [600, 600, 300, 300])
         #expect(suggest(h, at: 3).decision == .advanceEarly)
     }
 
     @Test func oneRunAtFullLengthIsNotEnoughWithFourRounds() {
-        let runs = [480, 300, 300, 300]
-        let h = [session(0, stage: 3, feltGood: true, runs: runs), session(2, stage: 3, feltGood: true, runs: runs)]
+        let h = week(0, stage: 3, runs: [600, 300, 300, 300])
         #expect(suggest(h, at: 3).decision != .advanceEarly)
     }
 
@@ -180,12 +176,5 @@ private func suggest(_ history: [SessionOutcome], at days: Double, injury: Bool 
         #expect(ProgressionPlan.blocksNeeded(rounds: 2) == 1)
         #expect(ProgressionPlan.blocksNeeded(rounds: 3) == 2)
         #expect(ProgressionPlan.blocksNeeded(rounds: 8) == 2)
-    }
-
-    @Test func manualSessionsDontCountTowardTheWindow() {
-        var manual = session(2, stage: 0, feltGood: true)
-        manual.stageIndex = nil
-        let s = suggest([session(0, stage: 2), manual, session(4, stage: 2, feltGood: true)], at: 5)
-        #expect(s.decision == .taste) // the last one alone earns a taste (M8), not an early step-up
     }
 }

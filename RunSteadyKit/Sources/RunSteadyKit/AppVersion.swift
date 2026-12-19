@@ -29,8 +29,10 @@ public struct AppVersion: Codable, Equatable, Sendable {
 public enum SyncProtocol {
     /// 2 (M5): schedules are warm-up + blocks + cool-down, segments can be `exercise`, decisions can be
     /// `taste`. Older watches can't read those plans, and older phones can't read their runs.
-    public static let current = 2
-    public static let minimumWatch = 2
+    /// 3 (T5): positions are on the 10-week plan (`ProgressionPlan.version`), sessions have roles. An older
+    /// watch would run the wrong weeks.
+    public static let current = 3
+    public static let minimumWatch = 3
 }
 
 /// What the Today screen says about the watch app.

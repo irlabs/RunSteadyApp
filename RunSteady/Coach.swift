@@ -40,6 +40,8 @@ struct CoachContext {
     var recentRuns = ""
     /// Answer to "One-off or keep it easier?" after an easier manual run.
     var keepEasier: Bool?
+    /// T10: whether the runner took the optional Easy before this run (a run starting a week), or skipped it.
+    var easyTaken: Bool?
     /// The first reply after the check-in questions, as opposed to answering a chat message.
     var isWrapUp = true
 }
@@ -58,10 +60,15 @@ struct ScriptedCoach: Coach {
         let suggestion = context.suggestion
         if context.isWrapUp {
             let opening: String
-            switch context.checkIn.knee {
-            case .painful: opening = "Thanks for being honest about the pain. That matters more than any plan."
-            case .mild: opening = "Noted the soreness. Easy does it."
-            case .none: opening = context.checkIn.feeling == .tough ? "Tough ones count too. Well done for getting out." : "Lovely. That's all logged."
+            let complaints = context.checkIn.complaintScore
+            if complaints >= 4 {
+                opening = "Thanks for being honest about the complaints. That matters more than any plan."
+            } else if complaints == 3 {
+                opening = "Noted: a little something. Easy does it."
+            } else if let passed = context.checkIn.testPassed ?? (context.record.role?.isTest == true ? context.record.ranWhole : nil) {
+                opening = passed ? "You ran it all the way. That's a real milestone." : "Not yet, and that's fine. It's a big step."
+            } else {
+                opening = context.checkIn.feeling == .tough ? "Tough ones count too. Well done for getting out." : "Lovely. That's all logged."
             }
             var reply = "\(opening) \(suggestion.reason)"
             // J4: soreness after a short recovery, linked by code.
@@ -74,7 +81,7 @@ struct ScriptedCoach: Coach {
             case .confirm(let plan) where plan.isManual:
                 reply += " Next up: your own \(plan.schedule.summary)."
             case .confirm, .decide:
-                reply += " Next up: \(suggestion.schedule.summary), week \(suggestion.stageIndex + 1) of the plan."
+                reply += " Next up: \(ActivePlan(suggestion).title), \(suggestion.schedule.summary)."
             }
             reply += " Take a rest day first."
             if let note = context.notes.first(where: \.askNow) {
@@ -85,7 +92,7 @@ struct ScriptedCoach: Coach {
         return "I've added that to today's notes. The plan stays the same: \(suggestion.schedule.summary). Slow and steady."
     }
 
-    /// Without a language model there is no reading of free text: no notes beyond the knee answer.
+    /// Without a language model there is no reading of free text: no notes beyond the complaint answer.
     func extractNotes(from message: String, previous: String?, openNotes: [NoteBrief]) async -> NoteExtraction? { nil }
 }
 
@@ -118,27 +125,31 @@ struct ClaudeCoach: Coach {
         let check = context.checkIn
         let suggestion = context.suggestion
         // With reported pain or an open injury note (J3), never steer the runner toward overriding the easier plan.
-        let editorRule = check.knee == .painful || context.hasOpenInjury
+        let editorRule = check.complaintScore >= 4 || context.hasOpenInjury
             ? "The runner reported pain or something sore, so do not mention the schedule editor or any way to change the plan; encourage rest and the easier session."
             : "If the runner wants something else, tell them they can set their own schedule in the schedule editor, which always overrides the plan."
         return """
         You are Steady, a friendly tortoise coach inside a run-walk app for a 50-year-old beginner building up \
-        gently to 5 km. This is the check-in after a run. Reply in plain text, two to four short sentences, warm \
+        gently to 5 km over a 10-week plan. Each week has a Settle (last week's step as even repeats), a Stretch \
+        (this week's step) and a lighter, optional Easy; week 6 has a 15-minute test, week 10 ends with the \
+        30-minute goal run. This is the check-in after a run. Reply in plain text, two to four short sentences, warm \
         and calm, no lists, no emoji.
 
         The next schedule has already been decided by the app's fixed rules. Explain it, but never change it, \
         propose different intervals, or promise a different schedule. \(editorRule) You are not \
         a doctor: for pain that persists or is sharp, suggest rest and seeing a professional.
 
-        Today's run: \(record.schedule.summary). Rounds done: \(record.roundsDone) of \(record.schedule.rounds) planned. \
+        Today's run: \(todaysSession(record)): \(record.schedule.summary). Rounds done: \(record.roundsDone) of \(record.schedule.rounds) planned. \
         \(todaysBlocks(record))Distance \(Format.km(meters: record.distanceMeters)) km, time \(Format.clock(record.duration)), \
         average pace \(Format.pace(secondsPerKm: record.paceSecondsPerKm)) min/km, total overrun past segment targets \
         \(Format.clock(record.totalOverrun)).
-        Check-in answers: overall "\(check.feeling.title)"\(check.effort.map { " (effort \($0) of 10)" } ?? ""), comfortable pace: \(check.comfortable ? "yes" : "no"), \
-        knees/muscles: "\(check.knee.title)".
+        Check-in answers: overall "\(check.feeling.title)"\(check.effort.map { " (effort \($0) of 10)" } ?? ""), comfortable pace: \
+        \(check.comfortable ? "yes" : "no"), complaints (pain, stiffness, tiredness, anything that holds them back): \
+        \(check.complaintScore) of 10 ("\(Complaint.label(check.complaintScore))"). \(testAnswers(context))
+        \(easyFact(context))
         Decision by the rules: \(suggestion.decision.title). Reason: \(suggestion.reason)
         \(nextSessionLine(context))
-        \(earlyStepUp(context)) \(taste(context))\(easier(context))
+        \(earlyStepUp(context)) \(halfStep(context))\(easier(context))
 
         Recovery (computed by the app): \(context.recovery.prompt(sore: context.sore))
 
@@ -161,17 +172,42 @@ struct ClaudeCoach: Coach {
             return "No early step-up is on offer; don't suggest one."
         }
         return "The app offers an early step-up because recent runs went long and felt good. It's the runner's choice: "
-            + "Try it (week \(context.suggestion.stageIndex + 1)) or Stay steady (\(stay.title)), and staying steady "
+            + "Try it (\(ActivePlan(context.suggestion).title)) or Stay steady (\(stay.title)), and staying steady "
             + "is the default. Don't push either way."
     }
 
-    /// M9: a taste of next week or an exercise block in today's run.
+    /// T10: "week 3 of 10, the Stretch (this week's step)", or the runner's own schedule.
+    private func todaysSession(_ record: SessionRecord) -> String {
+        guard let stage = record.stageIndex, let role = record.role else { return "the runner's own schedule" }
+        return PlanFacts.describe(stage: stage, role: role)
+    }
+
+    /// T13: the test questions, after the week-6 test or the goal run.
+    private func testAnswers(_ context: CoachContext) -> String {
+        guard let role = context.record.role, role.isTest else { return "" }
+        let minutes = context.record.schedule.longestRun / 60
+        let whole = context.checkIn.testPassed ?? context.record.ranWhole
+        var text = "Ran the whole \(minutes) minutes: \(whole ? "yes" : "not yet")"
+            + (context.checkIn.testPassed == nil ? " (as the watch saw it)" : "")
+        if let talk = context.checkIn.talk { text += "; at the end: \(talk.title.lowercased())" }
+        if whole, let result = TestResult(context.record, checkIn: context.checkIn) {
+            text += ". Benchmark: \(result.summary)"
+        }
+        return text + "."
+    }
+
+    /// T10: whether the optional Easy before this run was taken.
+    private func easyFact(_ context: CoachContext) -> String {
+        switch context.easyTaken {
+        case true?: "Before this run they took the optional Easy run."
+        case false?: "Before this run they left out the optional Easy run, which is fine: it's optional."
+        case nil: ""
+        }
+    }
+
+    /// An exercise block in today's run.
     private func todaysBlocks(_ record: SessionRecord) -> String {
         var text = ""
-        if let stage = record.stageIndex, ProgressionPlan.isTaste(record.schedule, stage: stage) {
-            text += "Today's run was a taste of week \(stage + 2): the first runs as in week \(stage + 1), the rest at "
-                + "week \(stage + 2)'s length with longer walks. "
-        }
         if record.exerciseSeconds > 0 {
             text += "It included free exercise (like playground strength) for \(Format.clock(record.exerciseSeconds)); "
                 + "that is not running and never counts toward the plan. "
@@ -191,8 +227,11 @@ struct ClaudeCoach: Coach {
             return "Next session: the runner's own schedule, \(plan.schedule.summary).\(held) The app shows it with "
                 + "an OK button. \(only)"
         case .confirm(let plan):
-            return "Next session: \(nextSession(plan)): \(plan.schedule.summary). The app shows it with an OK button. "
-                + only
+            let optional = context.suggestion.whenIgnored.optionalEasy != nil && ActivePlan(context.suggestion.whenIgnored) == plan
+            let easy = optional ? " The Easy is optional: a run within 3 days of the Stretch is the Easy; a later run "
+                + "starts the next session by itself, nothing to tap." : ""
+            return "Next session: \(nextSession(plan, optional: optional)): \(plan.schedule.summary). The app shows it with an "
+                + "OK button.\(easy) " + only
         case .decide(let offer):
             let keep = offer.alternative.map { "\($0.title): \($0.schedule.summary)" }
                 ?? (context.plan.isManual ? "their own schedule, \(context.plan.schedule.summary)"
@@ -203,28 +242,24 @@ struct ClaudeCoach: Coach {
         }
     }
 
-    private func nextSession(_ plan: ActivePlan) -> String {
-        guard let stage = plan.stageIndex else { return "the runner's own schedule" }
-        return plan.isTaste
-            ? "a taste of week \(stage + 2), while staying in week \(stage + 1) of 8"
-            : "week \(stage + 1) of 8, session \(plan.sessionInStage ?? 1) of 3"
+    /// T10: "week 3 of 10, the Easy (lighter, and optional): 6 × 2 min…", so Steady names what the card shows.
+    private func nextSession(_ plan: ActivePlan, optional: Bool = false) -> String {
+        guard let stage = plan.stageIndex, let role = plan.role else { return "the runner's own schedule" }
+        return PlanFacts.describe(stage: stage, role: role, optional: optional)
     }
 
     private func nextSession(_ suggestion: Suggestion) -> String {
-        suggestion.decision == .taste
-            ? "a taste of week \(suggestion.stageIndex + 2), while staying in week \(suggestion.stageIndex + 1) of 8"
-            : "week \(suggestion.stageIndex + 1) of 8, session \(suggestion.sessionInStage) of 3"
+        nextSession(ActivePlan(suggestion), optional: suggestion.optionalEasy != nil)
     }
 
-    /// M9: a taste is only ever offered by the app; the coach never builds a session.
-    private func taste(_ context: CoachContext) -> String {
-        guard context.suggestion.decision == .taste, let stay = context.suggestion.alternative else {
-            return "No taste of next week is on offer. If the runner asks for one, the app decides whether to offer it "
-                + "on a card; don't promise it or describe a session yourself."
+    /// T7: a half step is only ever offered by the app; the coach never builds a session.
+    private func halfStep(_ context: CoachContext) -> String {
+        guard context.suggestion.decision == .halfStep, let stay = context.suggestion.alternative else {
+            return "No half step is on offer; don't promise one or describe a session yourself."
         }
-        return "The app offers a taste of week \(context.suggestion.stageIndex + 2): half the runs as they know them, "
-            + "the rest a little longer. It's the runner's choice: Try it or Stay steady (\(stay.title)), and staying "
-            + "steady is the default. Don't push either way."
+        return "The runner kept the step up off twice, so the app offers a half step: next week's Stretch with shorter "
+            + "long runs. It's the runner's choice: Try it or Stay steady (\(stay.title)), and staying steady is the "
+            + "default. Don't push either way."
     }
 
     private func easier(_ context: CoachContext) -> String {
@@ -308,8 +343,6 @@ struct ClaudeCoach: Coach {
     - Never add a note an open note already covers. Put that note's id in mentioned_ids instead.
     - resolve_ids: ids of open notes the runner says are over or no longer true.
     - Only use ids from the open notes list. Leave lists empty when nothing applies.
-    - wants_taste: true only when the runner asks to try a bit of next week's running, a "taste" of it, or \
-    some longer runs next time. Just detect the request; false otherwise.
     """
 
     private static var extractionSchema: [String: Any] {
@@ -331,9 +364,8 @@ struct ClaudeCoach: Coach {
                 ] as [String: Any],
                 "resolve_ids": ["type": "array", "items": ["type": "string"]],
                 "mentioned_ids": ["type": "array", "items": ["type": "string"]],
-                "wants_taste": ["type": "boolean"],
             ] as [String: Any],
-            "required": ["new_notes", "resolve_ids", "mentioned_ids", "wants_taste"],
+            "required": ["new_notes", "resolve_ids", "mentioned_ids"],
             "additionalProperties": false,
         ]
     }

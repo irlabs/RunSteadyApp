@@ -64,10 +64,10 @@ import Testing
     @Test func summaries() {
         #expect(mix.summary == "2 × 5 min / 2 min, then 2 × 8 min / 3 min")
         #expect(withExercise.summary == "2 × 5 min / 2 min, then 5 min exercise, then 2 × 5 min / 2 min")
-        let taste = Schedule(name: "T", warmUp: 300, blocks: [
+        let ladder = Schedule(name: "T", warmUp: 300, blocks: [
             .runWalk(rounds: 1, run: 900, walk: 300), .runWalk(rounds: 1, run: 1200, walk: 0),
         ], coolDown: 300)
-        #expect(taste.summary == "15 min run / 5 min walk / 20 min run")
+        #expect(ladder.summary == "15-20 min run / 5 min walk")
         #expect(Schedule(name: "C", warmUp: 300, run: 1800, walk: 0, rounds: 1, coolDown: 300).summary == "30 min continuous run")
     }
 

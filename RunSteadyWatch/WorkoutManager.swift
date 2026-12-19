@@ -42,6 +42,9 @@ final class WorkoutManager: ObservableObject {
     private var heartRateSum = 0.0
     private var heartRateTime = 0.0
     private var nextKilometre = 1
+    /// T13: paused while running a planned run, and the distance covered while running.
+    private var pausedInRun = false
+    private var runDistance = 0.0
 
     init() {
         let scale = UserDefaults.standard.double(forKey: "timeScale")
@@ -66,6 +69,7 @@ final class WorkoutManager: ObservableObject {
                                softReminderEvery: Self.softReminderInterval)
         distance = 0; heartRate = nil; pace = nil
         clock = 0; paceSamples = []; heartRateSum = 0; heartRateTime = 0; nextKilometre = 1
+        pausedInRun = false; runDistance = 0
         startedAt = Date()
         lastTick = Date()
         screen = .active
@@ -96,7 +100,12 @@ final class WorkoutManager: ObservableObject {
 
     func togglePause() {
         guard var engine else { return }
-        if engine.isPaused { engine.resume(); sensor.resume() } else { engine.pause(); sensor.pause() }
+        if engine.isPaused {
+            engine.resume(); sensor.resume()
+        } else {
+            engine.pause(); sensor.pause()
+            if engine.current.kind == .run, engine.current.round <= plan.schedule.rounds { pausedInRun = true }
+        }
         self.engine = engine
     }
 
@@ -144,6 +153,7 @@ final class WorkoutManager: ObservableObject {
         let events = engine.tick(dt)
         clock += dt
         sensor.advance(by: dt, kind: engine.current.kind)
+        if engine.current.kind == .run { runDistance += max(0, sensor.distance - distance) }
         distance = sensor.distance
         heartRate = sensor.heartRate
         if let hr = sensor.heartRate { heartRateSum += hr * dt; heartRateTime += dt }
@@ -181,7 +191,8 @@ final class WorkoutManager: ObservableObject {
             startedAt: startedAt, schedule: plan.schedule, stageIndex: plan.stageIndex, sessionInStage: plan.sessionInStage,
             // G7: the walk after the last run counts as cool-down.
             segments: plan.schedule.mergingClosingWalk(engine.completed), distanceMeters: distance,
-            averageHeartRate: heartRateTime > 0 ? heartRateSum / heartRateTime : nil)
+            averageHeartRate: heartRateTime > 0 ? heartRateSum / heartRateTime : nil,
+            pausedInRun: pausedInRun, runDistanceMeters: runDistance)
         lastRecord = record
         RunTrace.shared.finish(reason: "run ended") // a run shorter than the trace
         savedToHealth = sensor.savesToHealth

@@ -3,8 +3,8 @@ import Testing
 @testable import RunSteadyKit
 
 private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-private let week2 = ActivePlan(schedule: ProgressionPlan.fiveK[1].schedule, stageIndex: 1, sessionInStage: 3)
-private let week3 = ActivePlan(schedule: ProgressionPlan.fiveK[2].schedule, stageIndex: 2, sessionInStage: 1)
+private let week2 = ActivePlan(schedule: ProgressionPlan.weeks[1].sessions[2].schedule, stageIndex: 1, sessionInStage: 3)
+private let week3 = ActivePlan(schedule: ProgressionPlan.weeks[2].sessions[0].schedule, stageIndex: 2, sessionInStage: 1)
 
 /// G8: a plan that arrives before the watch app listens must not be lost.
 @MainActor
@@ -107,6 +107,17 @@ private let week3 = ActivePlan(schedule: ProgressionPlan.fiveK[2].schedule, stag
         #expect(WatchPlanStatus.evaluate(plan: week3, decidedAt: t0, watch: onWatch, sentAt: t0, now: late) == .onWatch)
         let older = receipt(week2, decidedAt: nil, reportedAt: late)
         #expect(WatchPlanStatus.evaluate(plan: week3, decidedAt: t0, watch: older, sentAt: t0, now: late) == .older(week2))
+    }
+
+    /// T4: after a run the watch moved on by itself; Today says so instead of "older session".
+    @Test func aSessionPickedOnTheWatchIsShownAsSuch() {
+        let picked = PlanReceipt(plan: week3, decidedAt: nil, reportedAt: t0.addingTimeInterval(120), pickedOnWatch: true)
+        #expect(WatchPlanStatus.evaluate(plan: week2, decidedAt: t0, watch: picked, sentAt: t0) == .pickedOnWatch(week3))
+        // The same session the phone has: on the watch.
+        #expect(WatchPlanStatus.evaluate(plan: week3, decidedAt: t0, watch: picked, sentAt: t0) == .onWatch)
+        // The phone decided after the pick (the check-in): its plan is on its way and wins.
+        let later = t0.addingTimeInterval(600)
+        #expect(WatchPlanStatus.evaluate(plan: week2, decidedAt: later, watch: picked, sentAt: later, now: later) == .sending)
     }
 
     @Test func receiptSurvivesTheTrip() throws {

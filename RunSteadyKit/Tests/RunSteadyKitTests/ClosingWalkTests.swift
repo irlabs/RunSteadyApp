@@ -30,13 +30,13 @@ import Testing
     }
 
     @Test func continuousRunIsUnchanged() {
-        let continuous = ProgressionPlan.fiveK[7].schedule
+        let continuous = ProgressionPlan.session(stage: 9, slot: 3).schedule
         #expect(continuous.plannedSegments.map(\.kind) == [.warmUp, .run, .coolDown])
         #expect(continuous.totalSeconds == 300 + 1800 + 300)
     }
 
     @Test func week2TakesThirtyTwoMinutes() {
-        #expect(ProgressionPlan.fiveK[1].schedule.totalSeconds / 60 == 32)
+        #expect(ProgressionPlan.session(stage: 1, slot: 1).schedule.totalSeconds / 60 == 32)
     }
 
     @Test func closingWalkJoinsTheCoolDown() {

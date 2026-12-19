@@ -3,73 +3,95 @@ import RunSteadyKit
 import SwiftData
 
 /// Sample history for Simulator demos and UI tests (launch argument `-demoSeed YES`).
+///
+/// Default: weeks 1 and 2 on the 10-week plan, the latest run (week 2's Easy, with an extra round) waiting for
+/// its check-in. Variants:
+/// - `-demoSameNext YES` (H9): the latest run is week 2's Stretch, so the next session (the Easy) is already the
+///   plan and the check-in ends with OK; Today then shows it as optional.
+/// - `-demoOptionalEasy YES` (T3): week 2's Stretch was yesterday, checked in: Today shows the optional Easy
+///   and until when it counts.
+/// - `-demoEarly YES` (T2): week 2's Stretch went long because it felt good: Today offers week 3's Stretch early.
+/// - `-demoTest YES` (T13): the latest run is week 6's test (15 min non-stop), waiting for its check-in.
 enum DemoData {
+    private typealias Entry = (date: Date, stage: Int, session: Int, checkIn: CheckIn?, extra: Int)
+
     @MainActor
     static func seed(into context: ModelContext) {
         let now = Date()
         func ago(days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
+        let defaults = UserDefaults.standard
+        let sameNext = defaults.bool(forKey: "demoSameNext")
+        let optionalEasy = defaults.bool(forKey: "demoOptionalEasy")
+        let early = defaults.bool(forKey: "demoEarly")
+        let test = defaults.bool(forKey: "demoTest")
+        func fine(_ feeling: Feeling = .okay) -> CheckIn { CheckIn(feeling: feeling, comfortable: true, complaint: 1) }
 
         // J4: planned runs at least 44 h after the run before them (any run), so each one counts.
-        var entries: [(Date, Int, Int, CheckIn?, Int)] = [
-            (ago(days: 13.1), 0, 1, CheckIn(feeling: .okay, comfortable: true, knee: .none), 0),
-            (ago(days: 11.0), 0, 2, CheckIn(feeling: .okay, comfortable: true, knee: .mild, note: "Left knee a bit stiff afterwards."), 0),
-            (ago(days: 9.1), 0, 2, CheckIn(feeling: .okay, comfortable: true, knee: .none), 0),
-            (ago(days: 7.0), 0, 3, CheckIn(feeling: .great, comfortable: true, knee: .none), 0),
-            (ago(days: 5.1), 1, 1, CheckIn(feeling: .okay, comfortable: true, knee: .none), 0),
-            (ago(days: 2.2), 1, 2, CheckIn(feeling: .great, comfortable: true, knee: .none), 0),
+        var entries: [Entry] = [
+            (ago(days: 13.1), 0, 1, fine(), 0),
+            (ago(days: 11.0), 0, 2, CheckIn(feeling: .okay, comfortable: true, complaint: 3, note: "Left knee a bit stiff afterwards."), 0),
+            (ago(days: 9.1), 0, 2, fine(), 0),
+            (ago(days: 7.0), 0, 3, fine(.great), 0),
+            (ago(days: 5.1), 1, 1, fine(), 0),
+            (ago(days: 2.2), 1, 2, fine(.great), 0),
             (ago(days: 0.03), 1, 3, nil, 1),
         ]
-        // -demoSameNext YES (H9): the latest run is week 2 session 2 as planned, so the next session has
-        // the same intervals and the check-in ends with an OK instead of a choice.
-        let sameNext = UserDefaults.standard.bool(forKey: "demoSameNext")
-        // -demoTasteOffer YES (M8): the latest run is week 2 session 2, checked in, with two runs kept going
-        // to 2:40 because they felt good (past halfway to week 3's 3 min). Today offers a taste of week 3.
-        let tasteOffer = UserDefaults.standard.bool(forKey: "demoTasteOffer")
-        if sameNext || tasteOffer {
-            entries.remove(at: entries.count - 2)
-            entries[entries.count - 1] = (ago(days: 0.03), 1, 2,
-                                          tasteOffer ? CheckIn(feeling: .great, comfortable: true, knee: .none) : nil, 0)
+        var plan = ActivePlan(Suggestion(stageIndex: 1, sessionInStage: 3, decision: .proceed, reason: ""))
+        if sameNext {
+            entries.removeLast(2)
+            entries.append((ago(days: 0.03), 1, 2, nil, 0))
+        } else if optionalEasy || early {
+            entries.removeLast(2)
+            entries.append((ago(days: 1.0), 1, 2, fine(.great), 0))
+        } else if test {
+            entries = [
+                (ago(days: 8.1), 4, 2, fine(), 0),
+                (ago(days: 6.0), 4, 3, fine(.great), 0),
+                (ago(days: 3.9), 5, 1, fine(), 0),
+                (ago(days: 0.03), 5, 2, nil, 0),
+            ]
+            plan = ActivePlan(Suggestion(stageIndex: 5, sessionInStage: 2, decision: .proceed, reason: ""))
         }
         for (index, entry) in entries.enumerated() {
-            let (date, stage, session, checkIn, extra) = entry
-            var record = makeRecord(date: date, stage: stage, session: session, extraRounds: extra, seed: index)
-            var dated = checkIn
-            dated?.date = date.addingTimeInterval(3600)
-            if tasteOffer, index == entries.count - 1 {
-                for i in record.segments.indices where record.segments[i].kind == .run && record.segments[i].round <= 2 {
-                    record.segments[i].actual = 160
+            var record = makeRecord(date: entry.date, stage: entry.stage, session: entry.session, extraRounds: entry.extra, seed: index)
+            var dated = entry.checkIn
+            dated?.date = entry.date.addingTimeInterval(3600)
+            if early, index == entries.count - 1 {
+                // Kept going in three runs because it felt good, past week 3's 3-minute runs.
+                for i in record.segments.indices where record.segments[i].kind == .run && record.segments[i].round <= 3 {
+                    record.segments[i].actual = record.segments[i].target + 50
                 }
                 dated?.reasons = [Deviation.Kind.runExtended.rawValue: .feltGood]
             }
             context.insert(StoredSession(record, checkIn: dated))
-            // The taste needs no open injury note, so that demo leaves the old knee note out. Elsewhere it's
-            // resolved: an open one would hold the demo's step-up to week 3 (J3).
-            if !tasteOffer, checkIn?.knee == .mild, let note = checkIn?.note {
+            // Resolved: an open one would hold the demo's step-ups (J3).
+            if (dated?.complaintScore ?? 1) > Complaint.goOn, let note = dated?.note {
                 let knee = CoachNote(text: note, kind: .injury, followUp: false, sessionID: record.id,
-                                     date: date.addingTimeInterval(3600))
+                                     date: entry.date.addingTimeInterval(3600))
                 knee.isOpen = false
                 context.insert(knee)
             }
         }
-        // M10: a manual mix with an exercise block (playground strength). Below the plan's level (week 1 runs
-        // while the plan is at week 2), so the rules ignore it and the demo's next sessions stay the same.
-        // At least 44 h before the next planned run, so that one still counts (J4).
-        let playground = Schedule(name: "My schedule", warmUp: 300, blocks: [
-            .runWalk(rounds: 2, run: 60, walk: 120), .exercise(target: 300), .runWalk(rounds: 2, run: 90, walk: 120),
-        ], coolDown: 300)
-        let mix = makeRecord(date: ago(days: 4.1), schedule: playground, stage: nil, session: nil, extraRounds: 0, seed: 11)
-        context.insert(StoredSession(mix, checkIn: CheckIn(feeling: .great, comfortable: true, knee: .none,
-                                                           date: ago(days: 4.1).addingTimeInterval(3600))))
+        if !test {
+            // M10: a manual mix with an exercise block (playground strength). Below the plan's level (week 1 runs
+            // while the plan is at week 2), so the rules ignore it and the demo's next sessions stay the same.
+            // At least 44 h before the next planned run, so that one still counts (J4).
+            let playground = Schedule(name: "My schedule", warmUp: 300, blocks: [
+                .runWalk(rounds: 2, run: 60, walk: 120), .exercise(target: 300), .runWalk(rounds: 2, run: 90, walk: 120),
+            ], coolDown: 300)
+            let mix = makeRecord(date: ago(days: 4.1), schedule: playground, stage: nil, session: nil, extraRounds: 0, seed: 11)
+            context.insert(StoredSession(mix, checkIn: CheckIn(feeling: .great, comfortable: true, complaint: 1,
+                                                               date: ago(days: 4.1).addingTimeInterval(3600))))
+        }
         // Older than three weeks without a mention: resolved on launch.
         context.insert(CoachNote(text: "Busy month at work, runs may slip.", kind: .life, followUp: false,
                                  sessionID: nil, date: ago(days: 25)))
-        context.insert(StoredPlan(ActivePlan(schedule: ProgressionPlan.fiveK[1].schedule, stageIndex: 1,
-                                             sessionInStage: sameNext ? 2 : 3)))
+        context.insert(StoredPlan(plan))
         try? context.save()
     }
 
     static func makeRecord(date: Date, stage: Int, session: Int, extraRounds: Int, seed: Int) -> SessionRecord {
-        makeRecord(date: date, schedule: ProgressionPlan.fiveK[stage].schedule, stage: stage, session: session,
+        makeRecord(date: date, schedule: ProgressionPlan.session(stage: stage, slot: session).schedule, stage: stage, session: session,
                    extraRounds: extraRounds, seed: seed)
     }
 

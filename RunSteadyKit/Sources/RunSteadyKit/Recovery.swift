@@ -9,6 +9,12 @@ public enum DayCount {
     public static func passed(_ days: Int, after start: Date) -> Date {
         start.addingTimeInterval(Double(days) * 86_400 - grace)
     }
+
+    /// The end of "within `days` days" of `start`: a run starting before it is still within (T3: the Easy
+    /// window, Mon 07:00 → Thu 11:00).
+    public static func within(_ days: Int, after start: Date) -> Date {
+        start.addingTimeInterval(Double(days) * 86_400 + grace)
+    }
 }
 
 /// J4: about 48 hours between runs, so tendons and muscles can recover. A run started earlier doesn't
@@ -145,7 +151,7 @@ public enum NextChoice: Hashable, Sendable {
     /// runner's own that's no harder than the proposal stays (J3 (2)): more careful, never less.
     public static func after(_ suggestion: Suggestion, plan: ActivePlan, hasOpenInjury: Bool) -> NextChoice {
         let next = ActivePlan(suggestion)
-        if next == plan || (!plan.isManual && next.schedule == plan.schedule) { return .confirm(next) }
+        if next == plan || (!plan.isManual && next.schedule.sameIntervals(as: plan.schedule)) { return .confirm(next) }
         if suggestion.keepsOwn(plan, hasOpenInjury: hasOpenInjury) { return .confirm(plan) }
         return .decide(suggestion)
     }

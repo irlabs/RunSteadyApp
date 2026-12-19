@@ -2,7 +2,7 @@ import RunSteadyKit
 import SwiftData
 import SwiftUI
 
-/// The default eight-week progression, with the user's position on it.
+/// The default ten-week progression, each week with its three sessions, and the user's position on it.
 struct PlanView: View {
     @Query(sort: \StoredSession.startedAt, order: .reverse) private var sessions: [StoredSession]
     @Query private var plans: [StoredPlan]
@@ -15,7 +15,8 @@ struct PlanView: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("The plan").font(.largeTitle.weight(.heavy))
-                    Text("Eight gentle weeks to 30 minutes of running. Three sessions a week, rest days in between.")
+                    Text("Ten gentle weeks to 30 minutes of running. Each week: a Settle, a Stretch and an optional Easy, "
+                         + "with rest days in between.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(.top, 8).padding(.bottom, 18)
@@ -28,33 +29,33 @@ struct PlanView: View {
                             Chip(text: "Manual", symbol: "hand.raised.fill", color: .coolColor)
                         }
                         ScheduleSummary(schedule: manual.schedule)
-                        Text("Your next run uses this instead of the plan. The plan stays at week \(suggestion.stageIndex + 1), "
-                             + "session \(suggestion.sessionInStage) until you switch back.")
+                        Text("Your next run uses this instead of the plan. The plan stays at \(ActivePlan(suggestion).title) "
+                             + "until you switch back.")
                             .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     }
                     .accessibilityIdentifier("manualScheduleCard")
                     .padding(.bottom, 18)
                 }
 
-                if let taste = plans.first?.plan, taste.isTaste, let stage = taste.stageIndex {
+                if let half = plans.first?.plan, half.role == .halfStep, let stage = half.stageIndex {
                     Card(color: Color.brand.opacity(0.13)) {
                         HStack {
-                            Eyebrow(text: "Next: a taste of week \(stage + 2)", color: .brand)
+                            Eyebrow(text: "Next: a half step to week \(stage + 2)", color: .brand)
                             Spacer()
-                            Chip(text: Decision.taste.title, symbol: Decision.taste.symbol)
+                            Chip(text: Decision.halfStep.title, symbol: Decision.halfStep.symbol)
                         }
-                        ScheduleSummary(schedule: taste.schedule)
-                        Text("Half your runs as in week \(stage + 1), the rest a little longer. The plan stays at week "
-                             + "\(stage + 1) until the taste goes well.")
+                        ScheduleSummary(schedule: half.schedule)
+                        Text("Week \(stage + 2)'s Stretch, with shorter long runs. The plan stays at week \(stage + 1) "
+                             + "until it goes well.")
                             .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     }
-                    .accessibilityIdentifier("tasteCard")
+                    .accessibilityIdentifier("halfStepCard")
                     .padding(.bottom, 18)
                 }
 
-                ForEach(Array(ProgressionPlan.fiveK.enumerated()), id: \.offset) { index, stage in
+                ForEach(Array(ProgressionPlan.weeks.enumerated()), id: \.offset) { index, stage in
                     StageRow(stage: stage, state: state(index, suggestion.stageIndex),
-                             session: suggestion.sessionInStage, isLast: index == ProgressionPlan.fiveK.count - 1)
+                             session: suggestion.sessionInStage, isLast: index == ProgressionPlan.weeks.count - 1)
                 }
 
                 Card(color: Color.coolColor.opacity(0.14)) {
@@ -81,6 +82,9 @@ private struct StageRow: View {
     let session: Int
     let isLast: Bool
 
+    /// The longest session of the plan fills the width; every other bar is drawn to the same scale.
+    static let scale = ProgressionPlan.weeks.flatMap(\.sessions).map(\.schedule.totalSeconds).max() ?? 1
+
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(spacing: 0) {
@@ -103,18 +107,35 @@ private struct StageRow: View {
                 HStack {
                     Text(stage.focus).font(.headline)
                     Spacer()
-                    if state == .current {
-                        Chip(text: "Session \(session) of 3", symbol: "location.fill")
-                    }
                 }
-                Text(stage.schedule.summary).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                SegmentTimeline(schedule: stage.schedule, height: 10)
+                ForEach(Array(stage.sessions.enumerated()), id: \.offset) { index, planned in
+                    sessionRow(planned, isNext: state == .current && session == index + 1)
+                }
             }
             .padding(14)
             .background(state == .current ? Color.brand.opacity(0.13) : Color.cardBackground,
                         in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .opacity(state == .upcoming ? 0.85 : 1)
             .padding(.bottom, 10)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("week\(stage.week)")
+    }
+
+    /// "⌁ Stretch  6-10-6-6 min run / 2-3-2 min walk" on one line (wraps as one text when it must), then the bar.
+    private func sessionRow(_ planned: PlanSession, isNext: Bool) -> some View {
+        let role = planned.role.title + (planned.role == .easy ? " · optional" : "")
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                (Text(Image(systemName: planned.role.symbol)) + Text(" " + role + "  ").fontWeight(.bold))
+                    .foregroundStyle(planned.role.color)
+                    + Text(planned.schedule.summary).fontWeight(.medium).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                // Negative padding: the chip may overlap the row's spacing, so the row keeps its text height.
+                if isNext { Chip(text: "Next", symbol: "location.fill").padding(.vertical, -8) }
+            }
+            .font(.caption)
+            SegmentTimeline(schedule: planned.schedule, height: 8, scale: Self.scale)
         }
     }
 }

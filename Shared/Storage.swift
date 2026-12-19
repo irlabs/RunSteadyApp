@@ -129,10 +129,10 @@ enum Store {
         try? context.save()
     }
 
-    /// A sore or painful knee answer opens an injury note, or counts as a mention of the open one.
+    /// Complaints of 3 or more (T6) open an injury note, or count as a mention of the open one.
     @MainActor
-    static func noteKnee(_ knee: PainLevel, sessionID: UUID, in context: ModelContext, now: Date = .now) {
-        guard let text = CoachNotes.injuryText(for: knee) else { return }
+    static func noteComplaint(_ score: Int, sessionID: UUID, in context: ModelContext, now: Date = .now) {
+        guard let text = CoachNotes.injuryText(complaint: score) else { return }
         if let open = openNotes(in: context).last(where: { $0.kind == .injury }) {
             open.lastMentionedAt = now
         } else {
@@ -168,7 +168,7 @@ extension Suggestion {
     /// Stable key used to remember "keep mine" decisions.
     var key: String { "\(stageIndex)-\(sessionInStage)-\(decision.rawValue)" }
 
-    /// For the log (H13): "Week 5 · Session 1 (advance)", with the fallback when there is one.
+    /// For the log (H13): "Week 5 · Settle (advance)", with the fallback when there is one.
     var logLabel: String {
         "\(ActivePlan(self).title) (\(decision.rawValue))" + (alternative.map { ", else \($0.title)" } ?? "")
     }

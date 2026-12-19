@@ -65,28 +65,39 @@ struct SegmentTimeline: View {
     let blocks: [Block]
     var height: CGFloat = 14
     var spacing: CGFloat = 2
+    /// Seconds that fill the full width, shared by every bar on a screen that compares sessions (Plan, History),
+    /// so a 5 min warm-up is equally long everywhere. nil: this bar fills the width on its own.
+    var scale: Int?
 
-    init(schedule: Schedule, height: CGFloat = 14) {
+    init(schedule: Schedule, height: CGFloat = 14, scale: Int? = nil) {
         blocks = schedule.plannedSegments.enumerated().map { Block(id: $0.offset, kind: $0.element.kind, seconds: $0.element.target) }
         self.height = height
+        self.scale = scale
     }
 
-    init(records: [SegmentRecord], height: CGFloat = 14) {
+    init(records: [SegmentRecord], height: CGFloat = 14, scale: Int? = nil) {
         blocks = records.enumerated().map { Block(id: $0.offset, kind: $0.element.kind, seconds: $0.element.actual) }
         self.height = height
+        self.scale = scale
     }
+
+    var total: Int { blocks.reduce(0) { $0 + $1.seconds } }
 
     var body: some View {
         GeometryReader { geo in
-            let total = CGFloat(max(1, blocks.reduce(0) { $0 + $1.seconds }))
-            let usable = max(0, geo.size.width - spacing * CGFloat(max(0, blocks.count - 1)))
+            let gaps = spacing * CGFloat(max(0, blocks.count - 1))
+            // Shared scale: each block gets its time's share of the full width, minus its gap, so equal times
+            // are equally long on every bar and the longest session fills the width.
+            let unit = scale.map { geo.size.width / CGFloat(max(1, $0, total)) }
+            let fit = max(0, geo.size.width - gaps) / CGFloat(max(1, total))
             HStack(spacing: spacing) {
                 ForEach(blocks) { block in
                     RoundedRectangle(cornerRadius: height / 3.5, style: .continuous)
                         .fill(block.kind.color)
-                        .frame(width: max(1.5, usable * CGFloat(block.seconds) / total))
+                        .frame(width: max(1.5, unit.map { $0 * CGFloat(block.seconds) - spacing } ?? fit * CGFloat(block.seconds)))
                 }
             }
+            .frame(width: geo.size.width, alignment: .leading)
         }
         .frame(height: height)
     }

@@ -25,9 +25,22 @@ struct StartView: View {
                     }
                 }
 
+                if let line = roleLine {
+                    Text(line)
+                        .font(.system(size: 13, weight: .bold)).foregroundStyle(roleColor)
+                        .accessibilityIdentifier("roleLine")
+                }
+
+                if model.updatedFromPhone {
+                    // T4: the phone's plan (with the check-in) replaced the session the watch picked itself.
+                    Label("Updated from iPhone", systemImage: "iphone")
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.brandSoft)
+                        .accessibilityIdentifier("updatedFromPhone")
+                }
+
                 if let back = manager.welcomeBack {
                     // F15: the watch stepped back on its own after a break.
-                    Text("Welcome back, it's been \(GapRule.describe(days: back.gapDays)) → Week \((back.plan.stageIndex ?? 0) + 1)")
+                    Text("Welcome back, it's been \(GapRule.describe(days: back.gapDays)) → \(back.plan.title)")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.warmColor)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("welcomeBack")
@@ -78,6 +91,25 @@ struct StartView: View {
         }
         .sheet(isPresented: $showDiagnostics) {
             NavigationStack { WatchDiagnosticsView() }.runEndedNotice()
+        }
+    }
+
+    /// T9: "Easy · optional", "Test · 15 min", "Stretch · this week's step".
+    private var roleLine: String? {
+        guard let role = manager.plan.role else { return nil }
+        if model.optionalEasy != nil { return "Easy · optional" }
+        switch role {
+        case .test, .goal: return "\(role.title) · \(manager.plan.schedule.longestRun / 60) min"
+        default: return "\(role.title) · \(role.purpose.lowercased())"
+        }
+    }
+
+    private var roleColor: Color {
+        switch manager.plan.role {
+        case .easy: .walkColor
+        case .stretch, .halfStep: .runColor
+        case .test, .goal: .warmColor
+        default: .coolColor
         }
     }
 }
