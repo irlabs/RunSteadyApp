@@ -128,7 +128,7 @@ extension Decision {
     var color: Color {
         switch self {
         case .start, .proceed, .advance, .advanceEarly, .advanceFromManual, .maintain, .taste: .brand
-        case .repeatSession, .repeatAfterGap: .warmColor
+        case .repeatSession, .repeatAfterGap, .holdForInjury, .restFirst: .warmColor
         case .stepBack, .stepBackAfterGap, .stepBackStructural: .coolColor
         }
     }
@@ -142,6 +142,8 @@ extension Decision {
         case .taste: "sparkles"
         case .advanceFromManual: "arrow.up.right"
         case .maintain: "equal"
+        case .holdForInjury: "bandage.fill"
+        case .restFirst: "moon.zzz.fill"
         case .repeatSession, .repeatAfterGap: "arrow.triangle.2.circlepath"
         case .stepBack, .stepBackAfterGap, .stepBackStructural: "arrow.down.right"
         }

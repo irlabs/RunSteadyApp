@@ -93,6 +93,12 @@ final class RunEndedUpload: NSObject, URLSessionDataDelegate, @unchecked Sendabl
         }
     }
 
+    /// `/run-ended` answers `{"pushed": true}` when it sent the check-in push.
+    static func pushed(in data: Data?) -> Bool {
+        guard let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return json["pushed"] as? Bool ?? false
+    }
+
     private static func file(for runID: String) -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("run-ended-\(runID).json")
     }
@@ -121,6 +127,10 @@ final class RunEndedUpload: NSObject, URLSessionDataDelegate, @unchecked Sendabl
         } else {
             Diag.log("Relay", "Run ended \(short): sent, \(held) after the end (app \(Diag.phase)): "
                      + Relay.describe(task.response, data))
+            // J1 fallback: the relay pushed while the app may be in front, where the forwarded push is swallowed.
+            if Self.pushed(in: data), let id = UUID(uuidString: runID) {
+                DispatchQueue.main.async { RunEndedNotice.shared.relayPushed(runID: id) }
+            }
         }
         try? FileManager.default.removeItem(at: Self.file(for: runID))
         finishRefreshTasks()

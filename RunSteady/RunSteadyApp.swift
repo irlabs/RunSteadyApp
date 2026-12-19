@@ -155,8 +155,12 @@ final class AppModel: ObservableObject {
         let sessions = (try? context.fetch(FetchDescriptor<StoredSession>())) ?? []
         let injury = Store.openNotes(in: context).contains { $0.kind == .injury }
         let suggestion = sessions.suggestion(structuralDeclinedAt: storedPlan.structuralDeclinedAt, hasOpenInjury: injury)
-        return ActivePlan(suggestion) == plan ? suggestion.decision : nil
+        // As older watches know it (J3/J4's holds map to an older decision with the same gap handling).
+        return ActivePlan(suggestion) == plan ? suggestion.decision.wire : nil
     }
+
+    /// An open injury note: makes the plan more careful (J3), never less.
+    var hasOpenInjury: Bool { Store.openNotes(in: container.mainContext).contains { $0.kind == .injury } }
 
     /// Make `plan` the active one and push it to the watch.
     func apply(_ plan: ActivePlan) {
@@ -169,10 +173,13 @@ final class AppModel: ObservableObject {
         pushPlan()
     }
 
-    /// The suggestion still waits for "Use this" / "Keep mine": it differs from the active plan and
-    /// wasn't declined. The same test as the offer on Today.
+    /// The suggestion still waits for "Use this" / "Keep mine": it differs from the active plan, wasn't
+    /// declined, and doesn't leave an easier schedule of the runner's own in place (J3). The same test as
+    /// the offer on Today.
     func needsDecision(_ suggestion: Suggestion) -> Bool {
-        ActivePlan(suggestion) != storedPlan.plan && storedPlan.dismissedSuggestion != suggestion.key
+        let plan = storedPlan.plan
+        return ActivePlan(suggestion) != plan && storedPlan.dismissedSuggestion != suggestion.key
+            && !suggestion.keepsOwn(plan, hasOpenInjury: hasOpenInjury)
     }
 
     /// "Use this" / "Try it".
@@ -229,6 +236,11 @@ final class AppModel: ObservableObject {
         guard next != current else { return false }
         let what = "Follow (\(source)): rules say \(suggestion.logLabel), plan \(current.title)"
         guard !current.isManual else {
+            // J3: with an open injury note, an own schedule no harder than the proposal just stays.
+            if suggestion.keepsOwn(current, hasOpenInjury: hasOpenInjury) {
+                Diag.log("Plan", "\(what): own schedule no harder, open injury note, stays")
+                return false
+            }
             Diag.log("Plan", "\(what): own schedule, asks")
             return true
         }

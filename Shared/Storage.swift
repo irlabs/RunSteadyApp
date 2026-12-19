@@ -174,6 +174,25 @@ extension Suggestion {
     }
 }
 
+#if os(iOS)
+extension NextChoice {
+    /// Changes whenever the pinned card would show something else.
+    var key: String {
+        switch self {
+        case .decide(let suggestion): "decide-\(suggestion.key)"
+        case .confirm(let plan): "confirm-\(plan.title)"
+        }
+    }
+
+    var logLabel: String {
+        switch self {
+        case .decide(let suggestion): "\(suggestion.logLabel), Use this / Keep mine"
+        case .confirm(let plan): "\(plan.title), OK"
+        }
+    }
+}
+#endif
+
 extension Array where Element == StoredSession {
     func suggestion(now: Date = .now, structuralDeclinedAt: Date? = nil, hasOpenInjury: Bool = false) -> Suggestion {
         let outcomes = compactMap { stored in stored.record.map { SessionOutcome($0, checkIn: stored.checkIn) } }

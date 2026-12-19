@@ -23,6 +23,16 @@ struct CoachContext {
     let record: SessionRecord
     let checkIn: CheckIn
     var suggestion: Suggestion
+    /// What the pinned card offers (J3): Steady names this session and no other.
+    var card: NextChoice
+    /// The active plan when the context was made ("Keep mine" keeps it).
+    var plan: ActivePlan
+    /// An open injury note: counts as pain for the coach (no schedule-editor tip, J3).
+    var hasOpenInjury = false
+    /// Soreness or pain reported in this check-in, tapped or typed (J4).
+    var sore = false
+    /// Hours since the previous run, runs this week, extra rounds (J4), computed by code.
+    var recovery: RecoveryFacts
     /// Today's notable differences from the schedule; reasons are on `checkIn.reasons`.
     var deviations: [Deviation] = []
     var notes: [NoteBrief] = []
@@ -53,7 +63,20 @@ struct ScriptedCoach: Coach {
             case .mild: opening = "Noted the soreness. Easy does it."
             case .none: opening = context.checkIn.feeling == .tough ? "Tough ones count too. Well done for getting out." : "Lovely. That's all logged."
             }
-            var reply = "\(opening) \(suggestion.reason) Next up: \(suggestion.schedule.summary), week \(suggestion.stageIndex + 1) of the plan. Take a rest day first."
+            var reply = "\(opening) \(suggestion.reason)"
+            // J4: soreness after a short recovery, linked by code.
+            if context.sore, let cause = context.recovery.cause {
+                reply += " That soreness likely comes from \(cause): tendons need about two days to recover. "
+                    + "Not a diagnosis; if it lasts or turns sharp, see a professional."
+            }
+            // J3: the session the card shows.
+            switch context.card {
+            case .confirm(let plan) where plan.isManual:
+                reply += " Next up: your own \(plan.schedule.summary)."
+            case .confirm, .decide:
+                reply += " Next up: \(suggestion.schedule.summary), week \(suggestion.stageIndex + 1) of the plan."
+            }
+            reply += " Take a rest day first."
             if let note = context.notes.first(where: \.askNow) {
                 reply += " Last time you mentioned: \(note.text) How is that now?"
             }
@@ -94,9 +117,9 @@ struct ClaudeCoach: Coach {
         let record = context.record
         let check = context.checkIn
         let suggestion = context.suggestion
-        // With reported pain, never steer the runner toward overriding the easier plan.
-        let editorRule = check.knee == .painful
-            ? "The runner reported pain, so do not mention the schedule editor or any way to change the plan; encourage rest and the easier session."
+        // With reported pain or an open injury note (J3), never steer the runner toward overriding the easier plan.
+        let editorRule = check.knee == .painful || context.hasOpenInjury
+            ? "The runner reported pain or something sore, so do not mention the schedule editor or any way to change the plan; encourage rest and the easier session."
             : "If the runner wants something else, tell them they can set their own schedule in the schedule editor, which always overrides the plan."
         return """
         You are Steady, a friendly tortoise coach inside a run-walk app for a 50-year-old beginner building up \
@@ -114,8 +137,10 @@ struct ClaudeCoach: Coach {
         Check-in answers: overall "\(check.feeling.title)"\(check.effort.map { " (effort \($0) of 10)" } ?? ""), comfortable pace: \(check.comfortable ? "yes" : "no"), \
         knees/muscles: "\(check.knee.title)".
         Decision by the rules: \(suggestion.decision.title). Reason: \(suggestion.reason)
-        Next session: \(nextSession(suggestion)): \(suggestion.schedule.summary).
+        \(nextSessionLine(context))
         \(earlyStepUp(context)) \(taste(context))\(easier(context))
+
+        Recovery (computed by the app): \(context.recovery.prompt(sore: context.sore))
 
         Today's differences from the schedule, measured by the app, with the runner's tapped reasons:
         \(deviations(context))
@@ -152,6 +177,37 @@ struct ClaudeCoach: Coach {
                 + "that is not running and never counts toward the plan. "
         }
         return text
+    }
+
+    /// J3: the session the pinned card shows, in the prompt, so Steady never names another one.
+    private func nextSessionLine(_ context: CoachContext) -> String {
+        let suggestion = context.suggestion
+        let only = "Name exactly this as the next session, never another one."
+        switch context.card {
+        case .confirm(let plan) where plan.isManual:
+            let held = suggestion.keepsOwn(plan, hasOpenInjury: context.hasOpenInjury)
+                ? " It's no harder than the plan's \(nextSession(suggestion)), which suits while something is sore, so "
+                    + "the app keeps it." : ""
+            return "Next session: the runner's own schedule, \(plan.schedule.summary).\(held) The app shows it with "
+                + "an OK button. \(only)"
+        case .confirm(let plan):
+            return "Next session: \(nextSession(plan)): \(plan.schedule.summary). The app shows it with an OK button. "
+                + only
+        case .decide(let offer):
+            let keep = offer.alternative.map { "\($0.title): \($0.schedule.summary)" }
+                ?? (context.plan.isManual ? "their own schedule, \(context.plan.schedule.summary)"
+                    : "\(context.plan.title): \(context.plan.schedule.summary)")
+            return "Next session proposed by the app: \(nextSession(offer)): \(offer.schedule.summary). The app shows "
+                + "it on a card with Use this (the proposal) or Keep mine (\(keep)); it's the runner's choice. Name the "
+                + "proposal as the next session, never another one, and mention that keeping their own is fine."
+        }
+    }
+
+    private func nextSession(_ plan: ActivePlan) -> String {
+        guard let stage = plan.stageIndex else { return "the runner's own schedule" }
+        return plan.isTaste
+            ? "a taste of week \(stage + 2), while staying in week \(stage + 1) of 8"
+            : "week \(stage + 1) of 8, session \(plan.sessionInStage ?? 1) of 3"
     }
 
     private func nextSession(_ suggestion: Suggestion) -> String {

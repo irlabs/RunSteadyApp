@@ -9,10 +9,11 @@ enum DemoData {
         let now = Date()
         func ago(days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
 
+        // J4: planned runs at least 44 h after the run before them (any run), so each one counts.
         var entries: [(Date, Int, Int, CheckIn?, Int)] = [
             (ago(days: 13.1), 0, 1, CheckIn(feeling: .okay, comfortable: true, knee: .none), 0),
             (ago(days: 11.0), 0, 2, CheckIn(feeling: .okay, comfortable: true, knee: .mild, note: "Left knee a bit stiff afterwards."), 0),
-            (ago(days: 9.2), 0, 2, CheckIn(feeling: .okay, comfortable: true, knee: .none), 0),
+            (ago(days: 9.1), 0, 2, CheckIn(feeling: .okay, comfortable: true, knee: .none), 0),
             (ago(days: 7.0), 0, 3, CheckIn(feeling: .great, comfortable: true, knee: .none), 0),
             (ago(days: 5.1), 1, 1, CheckIn(feeling: .okay, comfortable: true, knee: .none), 0),
             (ago(days: 2.2), 1, 2, CheckIn(feeling: .great, comfortable: true, knee: .none), 0),
@@ -41,20 +42,24 @@ enum DemoData {
                 dated?.reasons = [Deviation.Kind.runExtended.rawValue: .feltGood]
             }
             context.insert(StoredSession(record, checkIn: dated))
-            // The taste needs no open injury note, so that demo leaves the old knee note out.
+            // The taste needs no open injury note, so that demo leaves the old knee note out. Elsewhere it's
+            // resolved: an open one would hold the demo's step-up to week 3 (J3).
             if !tasteOffer, checkIn?.knee == .mild, let note = checkIn?.note {
-                context.insert(CoachNote(text: note, kind: .injury, followUp: true, sessionID: record.id,
-                                         date: date.addingTimeInterval(3600)))
+                let knee = CoachNote(text: note, kind: .injury, followUp: false, sessionID: record.id,
+                                     date: date.addingTimeInterval(3600))
+                knee.isOpen = false
+                context.insert(knee)
             }
         }
         // M10: a manual mix with an exercise block (playground strength). Below the plan's level (week 1 runs
         // while the plan is at week 2), so the rules ignore it and the demo's next sessions stay the same.
+        // At least 44 h before the next planned run, so that one still counts (J4).
         let playground = Schedule(name: "My schedule", warmUp: 300, blocks: [
             .runWalk(rounds: 2, run: 60, walk: 120), .exercise(target: 300), .runWalk(rounds: 2, run: 90, walk: 120),
         ], coolDown: 300)
-        let mix = makeRecord(date: ago(days: 3.6), schedule: playground, stage: nil, session: nil, extraRounds: 0, seed: 11)
+        let mix = makeRecord(date: ago(days: 4.1), schedule: playground, stage: nil, session: nil, extraRounds: 0, seed: 11)
         context.insert(StoredSession(mix, checkIn: CheckIn(feeling: .great, comfortable: true, knee: .none,
-                                                           date: ago(days: 3.6).addingTimeInterval(3600))))
+                                                           date: ago(days: 4.1).addingTimeInterval(3600))))
         // Older than three weeks without a mention: resolved on launch.
         context.insert(CoachNote(text: "Busy month at work, runs may slip.", kind: .life, followUp: false,
                                  sessionID: nil, date: ago(days: 25)))

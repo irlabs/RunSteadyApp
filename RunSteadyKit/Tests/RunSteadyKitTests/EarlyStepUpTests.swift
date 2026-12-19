@@ -183,7 +183,7 @@ private func suggest(_ history: [SessionOutcome], at days: Double, injury: Bool 
     }
 
     @Test func manualSessionsDontCountTowardTheWindow() {
-        var manual = session(3, stage: 0, feltGood: true)
+        var manual = session(2, stage: 0, feltGood: true)
         manual.stageIndex = nil
         let s = suggest([session(0, stage: 2), manual, session(4, stage: 2, feltGood: true)], at: 5)
         #expect(s.decision == .taste) // the last one alone earns a taste (M8), not an early step-up

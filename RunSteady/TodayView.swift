@@ -34,10 +34,12 @@ struct TodayView: View {
         return latest
     }
 
-    /// A suggestion worth showing: differs from the active plan and was not dismissed.
+    /// A suggestion worth showing: differs from the active plan, was not dismissed, and doesn't leave an
+    /// easier schedule of the runner's own in place while something is sore (J3).
     private var offer: Suggestion? {
         let s = suggestion
-        guard pending == nil, ActivePlan(s) != plan, plans.first?.dismissedSuggestion != s.key else { return nil }
+        guard pending == nil, ActivePlan(s) != plan, plans.first?.dismissedSuggestion != s.key,
+              !s.keepsOwn(plan, hasOpenInjury: hasOpenInjury) else { return nil }
         return s
     }
 
@@ -200,10 +202,26 @@ struct TodayView: View {
 
     /// G9: only what the watch confirmed; nothing before it has reported. Re-evaluated every few
     /// seconds, so "Sending…" turns into the calmer H11 line without anything else changing.
+    /// J4: until the last run is 44 h ago, the rest line takes its place; an older session on the watch
+    /// keeps priority, since it needs the Resend button.
     private var watchPlanLine: some View {
         TimelineView(.periodic(from: .now, by: 5)) { timeline in
-            watchPlanLine(watchPlanStatus(now: timeline.date))
-                .animation(.snappy, value: watchPlanStatus(now: timeline.date))
+            let status = watchPlanStatus(now: timeline.date)
+            let rest = RestRule.line(lastRun: sessions.first?.startedAt, now: timeline.date)
+            Group {
+                if case .older = status {
+                    watchPlanLine(status)
+                } else if let rest {
+                    Label(rest, systemImage: "moon.zzz")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("restLine")
+                } else {
+                    watchPlanLine(status)
+                }
+            }
+            .animation(.snappy, value: status)
+            .animation(.snappy, value: rest)
         }
     }
 

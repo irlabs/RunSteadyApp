@@ -22,17 +22,6 @@ struct CheckInView: View {
     private enum Step: Equatable { case effort, comfort, knee, reason(Deviation), easier, wrapUp, chat }
     /// A free-text answer to one of the questions, with the question it answered.
     private struct TypedAnswer { let question: String; let text: String }
-    /// What the pinned card at the bottom offers once the wrap-up is in.
-    private enum NextChoice {
-        case decide(Suggestion)
-        case confirm(ActivePlan)
-        var key: String {
-            switch self {
-            case .decide(let suggestion): "decide-\(suggestion.key)"
-            case .confirm(let plan): "confirm-\(plan.title)"
-            }
-        }
-    }
     @State private var step = Step.effort
     /// The conversation until the answers are saved; from then on it is `session.chat`.
     @State private var messages: [ChatMessage] = []
@@ -68,11 +57,16 @@ struct CheckInView: View {
     private var choice: NextChoice? {
         if let requestedTaste, wrapUpDone { return .decide(requestedTaste) }
         guard wrapUpDone, session.openChoice != nil else { return nil }
-        let suggestion = currentSuggestion()
-        let plan = plans.first?.plan ?? .initial
-        // The same test as `AppModel.needsDecision`, on the queried plan so this view follows it.
-        let open = ActivePlan(suggestion) != plan && plans.first?.dismissedSuggestion != suggestion.key
-        return open ? .decide(suggestion) : .confirm(plan)
+        return nextChoice(for: currentSuggestion())
+    }
+
+    /// J3: what the card offers, and so what Steady names. On the queried plan, so this view follows it.
+    /// A dismissal here was made in this check-in ("Keep it easier"): `finish` clears older ones, so every
+    /// check-in proposes the rules' session again.
+    private func nextChoice(for suggestion: Suggestion) -> NextChoice {
+        let plan = plans.first?.plan ?? model.storedPlan.plan
+        if plans.first?.dismissedSuggestion == suggestion.key { return .confirm(plan) }
+        return NextChoice.after(suggestion, plan: plan, hasOpenInjury: hasOpenInjury)
     }
 
     var body: some View {
@@ -87,6 +81,8 @@ struct CheckInView: View {
                     .padding(16)
                 }
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
+                // J2: the room changing (keyboard, answer buttons) keeps the end in view.
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
                 .scrollDismissesKeyboard(.interactively)
                 // G6: at (or near) the bottom, stay there when the content or the room for it changes:
                 // a new message, answer buttons or the pinned card appearing, the keyboard.
@@ -106,6 +102,11 @@ struct CheckInView: View {
                 // H3: the wrap-up and the next session always come into view, wherever the runner was.
                 .onChange(of: wrapUpDone) { _, done in if done { scrollToEnd(proxy) } }
                 .onChange(of: choice?.key) { _, key in if key != nil { scrollToEnd(proxy) } }
+                // J2: our own messages and every step always come into view, whatever G6 measured mid-scroll
+                // (a tall typed answer, the keyboard closing and the next question arrive close together).
+                .onChange(of: transcript.count) { scrollToEnd(proxy) }
+                .onChange(of: step) { scrollToEnd(proxy) }
+                .onChange(of: thinking || wrappingUp) { scrollToEnd(proxy) }
             }
             .background(Color.pageBackground)
             .navigationTitle("Check-in")
@@ -135,11 +136,14 @@ struct CheckInView: View {
         var toBottom: CGFloat
     }
 
-    /// After the layout settled (the pinned card changes the room at the bottom).
+    /// After the layout settled (the pinned card changes the room at the bottom), and once more after the
+    /// keyboard has finished closing (J2), which changes the room again.
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
         Task {
-            try? await Task.sleep(for: .milliseconds(150))
-            withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+            for delay in [150, 450] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
         }
     }
 
@@ -275,10 +279,10 @@ struct CheckInView: View {
         let typed = typedAnswers
         if !typed.isEmpty { checkIn.note = typed.map(\.text).joined(separator: " ") }
         session.checkIn = checkIn
-        // H13: a "Keep mine" holds for the check-in it was given in. A new run asks again, else a
-        // declined step-up has the same key forever and is never offered again.
+        // H13 / J3: a "Keep mine" holds for the check-in it was given in. A new run proposes again, also
+        // over a schedule of the runner's own, else a declined step-up has the same key forever.
         let stored = model.storedPlan
-        if !stored.plan.isManual { stored.dismissedSuggestion = nil }
+        stored.dismissedSuggestion = nil
         let suggestion = currentSuggestion()
         Diag.log("CheckIn", "\(record.shortID) (\(record.stageIndex.map { "week \($0 + 1) session \(record.sessionInStage ?? 1)" } ?? "own schedule")): "
             + "effort \(score), \(feeling), comfortable \(comfortable), knee \(knee), completed \(record.completedPlannedRounds)"
@@ -348,6 +352,9 @@ struct CheckInView: View {
         }
         let asking = Store.openNotes(in: context).filter { $0.followUp && $0.sessionID != id }
         let wrapContext = makeContext(record: record, checkIn: checkIn, suggestion: suggestion, asking: asking, isWrapUp: true)
+        Diag.log("CheckIn", "\(record.shortID): Steady names \(wrapContext.card.logLabel)"
+            + (wrapContext.recovery.shortRecovery ? ", short recovery (\(wrapContext.recovery.cause ?? "?"))" : "")
+            + (wrapContext.sore ? ", sore" : ""))
         let reply = await model.coach.reply(context: wrapContext, transcript: transcript)
         say(reply)
         // Follow-up notes are asked about once.
@@ -365,9 +372,15 @@ struct CheckInView: View {
 
     private func makeContext(record: SessionRecord, checkIn: CheckIn, suggestion: Suggestion,
                              asking: [CoachNote], isWrapUp: Bool) -> CoachContext {
+        let notes = Store.openNotes(in: context)
         var result = CoachContext(
-            record: record, checkIn: checkIn, suggestion: suggestion, deviations: deviations,
-            notes: Store.openNotes(in: context).map { brief($0, askNow: asking.contains($0)) },
+            record: record, checkIn: checkIn, suggestion: suggestion, card: nextChoice(for: suggestion),
+            plan: plans.first?.plan ?? model.storedPlan.plan, hasOpenInjury: hasOpenInjury,
+            // J4: tapped soreness, or an injury note opened or mentioned since the answers (typed).
+            sore: checkIn.knee != .none || notes.contains { $0.kind == .injury && $0.lastMentionedAt >= checkIn.date },
+            recovery: RecoveryFacts(record, earlier: others.compactMap(\.record)),
+            deviations: deviations,
+            notes: notes.map { brief($0, askNow: asking.contains($0)) },
             recentRuns: RunSummary.recent(others.compactMap { s in s.record.map { ($0, s.checkIn) } }, now: .now),
             keepEasier: keepEasier)
         result.isWrapUp = isWrapUp
@@ -400,12 +413,20 @@ struct CheckInView: View {
         }
     }
 
-    /// A newly noted injury can withdraw an early step-up that's on the table; the pinned card follows.
+    /// A newly noted injury can withdraw an early step-up or hold a step-up that's on the table; the
+    /// pinned card follows, and so does what Steady knows (J3).
     private func refreshSuggestion() {
         guard var coachContext, keepEasier == nil else { return }
+        if let record = session.record, let checkIn = session.checkIn {
+            let fresh = makeContext(record: record, checkIn: checkIn, suggestion: coachContext.suggestion, asking: [],
+                                    isWrapUp: false)
+            (coachContext.hasOpenInjury, coachContext.sore, coachContext.plan) = (fresh.hasOpenInjury, fresh.sore, fresh.plan)
+            self.coachContext = coachContext
+        }
         let updated = currentSuggestion()
         guard updated.key != coachContext.suggestion.key else { return }
         coachContext.suggestion = updated
+        coachContext.card = nextChoice(for: updated)
         self.coachContext = coachContext
         guard session.openChoice != nil else { return }
         model.followSilently(updated, source: "new note")
@@ -430,9 +451,11 @@ struct CheckInView: View {
     }
 
     private func currentSuggestion() -> Suggestion {
-        let injury = Store.openNotes(in: context).contains { $0.kind == .injury }
-        return sessions.suggestion(structuralDeclinedAt: declinedAt, hasOpenInjury: injury)
+        sessions.suggestion(structuralDeclinedAt: declinedAt, hasOpenInjury: hasOpenInjury)
     }
+
+    /// An open injury note only ever makes the plan more careful (J3).
+    private var hasOpenInjury: Bool { Store.openNotes(in: context).contains { $0.kind == .injury } }
 
     private func brief(_ note: CoachNote, askNow: Bool) -> NoteBrief {
         let days = Calendar.current.dateComponents([.day], from: note.createdAt, to: .now).day ?? 0

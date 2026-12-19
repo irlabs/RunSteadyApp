@@ -1,6 +1,7 @@
 import CoreLocation
 import HealthKit
 import RunSteadyKit
+import UserNotifications
 import WatchKit
 
 /// Logs the watch app lifecycle (Phase 0 spike).
@@ -14,6 +15,8 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
         Connectivity.shared.activate()
         // K3e: events of run-ended uploads that finished while the app wasn't running.
         RunEndedUpload.shared.reconnect()
+        // J1: the check-in push, forwarded from the phone while the app is in front, is announced here.
+        UNUserNotificationCenter.current().delegate = WatchNotificationDelegate.shared
         // Scripted checks (paired Simulators): -fakeRunOnLaunch YES sends a fake run a few seconds after launch.
         if UserDefaults.standard.bool(forKey: "fakeRunOnLaunch") {
             Task { @MainActor in

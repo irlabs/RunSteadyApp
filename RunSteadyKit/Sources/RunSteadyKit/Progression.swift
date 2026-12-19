@@ -156,6 +156,10 @@ public enum Decision: String, Codable, Sendable {
     case advanceFromManual
     /// "Taste of next week" (M8): offered only, the normal plan stays the fallback.
     case taste
+    /// J3: an open injury note holds the step-up; the last session of the week comes again.
+    case holdForInjury
+    /// J4: a good run less than 48 h (44 with grace) after the previous one doesn't count toward stepping up.
+    case restFirst
 
     public var title: String {
         switch self {
@@ -171,6 +175,18 @@ public enum Decision: String, Codable, Sendable {
         case .advanceEarly: "Ready early"
         case .advanceFromManual: "Catching up"
         case .taste: "A taste"
+        case .holdForInjury: "Let it settle"
+        case .restFirst: "Rest first"
+        }
+    }
+
+    /// The decision as watches before J3/J4 understand it (`PlanInfo`): they drop the whole info on an
+    /// unknown value. Each maps to one that gives the same gap handling.
+    public var wire: Decision {
+        switch self {
+        case .holdForInjury: .maintain
+        case .restFirst: .repeatSession
+        default: self
         }
     }
 }
@@ -224,7 +240,8 @@ public enum ProgressionRules {
     /// - Parameters:
     ///   - structuralDeclinedAt: when the runner last declined a structural step-back;
     ///     only later sessions count toward a new pattern.
-    ///   - hasOpenInjury: an open injury note blocks an early step-up. It can only make the plan more careful.
+    ///   - hasOpenInjury: an open injury note blocks an early step-up and holds the regular one (J3). It can
+    ///     only make the plan more careful.
     public static func suggestion(
         history: [SessionOutcome], now: Date, policy: ProgressionPolicy = .standard,
         structuralDeclinedAt: Date? = nil, hasOpenInjury: Bool = false
@@ -258,12 +275,27 @@ public enum ProgressionRules {
         var weekSessions: [(outcome: SessionOutcome, stage: Int)] = []
         // Step-ups to the next week the runner kept off ("Keep mine"), in a row, and for which week (M8 (b)).
         var declined = (week: -1, count: 0)
+        // Where the runner stood before the latest step-up, for the injury hold (J3).
+        var beforeStepUp = (stage: 0, banked: 0)
+
+        /// J4: whether `outcome` started a full rest after the run before it (any kind of run, start to start).
+        /// Without it a good run doesn't count toward stepping up.
+        func rested(_ outcome: SessionOutcome, after previous: Date?) -> Bool {
+            guard !RestRule.isRested(previous: previous, next: outcome.date), let previous else { return true }
+            decision = .restFirst
+            reason = "Good run, but it came \(RestRule.hours(from: previous, to: outcome.date)) hours after the one "
+                + "before, so it doesn't count toward stepping up yet. A rest day between runs gives tendons and "
+                + "muscles the time they need to recover."
+            return false
+        }
 
         /// A good session of the current week: bank it, and step up after three.
-        func bank() {
+        func bank(_ outcome: SessionOutcome, after previous: Date?) {
+            guard rested(outcome, after: previous) else { return }
             banked += 1
             if banked >= ProgressionPlan.sessionsPerStage {
                 if stage < lastStage {
+                    beforeStepUp = (stage, banked)
                     stage += 1
                     banked = 0
                     decision = .advance
@@ -279,7 +311,8 @@ public enum ProgressionRules {
             }
         }
 
-        for outcome in sessions {
+        for (index, outcome) in sessions.enumerated() {
+            let previous = index > 0 ? sessions[index - 1].date : nil
             var isFirstAfterEarly = false
             if let s = outcome.stageIndex, s != stage {
                 // The session of that week the watch ran says where in it the runner was (H13): a later
@@ -321,10 +354,11 @@ public enum ProgressionRules {
                 guard let level = outcome.manualLevelEarned, level >= stage else { continue }
                 if level == stage, started {
                     weekSessions.append((outcome, stage))
-                    bank()
+                    bank(outcome, after: previous)
                     continue
                 }
-                guard level > stage else { continue }
+                guard level > stage, !started || rested(outcome, after: previous) else { continue }
+                beforeStepUp = (stage, banked)
                 stage += 1
                 banked = 0
                 started = true
@@ -334,6 +368,9 @@ public enum ProgressionRules {
             } else if outcome.isTaste {
                 // A good taste offers the normal step-up; a hard one keeps the week, no step-back (M8).
                 if outcome.wentWell, stage < lastStage {
+                    // Without a full rest before it (J4), the week stays (`rested` gives the reason).
+                    guard rested(outcome, after: previous) else { continue }
+                    beforeStepUp = (stage, banked)
                     stage += 1
                     banked = 0
                     decision = .advance
@@ -349,7 +386,7 @@ public enum ProgressionRules {
                 decision = .repeatSession
                 reason = "You stopped before the planned rounds, so this session comes around again."
             } else {
-                bank()
+                bank(outcome, after: previous)
             }
         }
 
@@ -359,6 +396,16 @@ public enum ProgressionRules {
         let gapDays = GapRule.days(since: last.date, now: now)
         if let gap = GapRule.apply(stage: stage, banked: banked, decision: decision, gapDays: gapDays, policy: policy) {
             (stage, banked, decision, reason) = gap
+        }
+
+        // J3: an open injury note holds any step-up the fold took: the week stays, its last session comes again.
+        // Checked after the gap handling, which already undoes a step-up after a long break.
+        if hasOpenInjury, decision == .advance || decision == .advanceFromManual {
+            stage = beforeStepUp.stage
+            banked = min(beforeStepUp.banked, ProgressionPlan.sessionsPerStage - 1)
+            decision = .holdForInjury
+            reason = "You mentioned something sore, so the plan stays with week \(stage + 1) for now. The step up "
+                + "waits until that has settled; staying steady is the careful choice."
         }
 
         // Walk breaks that keep running long: offer the week below the one actually run,

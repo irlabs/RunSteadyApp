@@ -49,11 +49,12 @@ final class PhoneDemoUITests: XCTestCase {
         pause(1.5)
         app.buttons["comfort-yes"].tap()
         pause(1.5)
-        // A typed answer instead of a button (F12): counts as no tap, goes to the coach.
+        // A typed answer instead of a button (F12): counts as no tap, goes to the coach. Nothing sore in it: an
+        // injury note the coach extracts would hold the step-up this walkthrough takes (J3).
         let typed = app.textFields["typedAnswerField"]
         XCTAssertTrue(typed.waitForExistence(timeout: 5))
         typed.tap()
-        typed.typeText("All good, calves a little tight")
+        typed.typeText("All good, nothing to report")
         app.buttons["typedAnswerSend"].tap()
         // Up to two "what happened?" questions about how the run differed from the plan.
         for _ in 0..<2 {
@@ -89,12 +90,14 @@ final class PhoneDemoUITests: XCTestCase {
         pause(4)
         use.tap() // applies it and closes the check-in
 
-        // Today now shows the accepted next step; the watch confirms it (G9, simulated in the demo).
+        // Today now shows the accepted next step. J4: the last run was minutes ago, so the rest line stands
+        // where the watch line ("On your watch", G9) would be.
         XCTAssertTrue(app.staticTexts["Week 3"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["chooseNextButton"].exists)
-        let line = app.staticTexts["watchPlanLine"]
-        let confirmed = expectation(for: NSPredicate(format: "label == 'On your watch'"), evaluatedWith: line)
-        wait(for: [confirmed], timeout: 8)
+        let rest = app.staticTexts["restLine"]
+        XCTAssertTrue(rest.waitForExistence(timeout: 5))
+        XCTAssertTrue(rest.label.hasPrefix("Rest day • wait until "))
+        XCTAssertFalse(app.staticTexts["watchPlanLine"].exists)
         pause(2.5)
 
         // Manual schedule overrides the plan
@@ -155,12 +158,46 @@ final class PhoneDemoUITests: XCTestCase {
         app.swipeUp()
         pause(2)
 
-        // Coach notes: the sore-knee note from the seeded history
+        // Coach notes: the sore-knee note from the seeded history (resolved)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.buttons["coachNotesButton"].waitForExistence(timeout: 5))
         app.buttons["coachNotesButton"].tap()
         XCTAssertTrue(app.staticTexts["Left knee a bit stiff afterwards."].waitForExistence(timeout: 5))
         pause(2.5)
+    }
+
+    /// J2: after a long typed answer, the next question comes into view (it stayed below the bottom bar).
+    func testLongTypedAnswerKeepsTheNextQuestionInView() {
+        XCTAssertTrue(app.buttons["checkInButton"].waitForExistence(timeout: 15))
+        app.buttons["checkInButton"].tap()
+        let slider = app.descendants(matching: .any).matching(identifier: "effortSlider").firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(app.buttons["effortDone"].waitForExistence(timeout: 3))
+        app.buttons["effortDone"].tap()
+        XCTAssertTrue(app.buttons["comfort-yes"].waitForExistence(timeout: 3))
+        app.buttons["comfort-yes"].tap()
+        let typed = app.textFields["typedAnswerField"]
+        XCTAssertTrue(typed.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["knee-none"].waitForExistence(timeout: 3))
+        typed.tap()
+        typed.typeText("Both shins feel tight on the outside, a bit like yesterday, and my left knee was stiff on the "
+            + "stairs this morning. Nothing sharp, but I notice it when I walk down. The calves are fine though.")
+        app.buttons["typedAnswerSend"].tap()
+        // The next question: the seeded run had an extra round.
+        let skip = app.buttons["reason-skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        pause(1.5)
+        let questions = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH '?'")).allElementsBoundByIndex
+        let latest = questions.max { $0.frame.minY < $1.frame.minY }
+        XCTAssertNotNil(latest)
+        guard let latest else { return }
+        // Fully above the answer buttons, below the navigation bar.
+        XCTAssertLessThanOrEqual(latest.frame.maxY, skip.frame.minY)
+        XCTAssertGreaterThanOrEqual(latest.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+        pause(1.5)
     }
 
     /// H9: a check-in whose next session has the same intervals still ends with a confirm: "OK".

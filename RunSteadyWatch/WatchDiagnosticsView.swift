@@ -40,7 +40,7 @@ struct WatchDiagnosticsView: View {
             } header: {
                 Text("Push relay (K3)")
             } footer: {
-                Text("Background upload to the relay as at the end of a run: made-up run id, end time now, reminder in 10 min. The phone should get the push, then the reminder. Needs the credentials from the phone. Log: Relay.")
+                Text("Background upload to the relay as at the end of a run: made-up run id, end time now, reminder in 10 min. The phone should get the push, then the reminder. Needs the credentials from the phone. Log: Relay. J1: lock the phone and keep this app in front (wrist up, then wrist down): the watch should sound and buzz with its own text, the phone keep the push unread. Log: Notify.")
             }
             Section("Log") {
                 NavigationLink("Log (\(store.entries.count))") { WatchLogView() }

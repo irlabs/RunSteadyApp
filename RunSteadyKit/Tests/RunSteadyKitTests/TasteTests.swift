@@ -233,9 +233,10 @@ private func suggest(_ history: [SessionOutcome], at days: Double, injury: Bool 
         #expect(suggest(h, at: 23).decision == .advance)
     }
 
-    @Test func openInjuryNoteBlocksTheTasteButNotTheStepUp() {
+    /// J3: an open injury note holds the regular step-up too, so there's no step-up to taste instead of.
+    @Test func openInjuryNoteBlocksTheTasteAndHoldsTheStepUp() {
         let h = weekDone() + [session(6, stage: 3, session: 3), session(8, stage: 3, session: 3)]
-        #expect(suggest(h, at: 9, injury: true).decision == .advance)
+        #expect(suggest(h, at: 9, injury: true).decision == .holdForInjury)
     }
 }
 

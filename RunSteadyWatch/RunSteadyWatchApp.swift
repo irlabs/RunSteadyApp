@@ -128,7 +128,8 @@ final class WatchModel: ObservableObject {
         }
     }
 
-    private var lastSessionDate: Date? {
+    /// The watch's own last run: the gap clock, and the rest note on the start screen (J4).
+    var lastSessionDate: Date? {
         var descriptor = FetchDescriptor<StoredSession>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
         descriptor.fetchLimit = 1
         return (try? container.mainContext.fetch(descriptor))?.first?.startedAt
@@ -146,6 +147,10 @@ struct RootView: View {
     @AppStorage("welcomeDone") private var welcomeDone = false
 
     var body: some View {
+        screen.runEndedNotice()
+    }
+
+    @ViewBuilder private var screen: some View {
         if !welcomeDone {
             WelcomeView {
                 welcomeDone = true

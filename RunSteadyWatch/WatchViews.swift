@@ -5,6 +5,7 @@ import SwiftUI
 
 struct StartView: View {
     @EnvironmentObject private var manager: WorkoutManager
+    @EnvironmentObject private var model: WatchModel
     @AppStorage("announceKm") private var announceKm = true
     @State private var showDiagnostics = false
 
@@ -30,6 +31,16 @@ struct StartView: View {
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.warmColor)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("welcomeBack")
+                }
+
+                // J4: soft, from the watch's own last run, so it works without the phone; the run can still start.
+                TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                    if let rest = RestRule.line(lastRun: model.lastSessionDate, now: timeline.date) {
+                        Label(rest, systemImage: "moon.zzz")
+                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("restLine")
+                    }
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -66,7 +77,7 @@ struct StartView: View {
             .padding(.horizontal, 4)
         }
         .sheet(isPresented: $showDiagnostics) {
-            NavigationStack { WatchDiagnosticsView() }
+            NavigationStack { WatchDiagnosticsView() }.runEndedNotice()
         }
     }
 }
