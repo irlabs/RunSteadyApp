@@ -176,9 +176,13 @@ struct ClaudeCoach: Coach {
             + "is the default. Don't push either way."
     }
 
-    /// T10: "week 3 of 10, the Stretch (this week's step)", or the runner's own schedule.
+    /// T10: "week 3 of 10, the Stretch (this week's step)", or the runner's own schedule (T14: with the plan
+    /// session it ran as much as).
     private func todaysSession(_ record: SessionRecord) -> String {
-        guard let stage = record.stageIndex, let role = record.role else { return "the runner's own schedule" }
+        guard let stage = record.stageIndex, let role = record.role else {
+            guard let position = record.ownPosition else { return "the runner's own schedule (easier than week 1)" }
+            return "the runner's own schedule, which ran as much as \(PlanFacts.describe(stage: position.stage, role: position.session.role))"
+        }
         return PlanFacts.describe(stage: stage, role: role)
     }
 
@@ -224,7 +228,8 @@ struct ClaudeCoach: Coach {
             let held = suggestion.keepsOwn(plan, hasOpenInjury: context.hasOpenInjury)
                 ? " It's no harder than the plan's \(nextSession(suggestion)), which suits while something is sore, so "
                     + "the app keeps it." : ""
-            return "Next session: the runner's own schedule, \(plan.schedule.summary).\(held) The app shows it with "
+            let counts = ProgressionPlan.position(of: plan.schedule).map { " (about \($0.title) on the plan)" } ?? ""
+            return "Next session: the runner's own schedule, \(plan.schedule.summary)\(counts).\(held) The app shows it with "
                 + "an OK button. \(only)"
         case .confirm(let plan):
             let optional = context.suggestion.whenIgnored.optionalEasy != nil && ActivePlan(context.suggestion.whenIgnored) == plan

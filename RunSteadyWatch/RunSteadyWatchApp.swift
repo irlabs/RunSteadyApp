@@ -61,14 +61,16 @@ final class WatchModel: ObservableObject {
             let stage = min(max(0, defaults.integer(forKey: "demoStage")), ProgressionPlan.lastStage)
             let slot = min(max(1, defaults.integer(forKey: "demoSession")), ProgressionPlan.sessionsPerStage)
             stored.plan = ActivePlan(Suggestion(stageIndex: stage, sessionInStage: slot, decision: .proceed, reason: ""))
-            // -demoOptional YES: this week's step ran yesterday, so the Easy is optional (T3).
+            // -demoOptional YES: this week's step ran yesterday (with -demoGapDays <n>: n days ago), so the Easy is
+            // optional (T3), or dropped once its 3 days have passed.
             if defaults.bool(forKey: "demoOptional"), stored.plan.role == .easy {
                 let week = ProgressionPlan.weeks[stage]
-                let step = SessionOutcome(date: .now.addingTimeInterval(-86_400), stageIndex: stage,
-                                          sessionInStage: week.stepSlot, completedPlannedRounds: true, checkIn: nil,
-                                          schedule: week.step.schedule)
-                let easy = ProgressionRules.suggestion(history: [step], now: .now).optionalEasy
-                demoInfo = PlanInfo(decidedAt: .now, decision: .proceed, zones: nil, optionalEasy: easy)
+                let ago = defaults.object(forKey: "demoGapDays") != nil ? defaults.integer(forKey: "demoGapDays") : 1
+                let ranAt = Date.now.addingTimeInterval(-Double(ago) * 86_400)
+                let step = SessionOutcome(date: ranAt, stageIndex: stage, sessionInStage: week.stepSlot,
+                                          completedPlannedRounds: true, checkIn: nil, schedule: week.step.schedule)
+                let easy = ProgressionRules.suggestion(history: [step], now: ranAt.addingTimeInterval(3600)).optionalEasy
+                demoInfo = PlanInfo(decidedAt: ranAt, decision: .proceed, zones: nil, optionalEasy: easy)
             }
             // -demoMix YES: a short manual mix with an exercise block (M10).
             if defaults.bool(forKey: "demoMix") {
@@ -93,7 +95,8 @@ final class WatchModel: ObservableObject {
         Connectivity.shared.plans.handler = { [weak self] received in
             guard let self, !self.isDemo else { return }
             // T4: the phone (with the check-ins) replaces a session the watch picked itself.
-            if let picked = self.picked, picked != received.plan, (received.info?.decidedAt ?? .distantPast) >= (self.lastRunEnd ?? .now) {
+            if let picked = self.picked, WatchPlanSource.replacesPick(picked, with: received.plan, decidedAt: received.info?.decidedAt,
+                                                                      lastRunEnd: self.lastRunEnd) {
                 Diag.log("Plan", "Updated from iPhone: \(picked.title) → \(received.plan.title)")
                 self.updatedFromPhone = true
             }
@@ -124,7 +127,7 @@ final class WatchModel: ObservableObject {
         var welcomeBack: GapAdjustment?
         var easy: OptionalEasy?
         var why: String
-        if !base.isManual, let lastEnd = lastRunEnd, (info?.decidedAt ?? .distantPast) < lastEnd {
+        if WatchPlanSource.watchDecides(plan: base, lastRunEnd: lastRunEnd, phoneDecidedAt: info?.decidedAt) {
             // T4: the watch ran after the phone last decided: the same rules over the watch's own runs (no
             // check-ins: completed = went well). The phone's plan wins again once it decides.
             let suggestion = ownSuggestion(now: now).whenIgnored

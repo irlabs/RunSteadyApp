@@ -55,14 +55,15 @@ private func suggest(_ history: [SessionOutcome], at days: Double, injury: Bool 
         #expect(suggest(h, at: 5.5, injury: true).role == .easy)
     }
 
-    @Test func aManualRunAboveThePlanIsHeldToo() {
+    @Test func ownRunsCatchingUpAreHeldToo() {
+        // T14: two own runs of week 4's Stretch at week 2's Easy catch up to week 3's Stretch (one week further).
         let above = ProgressionPlan.weeks[3].step.schedule
-        let h = [outcome(0, stage: 1, session: 1), outcome(2, stage: nil, schedule: above)]
-        #expect(suggest(h, at: 3).decision == .advanceFromManual)
-        let held = suggest(h, at: 3, injury: true)
+        let h = [outcome(0, stage: 1, session: 1), outcome(2, stage: nil, schedule: above), outcome(4, stage: nil, schedule: above)]
+        #expect(suggest(h, at: 5).decision == .advanceFromManual)
+        let held = suggest(h, at: 5, injury: true)
         #expect(held.decision == .holdForInjury)
         #expect(held.stageIndex == 1)
-        #expect(held.sessionInStage == 2)
+        #expect(held.sessionInStage == 3)
     }
 
     @Test func itNeverLoosensThePlan() {
@@ -159,7 +160,7 @@ private func suggest(_ history: [SessionOutcome], at days: Double, injury: Bool 
 
     @Test func withAnOpenNoteAnEasierScheduleOfTheirOwnStays() {
         let held = Suggestion(stageIndex: 5, sessionInStage: 3, decision: .holdForInjury, reason: "")
-        // 3 × 8 / 1:30 sits at week 4, below week 6.
+        // 3 × 8 / 1:30 is week 5's Settle, below week 6's Easy.
         #expect(NextChoice.after(held, plan: own, hasOpenInjury: true) == .confirm(own))
         // A harder own schedule is offered the easier session.
         let hard = ActivePlan(schedule: ProgressionPlan.weeks[7].step.schedule)

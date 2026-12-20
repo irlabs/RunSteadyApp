@@ -202,7 +202,7 @@ struct TodayView: View {
                     Chip(text: role.title, symbol: role.symbol, color: role.color)
                 }
             }
-            Text(plan.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(plan.countsAsTitle).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             ScheduleSummary(schedule: plan.schedule)
             if let easy = optionalEasy { optionalEasyRow(easy) }
             HStack(spacing: 10) {
@@ -526,7 +526,7 @@ struct NextSessionConfirmCard: View {
                     Chip(text: "Plan", symbol: "sparkles", color: .brand)
                 }
             }
-            Text(plan.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(plan.countsAsTitle).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             Text(plan.schedule.summary).font(.headline)
             SegmentTimeline(schedule: plan.schedule, height: 14)
             Button("OK", action: onOK)

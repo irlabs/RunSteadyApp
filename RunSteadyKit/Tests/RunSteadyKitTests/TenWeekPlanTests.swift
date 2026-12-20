@@ -310,10 +310,11 @@ private func complaint(_ score: Int) -> CheckIn { CheckIn(feeling: .okay, comfor
 
     @Test func recordsAreReplacedOnTheNewPlan() throws {
         // Old week 1 (8 × 1 / 2) is week 1's Settle; old week 3 (5 × 3 / 2) is week 4's Easy, but never an Easy:
-        // the Settle of its level.
+        // the furthest session it covers (T14).
         for (schedule, stage, expected) in [(old(run: 60, rounds: 8), 0, Position(stage: 0, slot: 1)),
                                             (old(run: 120, rounds: 6), 1, Position(stage: 1, slot: 1)),
-                                            (old(run: 180, rounds: 5), 2, Position(stage: 1, slot: 1)), // 15 min running: week 2
+                                            (old(run: 180, rounds: 5), 2, Position(stage: 2, slot: 1)), // 15 min of 3s: week 3's Settle
+                                            (old(run: 480, walk: 90, rounds: 3), 5, Position(stage: 4, slot: 1)), // T14: not week 4
                                             (old(run: 1800, walk: 0, rounds: 1), 7, Position(stage: 9, slot: 3))] {
             let record = SessionRecord(startedAt: monday, schedule: schedule, stageIndex: 0, sessionInStage: 1,
                                        segments: [], distanceMeters: 0, averageHeartRate: nil)

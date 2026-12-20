@@ -206,6 +206,17 @@ final class WatchDemoUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
     }
 
+    /// T12: the Stretch 4 days ago and no run since: the optional Easy dropped, next week's Settle is next (the watch
+    /// on its own, no welcome back for this short gap).
+    func testOptionalEasyDropsAfterThreeDays() {
+        launch(["demoStage": "2", "demoSession": "3", "demoOptional": "YES", "demoGapDays": "4"])
+        XCTAssertTrue(app.staticTexts["Week 4 · Settle"].waitForExistence(timeout: 15))
+        XCTAssertNotEqual(app.staticTexts["roleLine"].label, "Easy · optional")
+        XCTAssertFalse(app.staticTexts["welcomeBack"].exists)
+        XCTAssertTrue(app.buttons["startButton"].exists)
+        Thread.sleep(forTimeInterval: 2.5)
+    }
+
     /// T13: week 6's test, 15 minutes non-stop: no walk prompts, straight to the cool-down; run whole, the
     /// watch moves on to the optional Easy by itself.
     func testWeekSixTest() {

@@ -169,6 +169,9 @@ public struct Schedule: Hashable, Sendable {
     /// More than one block: a mix or an exercise block.
     public var isMixed: Bool { blocks.count > 1 }
 
+    /// Target of each planned run, in order.
+    public var runTargets: [Int] { intervalSegments.filter { $0.kind == .run }.map(\.target) }
+
     /// The longest planned run.
     public var longestRun: Int { runWalkBlocks.filter { $0.rounds > 0 }.map(\.run).max() ?? 0 }
 

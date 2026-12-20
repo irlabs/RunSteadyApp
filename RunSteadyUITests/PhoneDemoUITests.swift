@@ -340,6 +340,127 @@ final class PhoneDemoUITests: XCTestCase {
         pause(2.5)
     }
 
+    /// T12: the week-6 test "not yet" (whole: no, corrected over the watch's yes): an Easy first, then the test again.
+    func testTestNotYet() {
+        app.terminate()
+        app.launchArguments = ["-demoSeed", "YES", "-demoTest", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["checkInButton"].waitForExistence(timeout: 15))
+        app.buttons["checkInButton"].tap()
+        let notYet = app.buttons["whole-no"]
+        XCTAssertTrue(notYet.waitForExistence(timeout: 5))
+        pause(1.5)
+        notYet.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == 'Not quite'")).firstMatch.waitForExistence(timeout: 3))
+        let talk = app.buttons["talk-outOfBreath"]
+        XCTAssertTrue(talk.waitForExistence(timeout: 3))
+        pause(1)
+        talk.tap()
+        XCTAssertTrue(app.buttons["complaint-none"].waitForExistence(timeout: 3))
+        app.buttons["complaint-none"].tap()
+        skipReasons()
+        let use = app.buttons["useSuggestionButton"]
+        XCTAssertTrue(use.waitForExistence(timeout: 45))
+        XCTAssertTrue(app.otherElements["pinnedSuggestion"].staticTexts["Week 6 · Easy"].exists)
+        pause(2.5)
+        use.tap()
+        // Today: the Easy, optional, then the test again; no benchmark for a test not passed.
+        XCTAssertTrue(app.staticTexts["Week 6 · Easy"].waitForExistence(timeout: 5))
+        let line = app.staticTexts["optionalEasyLine"]
+        XCTAssertTrue(line.exists)
+        XCTAssertTrue(line.label.hasSuffix("after that it's the Test again."), line.label)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Week 6 test · '")).firstMatch.exists)
+        pause(2)
+    }
+
+    /// T12 / T6: complaints of 4 after an Easy: that Easy again, not optional (the demo's latest run is week 2's Easy).
+    func testComplaintFourRepeatsTheEasy() {
+        checkIn(complaint: 4, value: "4, Noticeable", answer: "😐 4 · Noticeable")
+        // The Easy is already the plan: an OK.
+        let ok = app.buttons["confirmNextButton"]
+        XCTAssertTrue(ok.waitForExistence(timeout: 45))
+        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Easy"].exists)
+        pause(2.5)
+        ok.tap()
+        XCTAssertTrue(app.staticTexts["Week 2 · Easy"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["optionalEasyLine"].exists)
+        pause(2)
+    }
+
+    /// T12 / T6: complaints of 5–6 after an Easy: the Easy of one week earlier.
+    func testComplaintFiveIsTheEasyOfTheWeekBefore() {
+        checkIn(complaint: 5, value: "5, Holds me back", answer: "😕 5 · Holds me back")
+        acceptPinned("Week 1 · Easy")
+        XCTAssertTrue(app.staticTexts["Week 1"].exists)
+        XCTAssertFalse(app.staticTexts["optionalEasyLine"].exists)
+        pause(2)
+    }
+
+    /// T12 / T6: complaints of 7 or more: back to week 1. Week 1's Settle has week 2's Easy's intervals (8 × 1 / 2),
+    /// so it is applied without asking and the check-in ends with an OK.
+    func testComplaintSevenIsBackToWeekOne() {
+        checkIn(complaint: 7, value: "7, A lot", answer: "😣 7 · A lot")
+        let ok = app.buttons["confirmNextButton"]
+        XCTAssertTrue(ok.waitForExistence(timeout: 45))
+        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 1 · Settle"].exists)
+        XCTAssertFalse(app.buttons["useSuggestionButton"].exists)
+        pause(2.5)
+        ok.tap()
+        XCTAssertTrue(app.staticTexts["Week 1 · Settle"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Week 1"].exists)
+        pause(2)
+    }
+
+    /// The check-in of the demo's latest run with complaints of `score`, set on the slider, up to the next session.
+    private func checkIn(complaint score: Int, value: String, answer: String) {
+        XCTAssertTrue(app.buttons["checkInButton"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Week 2 · Easy"].exists)
+        app.buttons["checkInButton"].tap()
+        let effort = app.descendants(matching: .any).matching(identifier: "effortSlider").firstMatch
+        XCTAssertTrue(effort.waitForExistence(timeout: 5))
+        effort.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: effort.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(app.buttons["effortDone"].waitForExistence(timeout: 3))
+        app.buttons["effortDone"].tap()
+        XCTAssertTrue(app.buttons["comfort-yes"].waitForExistence(timeout: 3))
+        app.buttons["comfort-yes"].tap()
+        let complaints = app.descendants(matching: .any).matching(identifier: "complaintSlider").firstMatch
+        XCTAssertTrue(complaints.waitForExistence(timeout: 5))
+        pause(1)
+        // The track maps x − thumb/2 over width − thumb (thumb 28 pt) onto 1–10.
+        let width = complaints.frame.width
+        let dx = (14 + CGFloat(score - 1) / 9 * (width - 28)) / width
+        complaints.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: complaints.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssertEqual(complaints.value as? String, value)
+        pause(1.2)
+        app.buttons["complaintDone"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", answer)).firstMatch.waitForExistence(timeout: 3))
+        skipReasons()
+    }
+
+    /// Up to two "what happened?" questions, skipped.
+    private func skipReasons() {
+        for _ in 0..<2 {
+            pause(1.2)
+            let skip = app.buttons["reason-skip"]
+            guard skip.exists else { break }
+            skip.tap()
+        }
+    }
+
+    /// The check-in proposes `title` (Use this / Keep mine); using it makes it the next session on Today.
+    private func acceptPinned(_ title: String) {
+        let use = app.buttons["useSuggestionButton"]
+        XCTAssertTrue(use.waitForExistence(timeout: 45))
+        XCTAssertTrue(app.otherElements["pinnedSuggestion"].staticTexts[title].exists)
+        pause(2.5)
+        use.tap()
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
+    }
+
     /// G4: tapping the check-in notification opens the run's summary full screen (here via -demoOpenRun).
     func testRunSummaryFromNotification() {
         app.terminate()

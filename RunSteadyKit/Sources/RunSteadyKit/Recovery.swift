@@ -158,10 +158,11 @@ public enum NextChoice: Hashable, Sendable {
 }
 
 extension Suggestion {
-    /// J3 (2): with an open injury note, a schedule of the runner's own at or below the proposed week stays,
-    /// rather than offering them something harder.
+    /// J3 (2): with an open injury note, a schedule of the runner's own at or before the proposed session on the
+    /// plan (`ProgressionPlan.position(of:)`, T14) stays, rather than offering them something harder.
     public func keepsOwn(_ plan: ActivePlan, hasOpenInjury: Bool) -> Bool {
         guard hasOpenInjury, plan.isManual else { return false }
-        return (ProgressionPlan.level(of: plan.schedule) ?? -1) <= stageIndex
+        guard let own = ProgressionPlan.position(of: plan.schedule) else { return true }
+        return ProgressionPlan.order(own) <= ProgressionPlan.order(Position(stage: stageIndex, slot: sessionInStage))
     }
 }

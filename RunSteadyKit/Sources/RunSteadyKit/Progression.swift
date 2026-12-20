@@ -62,16 +62,26 @@ public struct Stage: Hashable, Sendable {
 
     public func slot(of role: SessionRole) -> Int? { sessions.firstIndex { $0.role == role }.map { $0 + 1 } }
 
-    /// The week's step: its Stretch, or week 6's test. `level(of:)` and the half step measure against it.
+    /// The week's step: its Stretch, or week 6's test. The half step measures against it.
     public var step: PlanSession { sessions.first { $0.role == .stretch || $0.role == .test } ?? sessions[0] }
     public var stepSlot: Int { slot(of: step.role) ?? 1 }
     public var easySlot: Int { slot(of: .easy) ?? sessions.count }
 }
 
 /// A place on the plan: week (0-based) and session slot (1-based).
-struct Position: Hashable, Sendable {
-    var stage: Int
-    var slot: Int
+public struct Position: Hashable, Sendable {
+    public var stage: Int
+    public var slot: Int
+
+    public init(stage: Int, slot: Int) {
+        self.stage = stage
+        self.slot = slot
+    }
+
+    public var session: PlanSession { ProgressionPlan.session(stage: stage, slot: slot) }
+
+    /// "Week 5 · Settle"
+    public var title: String { "Week \(stage + 1) · \(session.role.title)" }
 }
 
 /// The default 10-week plan to 30 minutes non-stop (≈ 5K at an easy pace), Phase T. Minutes; warm-up and
@@ -121,37 +131,49 @@ public enum ProgressionPlan {
         return session(stage: stage, slot: slot ?? 1).role
     }
 
-    /// Which plan week a schedule matches, or nil when it is easier than week 1. Judged against each week's
-    /// step (Stretch or test) on total running time over the run-walk blocks and on the longest run (M4);
-    /// exercise blocks never count. A week's bar is the highest one so far (week 6's test runs less in total
-    /// than week 5's Stretch), so weeks can share a bar (3-min runs in weeks 2 and 3): within such a tie the
-    /// week nearest the other measure counts. When the two measures agree on a week, that week; else the run
-    /// length weighs more: the midpoint of the two, rounded toward the run-length week. 30 minutes non-stop is
-    /// week 10.
-    public static func level(of schedule: Schedule) -> Int? {
-        // Running non-stop for as long as the goal run is the goal (it runs less in total than week 10's Stretch).
-        if schedule.isNonStop, schedule.longestRun >= weeks[lastStage].sessions[2].schedule.longestRun { return lastStage }
-        var totals: [Int] = [], longest: [Int] = []
-        for week in weeks {
-            totals.append(max(totals.last ?? 0, week.step.schedule.totalRunSeconds))
-            longest.append(max(longest.last ?? 0, week.step.schedule.longestRun))
+    // MARK: Own schedules on the plan (T14)
+
+    /// Where a schedule of the runner's own sits on the plan: an exact copy of a plan session (not an Easy) is that
+    /// session; else the furthest Settle, Stretch, test or goal run it matches or beats on both total running and
+    /// longest run (walks ignored, exercise never counts). The ladder isn't monotonic (week 6's test runs 15 min in
+    /// total, week 3's Settle less than week 2's Stretch), so the furthest one covered, not every step up to it.
+    /// An Easy never counts. nil below week 1's Settle.
+    public static func position(of schedule: Schedule) -> Position? {
+        exactCopy(of: schedule) ?? furthest(total: schedule.totalRunSeconds, longest: schedule.longestRun)
+    }
+
+    /// What an own run scored, on what was run (T14): `runs` are the seconds of every run, extra rounds included,
+    /// shortened or skipped runs at what was done. An exact copy run as planned is that session, unless the run
+    /// went further than planned; then the furthest of the two.
+    /// - Parameter upTo: the last week (0-based) it may score.
+    public static func position(of schedule: Schedule, ran runs: [Int], upTo limit: Int = lastStage) -> Position? {
+        let total = runs.reduce(0, +), longest = runs.max() ?? 0
+        let covered = furthest(total: total, longest: longest, upTo: limit)
+        let planned = schedule.runTargets
+        guard let exact = exactCopy(of: schedule), exact.stage <= limit, runs.count >= planned.count,
+              zip(runs, planned).allSatisfy({ $0 >= $1 }) else { return covered }
+        guard total > schedule.totalRunSeconds || longest > schedule.longestRun, let covered else { return exact }
+        return order(covered) > order(exact) ? covered : exact
+    }
+
+    /// The plan session (not an Easy) with exactly these intervals.
+    private static func exactCopy(of schedule: Schedule) -> Position? {
+        scored.first { session($0).schedule.blocks == schedule.blocks }
+    }
+
+    /// The furthest Settle, Stretch, test or goal run, up to week `limit`, with no more total running and no
+    /// longer run than these.
+    private static func furthest(total: Int, longest: Int, upTo limit: Int = lastStage) -> Position? {
+        scored.last {
+            let planned = session($0).schedule
+            return $0.stage <= limit && planned.totalRunSeconds <= total && planned.longestRun <= longest
         }
-        func range(_ bars: [Int], _ value: Int) -> ClosedRange<Int>? {
-            guard let last = bars.lastIndex(where: { $0 <= value }) else { return nil }
-            return (bars.firstIndex(of: bars[last]) ?? last)...last
-        }
-        guard let byTotal = range(totals, schedule.totalRunSeconds), let byBlock = range(longest, schedule.longestRun)
-        else {
-            // Below week 1 on one measure: only a level when the other is past week 1 (midpoint with −1).
-            let other = range(totals, schedule.totalRunSeconds)?.upperBound ?? range(longest, schedule.longestRun)?.upperBound
-            guard let other else { return nil }
-            let level = Int((Double(other - 1) / 2).rounded(.down))
-            return level >= 0 ? level : nil
-        }
-        if byTotal.overlaps(byBlock) { return min(byTotal.upperBound, byBlock.upperBound) }
-        let total = byTotal.upperBound < byBlock.lowerBound ? byTotal.upperBound : byTotal.lowerBound
-        let block = byBlock.lowerBound > total ? byBlock.lowerBound : byBlock.upperBound
-        return Int((Double(total + block) / 2).rounded(block >= total ? .up : .down))
+    }
+
+    /// Every session an own run can score as, in plan order: never an Easy.
+    private static let scored: [Position] = weeks.indices.flatMap { stage in
+        weeks[stage].sessions.indices.filter { weeks[stage].sessions[$0].role != .easy }
+            .map { Position(stage: stage, slot: $0 + 1) }
     }
 
     /// How many runs of a session must reach a length to count (early step-up): half of them, rounded up,
@@ -182,7 +204,7 @@ public enum ProgressionPlan {
 
     // MARK: Order
 
-    static func order(_ position: Position) -> Int { position.stage * sessionsPerStage + position.slot - 1 }
+    public static func order(_ position: Position) -> Int { position.stage * sessionsPerStage + position.slot - 1 }
 
     /// What follows week `stage`'s Easy: next week's first session, or in week 10 the goal run.
     static func afterEasy(_ stage: Int) -> Position {
@@ -216,16 +238,12 @@ public enum ProgressionPlan {
 
     // MARK: Migration (T5)
 
-    /// The place on the 10-week plan of a session from the 8-week plan: the session with the same intervals,
-    /// else the Settle of the week it matches (`level(of:)`), at least week 1. Never an Easy: old weeks ran the
-    /// same session three times, and three Easies in a row would read as step-ups kept off (T7).
+    /// The place on the 10-week plan of a session from the 8-week plan: where it sits as an own schedule would
+    /// (`position(of:)`: the session with the same intervals, else the furthest it covers), at least week 1's
+    /// Settle. Never an Easy: old weeks ran the same session three times, and three Easies in a row would read as
+    /// step-ups kept off (T7). Records are decoded, and so placed, each time they are read.
     static func migrate(schedule: Schedule, stage: Int) -> Position {
-        for (index, week) in weeks.enumerated() {
-            if let slot = week.sessions.firstIndex(where: { $0.role != .easy && $0.schedule.blocks == schedule.blocks }) {
-                return Position(stage: index, slot: slot + 1)
-            }
-        }
-        return Position(stage: level(of: schedule) ?? 0, slot: 1)
+        position(of: schedule) ?? Position(stage: 0, slot: 1)
     }
 
     // MARK: Building the table
@@ -301,10 +319,13 @@ public struct SessionOutcome: Hashable, Sendable {
     public var runs: [Int]
     /// T13: the watch saw the run block finish without a pause, skip or early end. nil when unknown.
     public var ranWhole: Bool?
+    /// T14: actual seconds of every run, extra rounds included. Scores an own run on what was run. nil when
+    /// unknown: the planned runs then, when they were all run.
+    public var allRuns: [Int]?
 
     public init(date: Date, stageIndex: Int?, sessionInStage: Int? = nil, completedPlannedRounds: Bool,
                 checkIn: CheckIn?, deviations: Set<Deviation.Kind> = [], schedule: Schedule? = nil, runs: [Int] = [],
-                ranWhole: Bool? = nil) {
+                ranWhole: Bool? = nil, allRuns: [Int]? = nil) {
         self.date = date
         self.stageIndex = stageIndex
         self.sessionInStage = sessionInStage
@@ -314,16 +335,17 @@ public struct SessionOutcome: Hashable, Sendable {
         self.schedule = schedule
         self.runs = runs
         self.ranWhole = ranWhole
+        self.allRuns = allRuns
     }
 
     public init(_ record: SessionRecord, checkIn: CheckIn?) {
         let planned = record.schedule.rounds
-        let runs = record.schedule.mergingClosingWalk(record.segments)
-            .filter { $0.kind == .run && $0.round <= planned }.map(\.actual)
+        let all = record.schedule.mergingClosingWalk(record.segments).filter { $0.kind == .run }
         self.init(date: record.startedAt, stageIndex: record.stageIndex, sessionInStage: record.sessionInStage,
                   completedPlannedRounds: record.completedPlannedRounds, checkIn: checkIn,
-                  deviations: Set(RunAnalysis.deviations(in: record).map(\.kind)), schedule: record.schedule, runs: runs,
-                  ranWhole: record.ranWhole)
+                  deviations: Set(RunAnalysis.deviations(in: record).map(\.kind)), schedule: record.schedule,
+                  runs: all.filter { $0.round <= planned }.map(\.actual), ranWhole: record.ranWhole,
+                  allRuns: all.map(\.actual))
     }
 
     /// The role of the session that ran; nil for a manual run.
@@ -347,12 +369,35 @@ public struct SessionOutcome: Hashable, Sendable {
         runs.filter { $0 >= length }.count >= ProgressionPlan.blocksNeeded(rounds: max(runs.count, schedule?.rounds ?? 1))
     }
 
-    /// A manual run that went well enough to count on the plan: checked in, completed, comfortable, not tough,
-    /// no complaints. Its plan week, if it has one.
-    var manualLevelEarned: Int? {
-        guard stageIndex == nil, completedPlannedRounds, let checkIn, checkIn.feeling != .tough,
-              checkIn.comfortable, checkIn.complaintScore <= Complaint.goOn, let schedule else { return nil }
-        return ProgressionPlan.level(of: schedule)
+    // MARK: Own runs (T14)
+
+    /// What was run: every run's seconds, extra rounds included.
+    var ran: [Int] { allRuns ?? (completedPlannedRounds ? schedule?.runTargets ?? runs : runs) }
+
+    /// An own run good enough to count on the plan: checked in, comfortable, not Tough, complaints 2 or less.
+    /// Shortened ones count too, at what was run.
+    var isGoodOwnRun: Bool {
+        guard stageIndex == nil, schedule != nil, let checkIn else { return false }
+        return checkIn.feeling != .tough && checkIn.comfortable && checkIn.complaintScore <= Complaint.goOn
+    }
+
+    /// The plan session a good own run scored, on what was run, up to week `limit`.
+    func ownPosition(upTo limit: Int) -> Position? {
+        guard isGoodOwnRun, let schedule else { return nil }
+        return ProgressionPlan.position(of: schedule, ran: ran, upTo: limit)
+    }
+
+    /// What was run matches or beats `planned` on both total running and longest run.
+    func covers(_ planned: Schedule) -> Bool {
+        ran.reduce(0, +) >= planned.totalRunSeconds && (ran.max() ?? 0) >= planned.longestRun
+    }
+
+    /// The own run as a run of the session it counts as: done, and run whole.
+    var countedAsPlanned: SessionOutcome {
+        var counted = self
+        counted.completedPlannedRounds = true
+        counted.ranWhole = true
+        return counted
     }
 
     /// The tapped reason for a deviation, or nil when it wasn't answered.
@@ -538,6 +583,8 @@ public enum ProgressionRules {
         var weekSessions: [(outcome: SessionOutcome, stage: Int)] = []
         // Step-ups to the next week the runner kept off ("Keep mine"), in a row, and for which week (T7).
         var declined = (week: -1, count: 0)
+        // Good own runs so far, for catching up (T14).
+        var ownRuns: [SessionOutcome] = []
 
         func set(_ position: Position, _ newDecision: Decision, _ newReason: String, stepUp: Bool = false, from: Position? = nil) {
             stepUpFrom = stepUp ? from : nil
@@ -678,22 +725,36 @@ public enum ProgressionRules {
                     set(pos, .repeatSession, "Some complaints (3 out of 10): the same session again until it feels fine.")
                 }
             } else if isManual {
-                // Below the plan: ignored. At its level: the plan's Settle, Stretch or Easy, run instead (M8b);
-                // never a test or a recovery Easy. Above: one week up.
-                guard let level = outcome.manualLevelEarned, level >= pos.stage else { continue }
-                if level == pos.stage, started {
-                    let role = ProgressionPlan.session(pos).role
-                    guard role == .settle || role == .stretch || role == .easy, !recovery else { continue }
-                    weekSessions.append((outcome, pos.stage))
-                    progress(outcome, at: pos, role: role, previous: previous)
-                    continue
+                // T14: a good own run scores a plan session on what was run. Beyond the current session: that
+                // session, at most one week further, once 2 of the last 3 good own runs reach it (and rested).
+                // Covering the current session: run instead of it (never a recovery Easy). Below: ignored.
+                guard outcome.isGoodOwnRun else { continue }
+                ownRuns.append(outcome)
+                let limit = min(pos.stage + 1, lastStage)
+                let scores = ownRuns.suffix(3).compactMap { $0.ownPosition(upTo: limit) }
+                    .sorted { ProgressionPlan.order($0) > ProgressionPlan.order($1) }
+                if let this = outcome.ownPosition(upTo: limit), scores.count >= 2,
+                   RestRule.isRested(previous: started ? previous : nil, next: outcome.date) {
+                    let reached = ProgressionPlan.order(this) <= ProgressionPlan.order(scores[1]) ? this : scores[1]
+                    if ProgressionPlan.order(reached) > ProgressionPlan.order(pos) {
+                        let from = pos
+                        started = true
+                        (retry, recovery, easyFrom) = (nil, false, nil)
+                        weekSessions.append((outcome, reached.stage))
+                        progress(outcome.countedAsPlanned, at: reached, role: reached.session.role, previous: nil)
+                        let why = "Your own runs reached \(reached.title), so the plan catches up. "
+                        if decision == .proceed || decision == .advance {
+                            set(pos, .advanceFromManual, why + reason, stepUp: true, from: from)
+                        } else {
+                            reason = why + reason
+                        }
+                        continue
+                    }
                 }
-                guard level > pos.stage, pos.stage < lastStage, !started || rested(outcome, after: previous) else { continue }
+                guard !recovery, outcome.covers(ProgressionPlan.session(pos).schedule) else { continue }
                 started = true
-                (retry, recovery, easyFrom) = (nil, false, nil)
-                set(Position(stage: pos.stage + 1, slot: 1), .advanceFromManual,
-                    "Your own \(outcome.schedule?.summary ?? "schedule") went well, so the plan moves up a week. "
-                        + "Step by step, until it meets the level you ran.", stepUp: true, from: pos)
+                weekSessions.append((outcome, pos.stage))
+                progress(outcome.countedAsPlanned, at: pos, role: ProgressionPlan.session(pos).role, previous: previous)
             } else {
                 progress(outcome, at: pos, role: outcome.role ?? .settle, previous: previous)
             }
@@ -784,6 +845,16 @@ public enum ProgressionRules {
     }
 }
 
+extension SessionRecord {
+    /// T14: what an own run scored on the plan, on what was run (extra rounds included); nil for a planned run or
+    /// below week 1. Whether it counted is the fold's call (good runs only, 2 of 3 to catch up).
+    public var ownPosition: Position? {
+        guard stageIndex == nil else { return nil }
+        let runs = schedule.mergingClosingWalk(segments).filter { $0.kind == .run }.map(\.actual)
+        return ProgressionPlan.position(of: schedule, ran: runs)
+    }
+}
+
 /// The schedule the watch will run next. `stageIndex == nil` means a manual schedule,
 /// which always wins over the automatic progression.
 public struct ActivePlan: Codable, Hashable, Sendable {
@@ -829,6 +900,12 @@ public struct ActivePlan: Codable, Hashable, Sendable {
     public var title: String {
         guard let stageIndex, let role else { return "My schedule" }
         return "Week \(stageIndex + 1) · \(role.title)"
+    }
+
+    /// T14: Today's title. An own schedule with what it counts as on the plan: "My schedule ≈ Week 5 · Settle".
+    public var countsAsTitle: String {
+        guard isManual, let position = ProgressionPlan.position(of: schedule) else { return title }
+        return "\(title) ≈ \(position.title)"
     }
 
     public static let initial = ActivePlan(ProgressionRules.suggestion(history: [], now: .now))

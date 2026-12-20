@@ -48,6 +48,24 @@ public struct PlanReceipt: Codable, Hashable, Sendable {
     }
 }
 
+/// T4: whose plan the watch runs next: the phone's, or its own fold over its own runs.
+public enum WatchPlanSource {
+    /// The watch ran after the phone last decided: it folds its own runs with the same rules (no check-ins). The
+    /// phone's plan wins again once the phone decides after the watch's last run. A manual schedule always stays.
+    public static func watchDecides(plan: ActivePlan, lastRunEnd: Date?, phoneDecidedAt: Date?) -> Bool {
+        guard !plan.isManual, let lastRunEnd else { return false }
+        return (phoneDecidedAt ?? .distantPast) < lastRunEnd
+    }
+
+    /// A plan from the phone replaces another session the watch picked itself ("Updated from iPhone") when the
+    /// phone decided at or after the watch's last run.
+    public static func replacesPick(_ picked: ActivePlan?, with received: ActivePlan, decidedAt: Date?,
+                                    lastRunEnd: Date?, now: Date = .now) -> Bool {
+        guard let picked, picked != received else { return false }
+        return (decidedAt ?? .distantPast) >= (lastRunEnd ?? now)
+    }
+}
+
 /// What Today says about the next session on the watch (G9).
 public enum WatchPlanStatus: Equatable, Sendable {
     /// The watch hasn't reported a plan (an older watch build, or never opened): claim nothing.

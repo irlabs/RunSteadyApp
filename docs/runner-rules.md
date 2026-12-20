@@ -6,7 +6,7 @@ Catalogue of the lasting changes a runner may want to make to their plan, as bui
 
 - The runner asks in their own words. The model only translates the request into one of the building blocks below, with its parameters. It never writes sessions.
 - Nothing applies without a tap: a card "Use from now on / Just this time", then Steady confirms. The Plan tab lists the active rules with Remove.
-- Code applies the blocks after the progression rules pick the session. `level(of:)` judges the session before the change, so a rule never moves the runner's week. CI4 checks the result; a combination that fails CI4 falls back to the plan's own session.
+- Code applies the blocks after the progression rules pick the session. `position(of:)` judges the session before the change, so a rule never moves the runner's place on the plan. CI4 checks the result; a combination that fails CI4 falls back to the plan's own session.
 - Rules sync like the ST4 settings, so the watch applies them on its own.
 - A request no block covers: Steady says it can't change that yet and saves a "preference" note. Those notes show which block to add next.
 
@@ -56,7 +56,7 @@ Kinds of building block:
 | Runner says | Block | Notes |
 |---|---|---|
 | "I want continuous gradual progress" | **Plan shape: steady ramp** | Generated in code from the same start, goal and limits as CI6's lengths, with a small step every session instead of Settle-Stretch-Easy. |
-| "Shorter walks please" | **Maximum walk** | A step up: `level(of:)` must count it. |
+| "Shorter walks please" | **Maximum walk** | A step up: `position(of:)` must count it. |
 | "I can already run 10 minutes" | **Start level** | Planned in LAUNCH N3 (starting level, with a placement run on the watch, like Galloway's one-mile test but by time). This block lets the coach offer N3's "Find my level" later, e.g. to a returning runner. Runner's World starts at 4 × 5 min. |
 | "I want to run 4 times a week" | **Extra day** | The 44 h minimum allows about 3.5 runs a week, so a 4th day becomes a walk, strength or another sport, not a run. |
 | "I'm getting back into it" | **Returning runner** | Moves faster through the early weeks if history shows a previous level. One source: rebuild over about as many weeks as the break lasted. |
