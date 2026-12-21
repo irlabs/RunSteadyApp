@@ -38,4 +38,14 @@ import Testing
         let extra = Deviation(kind: .extraRounds, rounds: [6, 7], seconds: 300)
         #expect(CheckInQuestions.prompt(for: extra) == "You added 2 extra rounds. What made you go on?")
     }
+
+    /// T17: the complaint question names the open injury note.
+    @Test func complaintQuestionNamesTheOpenInjury() {
+        #expect(CheckInQuestions.complaints(openInjury: nil)
+            == "Any complaints? Pain, stiffness, tiredness: anything that holds you back.")
+        #expect(CheckInQuestions.complaints(openInjury: "Tendons sore.")
+            == "Any complaints? Last time: Tendons sore. How is that now?")
+        #expect(CheckInQuestions.complaints(openInjury: CoachNotes.injuryText(complaint: 3))
+            == "Any complaints? Last time: 3 out of 10. How is that now?")
+    }
 }

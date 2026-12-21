@@ -9,12 +9,13 @@ Superseded decisions and the full wording of these: TASKS-ARCHIVE.md. Phase 1d a
 **Coach and rules**
 - Code computes the facts, taps give the reasons, the coach (`claude-haiku-5-5`, default settings) asks and talks. Nothing changes the schedule from the model's reading of free text (typed check-in answers included); only taps or deterministic code. Why: the plan must stay predictable and safe.
 - One exception: injury notes the model extracts may make the plan more careful (an open note holds any step-up, early or regular, keeps a schedule of the runner's own that's no harder, and counts as pain for the coach: no schedule-editor tip; J3), never less. The extractor can open a note but never resolve one (that would loosen the plan); notes age out after ~3 weeks without a mention, or the runner deletes them in History.
+- The complaint question names the last mentioned open injury note and its slider answers it: 3+ = a mention, 2 or less = a good run, 3 good runs in a row close it. The coach never asks about notes, and an AI "it's over" for an injury counts as nothing (T17). A typed answer there never counts as "none": a moved slider is the score, else the check-in asks for it (T16).
 - Coach notes show in the check-in only, not on Today (reason not recorded).
 - Plan changes the rules propose (step back for long walks, early step-up, catching up) are offered on a card, never applied automatically; ignoring the card means the safe option (Stay steady / Keep mine). Why: the runner decides.
 - Rule state (early step-ups, last step-back, declined step-ups) is derived from session history in the fold; nothing extra is stored. Why: nothing to store or sync, old data stays valid.
 - Progress is judged on what was run, not on what was planned: pain-free extra rounds and longer runs count as progress (2 of the last 3 runs), complaints, shortened runs and long walks count against. The plan is the proposal, the result is the evidence. Own runs score onto a plan session (Settle, Stretch, test, goal), not a week; at most one week past the current session per step, when 2 of the last 3 good own runs reach it (T14). Good = checked in, so the watch alone never counts own runs.
-- Complaints count on any session, manual ones included (as the plan's Settle): the score table of Phase T (3 = same session, 4+ = an easier week's Easy, 7+ = week 1). Old `knee` answers map to 1/3/5 (T6).
-- The 10-week plan (Phase T): each week a Settle, a Stretch (week 6: the test) and an optional Easy (week 10: Stretch, Easy, Goal); the fold places every planned run where it ran and moves on by role. The taste (M8) is retired: the Stretch is the built-in taste; two kept-off step-ups offer a half step (T7). Day counts start to start with 4 h grace (`DayCount`).
+- Complaints count on any session, manual ones included (as the plan's Settle): the score table of Phase T (TASKS-ARCHIVE.md; 3 = same session, 4+ = an easier week's Easy, 7+ = week 1). Old `knee` answers map to 1/3/5 (T6).
+- The 10-week plan (Phase T, session table in TASKS-ARCHIVE.md): each week a Settle, a Stretch (week 6: the test) and an optional Easy (week 10: Stretch, Easy, Goal); the fold places every planned run where it ran and moves on by role. The taste (M8) is retired: the Stretch is the built-in taste; two kept-off step-ups offer a half step (T7). Day counts start to start with 4 h grace (`DayCount`).
 - Every check-in ends with a choice: OK when the next session doesn't change, else Use this / Keep mine (Try it / Stay steady). The check-in counts as finished at that choice, not when the answers are saved; closing with X after the answers keeps it open on Today (H9, H10). Every check-in proposes the rules' next session again, also one kept off before (a Keep mine holds until the next run), and Steady names the session the card shows (J3, `NextChoice`).
 - Rest: a run started less than 44 h after the previous run (any kind, start to start, `RestRule`) doesn't count toward stepping up (`.restFirst`); Today and the watch start screen show "Rest day • wait until …" until then (J4). Why: tendons need about 48 h; beginner plans space runs that way.
 - New decisions go to the watch as an older one (`Decision.wire`), since older watches drop the whole `PlanInfo` on an unknown value.
@@ -67,57 +68,6 @@ Goal: a session can mix interval groups (e.g. 2 × 5 min run / 2 min walk, then 
 ### Steps
 
 - [ ] M11. Verify: `swift test`, both `xcodebuild test` schemes, a device run with an exercise block. 2026-12-15: `swift test` (291) and both schemes pass (watch `testFullSession` once crashed inside XCTest’s automation support, "quarantined due to high logging volume", passed on rerun). 2026-12-19 rerun: `swift test` (291) and iOS scheme pass; watch `testFullSession` again failed once ("Lost connection to the application"), passed on rerun alone. **Open:** device run with an exercise block (+1 min, 30 s reminders, exercise in the Health workout and run summary) and a mix. Taste offer dropped from the device check (2026-12-19): T7 retired it.
-
-## Phase T: the 10-week plan, on phone and watch
-
-Goal: replace the 8-week plan (one session, three times a week) with a 10-week plan where each session has a job, and make phone and watch follow it, the watch also on its own. No AI coach input in this phase; the coach only gets the facts it needs not to contradict the plan. Discussed 2026-12-18, after comparing five Dutch beginner plans (Run2Day, Runner's World NL, De Hardloopwinkel, Isala/VSG): artifact "Beginner plans compared" (https://claude.ai/artifact/FCfnPh86VMwfBbSVP8RWe2, copy in [docs/beginner-plans-compared.html](docs/beginner-plans-compared.html)), tips in [docs/coach-tips.md](docs/coach-tips.md).
-
-### Decisions (Dirk, 2026-12-18)
-
-- **Three roles a week:** Settle (familiar: last week's step as even repeats), Stretch (this week's step: longer run, more running or shorter walks), Easy (lighter, **optional**, last). Week 6: Settle, Test (15 min non-stop), Easy. Week 10: Stretch, Easy (optional), Goal (30 min, the final test).
-- **Test in week 6, in the free plan too** (as Isala and Run2Day halfway): 15 min non-stop and nothing else; the week runs less in total so the runner starts fresh. Check-in for a test: "Did you run the whole 15 minutes?" (filled in from the watch: no pause, skip or early end; the runner can correct it), "How did the end feel?" (talk test: sentences / a few words / out of breath; the existing effort answer), complaint score. Whole: passed (out of breath too), on to week 7, kept with its distance as a benchmark ("15 min, 1.9 km"). Not whole: "not yet" = a hard Stretch (Easy, then the test again). The goal run asks the same for 30 min, and Today compares it with week 6. The test exceeds the usual growth step (10 → 15); week 7 then trains at 15. The paid coach may move it (week 5 adventurous, week 7 cautious) or add a 20-min test (CI5, CI6).
-- **10 weeks** by default (free tier). The paid coach slider may change the length later (CI6).
-- **Shape:** Run2Day's steps in weeks 3–5 and 9–10; Isala's volume (30+ min of running with breaks from week 7, before the breaks go); small steps at the end (longest run 15 → 20 → 25 → 30); an easier finish (Easy before the goal run). Budget: the runner has about 40–45 min, so the running part (blocks, without warm-up/cool-down) stays ≤ 35 min.
-- **Optional Easy, also without the phone:** after a Stretch, a run started within 3 days is the Easy; a later run skips it and starts next week's Settle. Long breaks keep today's gap rules (repeat at 6 days, back one week at 12, two at 24). **No Skip button** (Dirk, 2026-12-19, replaces T3's "Skip, start week n"): running or not decides it; to do more within the 3 days, edit the session.
-- **Day counts with 4 hours' grace,** start to start (runners run at roughly the same time of day): "within 3 days" lasts until 76 h after the Stretch started, 48 h rest (J4) is met from 44 h, gap rule "n days" from n × 24 − 4 h. One shared constant and helper in RunSteadyKit, used by phone and watch.
-- **Taste (M8) retired:** the Stretch is the built-in taste. Kept from M8 (b): after the step-up was kept off twice, offer a gentler half step.
-- **Complaint score (Isala's VAS):** 1–10 after a run, where complaints are anything that holds you back (pain, stiffness, irritation, tiredness, illness). 2 or less: go on. 3: same session again. 4 or more: back down. What comes next (never before week 1):
-
-  | Score | After a Settle (week n) | After a Stretch or test | After an Easy |
-  |---|---|---|---|
-  | 1–2 | next session | next session | next session |
-  | 3 | same session again | same session again | same session again |
-  | 4 | Easy of week n−1 | Easy of week n | that Easy again |
-  | 5–6 | Easy of week n−2 | Easy of week n−1 | Easy of one week earlier |
-  | 7–10 | back to week 1 (Isala) | back to week 1 | back to week 1 |
-
-  After the recovery Easy the plan continues from there: the recovery Easy takes that Easy's place in the plan, so 2 or less → the Settle of the week after it (e.g. 4 after week 5's Stretch: week 5's Easy, then week 6's Settle; 5–6 after it: week 4's Easy, then week 5's Settle). Score 3 or more on the recovery Easy: its own row (After an Easy) applies. In Phase CI the coach may step back up quickly from week 1 while runs stay complaint-free (CI5). Old `knee` values: `none` ≈ 1, `mild` ≈ 3, `painful` ≈ 5 (today's "one week back"). In the check-in now (T6); offered by the AI coach whenever a complaint comes up in the chat in Phase CI (CI3).
-- **The plan** (minutes; `n × run/walk`, `a-b-c / w` = runs a, b, c with walks w between; warm-up and cool-down 5 min each, not counted):
-
-  | Week | Focus | Settle | Stretch | Easy (optional) |
-  |---|---|---|---|---|
-  | 1 | Find an easy rhythm | 8 × 1/2 | 1-1-2-1-1-2-1-2 / 2 | 6 × 1/2 |
-  | 2 | First three-minute runs | 6 × 2/2 | 1 × 2/2, 4 × 3/3 | 8 × 1/2 |
-  | 3 | More of them, shorter walks | 4 × 3/3 | 6 × 3/2 | 6 × 2/2 |
-  | 4 | Five-minute runs | 4 × 4/3 | 4 × 5/3 | 5 × 3/2 |
-  | 5 | First ten minutes non-stop | 4 × 6/3 | 6-10-6-6 / 2-3-2 | 4 × 4/2 |
-  | 6 | Test: fifteen minutes non-stop | 4 × 7/2 | **Test** 15 | 4 × 5/2 |
-  | 7 | 30 minutes of running, fifteen at a time | 3 × 10/2 | 15-10-5 / 2 | 3 × 7/2 |
-  | 8 | Eighteen minutes | 2 × 15/3 | 18-12 / 3 | 3 × 8/2 |
-  | 9 | Twenty minutes non-stop | 18-12 / 2 | 20-12 / 2 | 3 × 8/2 |
-  | 10 | Thirty minutes non-stop | Stretch 25-7 / 2 | Easy (optional) 2 × 10/2 | Goal 30 |
-
-### Steps
-
-- [ ] T16. **Bug: typed answer at the complaint question drops the slider** (Dirk's run 2026-12-20, `df025e98`): slider set to 3, then text typed ("tendons better, not pain-free yet") and sent → stored as complaints 1. `sendTypedAnswer` calls `choose(complaint: 1, typed: true)` (`CheckInView.swift:294`); the slider only counts via its Next button. Decided (Dirk, 2026-12-20): the text is kept (note, coach); a slider that was moved counts as the answer; if it wasn't moved, the check-in doesn't move on but asks how bad the feeling is, to answer with the slider (None stays possible). Phone UI tests: move slider + type → slider's score stored; type only → the follow-up question, then the slider's score. Reading a score from the text: CI3.
-- [ ] T17. **Injury notes: the complaint slider answers them, no coach questions** (same run: the coach ended by asking about the tendons, already answered in a typed answer; an AI "it's over" restarted the 21 days). Decided (Dirk, 2026-12-20), TDD in RunSteadyKit (`CoachNotes`) where possible:
-  1. **No closing questions about notes:** drop the "[ask about this once]" marking and the follow-up rule in the wrap-up prompt (`CheckInView.wrapUp` `asking`, `Coach.followUpRule`, the scripted coach's "Last time you mentioned"). Open notes stay in the prompt as context. `followUp` is no longer used for questions (remove, or keep for Phase CI).
-  2. **The complaint question names the open injury note** (the last mentioned one): "Any complaints? Last time: tendons. How are they now?" (note text, cut short; the slider's generic note reads "Last time: 3 out of 10"). Without an open injury note: unchanged. No extra card.
-  3. **The slider answers that note:** 3+ = same or worse: a mention (21 days restart, as now in `noteComplaint`), the good-run count back to 0. 2 or less = better: no mention, the 21 days don't restart.
-  4. **Closes after 3 runs in a row with complaints ≤ 2** (checked in; 1 counts like 2); only a 3+ resets the count, a text mention doesn't. Still also after 21 days without a mention, or deleted by hand.
-  5. **An AI "resolved" for an injury note counts as nothing** (today it counts as a mention and restarts the 21 days, `CoachNotes.apply`). A text mention still counts.
-  Tests: kit (count, reset, close, AI resolve ignored); phone UI: open note → the question names it, no closing question about it. Phase CI: CI9.
-- [ ] T15. **Remove the T5 hand placement** once own runs are seen to score right on device (T14; check with a few Phase DR reports): the diagnostics "Plan position (T5)" row, `PlacedPlan` (Storage.swift) and its uses in `RunSteadyApp.place`, `followSilently`, TodayView, PlanView, DemoData and `testDiagnostics` (`placePlan`).
 
 ## Phase DR: diagnostics reports
 
@@ -362,3 +312,6 @@ Full entries in TASKS-ARCHIVE.md, same IDs. Dates: when the task was marked done
 - [x] T11. **Docs** plan docs for 10 weeks. Done 2026-12-19
 - [x] T14. **Score own runs on what was run, as a plan session** `position(of:)`, 2 of 3 to catch up. Done 2026-12-20
 - [x] T12. **Verify with tests** watch-alone fold, phone's plan wins, complaint and test "not yet" UI tests. Done 2026-12-20
+- [x] T16. **Typed answer at the complaint question keeps the slider** not moved: asks how bad. Done 2026-12-21
+- [x] T17. **Complaint slider answers the injury note** named in the question, closes after 3 good runs. Done 2026-12-21
+- [x] T15. **T5 hand placement removed** diagnostics row, `PlacedPlan`. Done 2026-12-21

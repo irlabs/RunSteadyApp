@@ -6,7 +6,8 @@ import SwiftUI
 /// reasons for deviations, one-off or not; after the week-6 test or the goal run: ran it whole, the talk test
 /// and the complaint score (T13)) feed the rule layer; the coach (language model or
 /// scripted fallback) only words the wrap-up and answers follow-ups. A typed answer instead of a
-/// button counts as no tap for the rules; it goes to the coach and the note extractor (F12).
+/// button counts as no tap for the rules; it goes to the coach and the note extractor (F12). Complaints
+/// always get a score, also with a typed answer (T16).
 ///
 /// Once the answers are in, the conversation lives on the session (G11, H10): closing keeps it, and a
 /// wrap-up that arrives after closing is still there. From then on the next session waits for a
@@ -188,7 +189,7 @@ struct CheckInView: View {
         talk = checkIn.talk
         reasons = checkIn.reasons ?? [:]
         deviations = RunAnalysis.deviations(in: record, plannedSchedule: plannedSchedule(for: record))
-        coachContext = makeContext(record: record, checkIn: checkIn, suggestion: currentSuggestion(), asking: [], isWrapUp: false)
+        coachContext = makeContext(record: record, checkIn: checkIn, suggestion: currentSuggestion(), isWrapUp: false)
         step = .chat
         if session.wrapUpPending == true, !wrappingUp {
             step = .wrapUp
@@ -251,13 +252,13 @@ struct CheckInView: View {
     }
 
     private func askComplaints() {
-        say("Any complaints? Pain, stiffness, tiredness: anything that holds you back.")
+        say(CheckInQuestions.complaints(openInjury: Store.openInjury(in: context)?.text))
         step = .complaint
     }
 
-    private func choose(complaint value: Int, typed: Bool = false) {
+    private func choose(complaint value: Int) {
         complaint = min(max(value, Complaint.range.lowerBound), Complaint.range.upperBound)
-        if !typed { answer(complaint == 1 ? "None" : "\(Complaint.face(complaint)) \(complaint) · \(Complaint.label(complaint))") }
+        answer(complaint == 1 ? "None" : "\(Complaint.face(complaint)) \(complaint) · \(Complaint.label(complaint))")
         guard let record = session.record else { return }
         deviations = RunAnalysis.deviations(in: record, plannedSchedule: plannedSchedule(for: record))
         questions = CheckInQuestions.select(deviations)
@@ -277,9 +278,10 @@ struct CheckInView: View {
         askNext()
     }
 
-    /// F12: a typed answer moves on as if nothing was tapped (comfortable, no issues, no reason,
-    /// back to the plan), so it never changes the schedule. The coach reads it, and the note
-    /// extractor may turn it into a note (an injury note only makes the plan more careful).
+    /// F12: a typed answer moves on as if nothing was tapped (comfortable, no reason, back to the plan), so
+    /// it never changes the schedule. The coach reads it, and the note extractor may turn it into a note (an
+    /// injury note only makes the plan more careful). T16: complaints are the exception. Words never count as
+    /// "none": a slider that was moved is the answer, else the check-in asks for the score.
     private func sendTypedAnswer() {
         let text = typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -291,7 +293,8 @@ struct CheckInView: View {
         case .comfort: choose(comfortable: true, typed: true)
         case .whole: choose(whole: nil, typed: true)
         case .talk: choose(talk: nil, typed: true)
-        case .complaint: choose(complaint: 1, typed: true)
+        case .complaint:
+            if let score = complaintSlider { choose(complaint: score) } else { say(CheckInQuestions.complaintScore) }
         case .reason(let deviation): choose(reason: nil, for: deviation, typed: true)
         case .easier: choose(keepEasier: nil, typed: true)
         case .effort, .wrapUp, .chat: break
@@ -352,7 +355,7 @@ struct CheckInView: View {
     }
 
     private func extractNotes(from text: String, previous: String?) async {
-        let open = Store.openNotes(in: context).map { brief($0, askNow: false) }
+        let open = Store.openNotes(in: context).map(brief)
         guard let extraction = await model.coach.extractNotes(from: text, previous: previous, openNotes: open) else { return }
         Store.apply(extraction, sessionID: session.id, in: context)
     }
@@ -362,6 +365,7 @@ struct CheckInView: View {
     private func wrapUp(record: SessionRecord, checkIn: CheckIn) async {
         let id = session.id
         model.wrapUp(id, running: true)
+        Store.closeHealedNotes(in: context)
         let suggestion = currentSuggestion()
         switch keepEasier {
         case true?:
@@ -372,15 +376,12 @@ struct CheckInView: View {
             model.apply(ActivePlan(suggestion))
         case nil: break
         }
-        let asking = Store.openNotes(in: context).filter { $0.followUp && $0.sessionID != id }
-        let wrapContext = makeContext(record: record, checkIn: checkIn, suggestion: suggestion, asking: asking, isWrapUp: true)
+        let wrapContext = makeContext(record: record, checkIn: checkIn, suggestion: suggestion, isWrapUp: true)
         Diag.log("CheckIn", "\(record.shortID): Steady names \(wrapContext.card.logLabel)"
             + (wrapContext.recovery.shortRecovery ? ", short recovery (\(wrapContext.recovery.cause ?? "?"))" : "")
             + (wrapContext.sore ? ", sore" : ""))
         let reply = await model.coach.reply(context: wrapContext, transcript: transcript)
         say(reply)
-        // Follow-up notes are asked about once.
-        for note in asking { note.followUp = false }
         // Same intervals on the plan: applied without asking; the pinned card then just says OK (H9).
         if keepEasier == nil { model.followSilently(suggestion, source: "wrap-up") }
         session.wrapUpPending = nil
@@ -393,7 +394,7 @@ struct CheckInView: View {
     }
 
     private func makeContext(record: SessionRecord, checkIn: CheckIn, suggestion: Suggestion,
-                             asking: [CoachNote], isWrapUp: Bool) -> CoachContext {
+                             isWrapUp: Bool) -> CoachContext {
         let notes = Store.openNotes(in: context)
         var result = CoachContext(
             record: record, checkIn: checkIn, suggestion: suggestion, card: nextChoice(for: suggestion),
@@ -402,7 +403,7 @@ struct CheckInView: View {
             sore: checkIn.complaintScore > Complaint.goOn || notes.contains { $0.kind == .injury && $0.lastMentionedAt >= checkIn.date },
             recovery: RecoveryFacts(record, earlier: others.compactMap(\.record)),
             deviations: deviations,
-            notes: notes.map { brief($0, askNow: asking.contains($0)) },
+            notes: notes.map(brief),
             recentRuns: RunSummary.recent(others.compactMap { s in s.record.map { ($0, s.checkIn) } }, now: .now),
             keepEasier: keepEasier,
             easyTaken: PlanFacts.easyTaken(before: record, earlier: others.compactMap(\.record)))
@@ -440,8 +441,7 @@ struct CheckInView: View {
     private func refreshSuggestion() {
         guard var coachContext, keepEasier == nil else { return }
         if let record = session.record, let checkIn = session.checkIn {
-            let fresh = makeContext(record: record, checkIn: checkIn, suggestion: coachContext.suggestion, asking: [],
-                                    isWrapUp: false)
+            let fresh = makeContext(record: record, checkIn: checkIn, suggestion: coachContext.suggestion, isWrapUp: false)
             (coachContext.hasOpenInjury, coachContext.sore, coachContext.plan) = (fresh.hasOpenInjury, fresh.sore, fresh.plan)
             self.coachContext = coachContext
         }
@@ -479,9 +479,9 @@ struct CheckInView: View {
     /// An open injury note only ever makes the plan more careful (J3).
     private var hasOpenInjury: Bool { Store.openNotes(in: context).contains { $0.kind == .injury } }
 
-    private func brief(_ note: CoachNote, askNow: Bool) -> NoteBrief {
+    private func brief(_ note: CoachNote) -> NoteBrief {
         let days = Calendar.current.dateComponents([.day], from: note.createdAt, to: .now).day ?? 0
-        return NoteBrief(id: note.shortID, kind: note.kind, text: note.text, ageDays: max(0, days), askNow: askNow)
+        return NoteBrief(id: note.shortID, kind: note.kind, text: note.text, ageDays: max(0, days))
     }
 
     // MARK: Input

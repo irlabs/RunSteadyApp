@@ -11,6 +11,7 @@ import SwiftData
 /// - `-demoOptionalEasy YES` (T3): week 2's Stretch was yesterday, checked in: Today shows the optional Easy
 ///   and until when it counts.
 /// - `-demoEarly YES` (T2): week 2's Stretch went long because it felt good: Today offers week 3's Stretch early.
+/// - `-demoInjury YES` (T17): an open injury note ("Tendons sore") with two good runs: one more closes it.
 /// - `-demoTest YES` (T13): the latest run is week 6's test (15 min non-stop), waiting for its check-in.
 enum DemoData {
     private typealias Entry = (date: Date, stage: Int, session: Int, checkIn: CheckIn?, extra: Int)
@@ -18,8 +19,6 @@ enum DemoData {
     @MainActor
     static func seed(into context: ModelContext) {
         let now = Date()
-        // A hand placement from diagnostics would override the seeded position.
-        UserDefaults.standard.removeObject(forKey: PlacedPlan.key)
         func ago(days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
         let defaults = UserDefaults.standard
         let sameNext = defaults.bool(forKey: "demoSameNext")
@@ -68,7 +67,7 @@ enum DemoData {
             context.insert(StoredSession(record, checkIn: dated))
             // Resolved: an open one would hold the demo's step-ups (J3).
             if (dated?.complaintScore ?? 1) > Complaint.goOn, let note = dated?.note {
-                let knee = CoachNote(text: note, kind: .injury, followUp: false, sessionID: record.id,
+                let knee = CoachNote(text: note, kind: .injury, sessionID: record.id,
                                      date: entry.date.addingTimeInterval(3600))
                 knee.isOpen = false
                 context.insert(knee)
@@ -86,8 +85,13 @@ enum DemoData {
                                                                date: ago(days: 4.1).addingTimeInterval(3600))))
         }
         // Older than three weeks without a mention: resolved on launch.
-        context.insert(CoachNote(text: "Busy month at work, runs may slip.", kind: .life, followUp: false,
+        context.insert(CoachNote(text: "Busy month at work, runs may slip.", kind: .life,
                                  sessionID: nil, date: ago(days: 25)))
+        if defaults.bool(forKey: "demoInjury") {
+            let tendons = CoachNote(text: "Tendons sore", kind: .injury, sessionID: nil, date: ago(days: 11))
+            tendons.goodRuns = 2
+            context.insert(tendons)
+        }
         context.insert(StoredPlan(plan))
         try? context.save()
     }

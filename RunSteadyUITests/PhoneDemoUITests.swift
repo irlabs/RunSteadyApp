@@ -210,16 +210,17 @@ final class PhoneDemoUITests: XCTestCase {
         typed.typeText("Both shins feel tight on the outside, a bit like yesterday, and my left knee was stiff on the "
             + "stairs this morning. Nothing sharp, but I notice it when I walk down. The calves are fine though.")
         app.buttons["typedAnswerSend"].tap()
-        // The next question: the seeded run had an extra round.
-        let skip = app.buttons["reason-skip"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        // The next question (T16): how bad, on the slider that wasn't moved.
+        let slide = app.descendants(matching: .any).matching(identifier: "complaintSlider").firstMatch
+        XCTAssertTrue(howBad.waitForExistence(timeout: 5))
+        XCTAssertTrue(slide.exists)
         pause(1.5)
         let questions = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH '?'")).allElementsBoundByIndex
         let latest = questions.max { $0.frame.minY < $1.frame.minY }
         XCTAssertNotNil(latest)
         guard let latest else { return }
         // Fully above the answer buttons, below the navigation bar.
-        XCTAssertLessThanOrEqual(latest.frame.maxY, skip.frame.minY)
+        XCTAssertLessThanOrEqual(latest.frame.maxY, slide.frame.minY)
         XCTAssertGreaterThanOrEqual(latest.frame.minY, app.navigationBars.firstMatch.frame.maxY)
         pause(1.5)
     }
@@ -411,8 +412,91 @@ final class PhoneDemoUITests: XCTestCase {
         pause(2)
     }
 
+    /// T16: the slider moved, then text typed and sent: the slider's score counts (4 repeats the Easy; "none"
+    /// would go on to week 3).
+    func testTypedComplaintKeepsTheSlider() {
+        openComplaintQuestion()
+        slideComplaint(to: 4, value: "4, Noticeable")
+        typeAnswer("Tendons better, not pain-free yet")
+        XCTAssertTrue(app.staticTexts["😐 4 · Noticeable"].waitForExistence(timeout: 3))
+        XCTAssertFalse(howBad.exists)
+        skipReasons()
+        XCTAssertTrue(app.buttons["confirmNextButton"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Easy"].exists)
+        pause(1.5)
+    }
+
+    /// T16: only text, the slider not moved: the check-in asks how bad it is and waits for the score.
+    func testTypedComplaintAsksForTheScore() {
+        openComplaintQuestion()
+        typeAnswer("Tendons better, not pain-free yet")
+        XCTAssertTrue(howBad.waitForExistence(timeout: 3))
+        pause(1)
+        XCTAssertFalse(app.buttons["reason-skip"].exists)
+        XCTAssertTrue(app.buttons["complaint-none"].exists)
+        slideComplaint(to: 4, value: "4, Noticeable")
+        app.buttons["complaintDone"].tap()
+        XCTAssertTrue(app.staticTexts["😐 4 · Noticeable"].waitForExistence(timeout: 3))
+        skipReasons()
+        XCTAssertTrue(app.buttons["confirmNextButton"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Easy"].exists)
+        pause(1.5)
+    }
+
+    /// T17: the complaint question names the open injury note, Steady doesn't ask about it again, and the third
+    /// good run in a row closes it.
+    func testComplaintQuestionAnswersTheInjuryNote() {
+        app.terminate()
+        app.launchArguments = ["-demoSeed", "YES", "-demoInjury", "YES"]
+        app.launch()
+        openComplaintQuestion()
+        let named = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Last time'"))
+        XCTAssertTrue(app.staticTexts["Any complaints? Last time: Tendons sore. How is that now?"].exists)
+        XCTAssertEqual(named.count, 1)
+        pause(1.5)
+        app.buttons["complaint-none"].tap()
+        skipReasons()
+        // The note is closed, so it no longer holds the step up to week 3.
+        let use = app.buttons["useSuggestionButton"]
+        XCTAssertTrue(use.waitForExistence(timeout: 45))
+        XCTAssertTrue(app.otherElements["pinnedSuggestion"].staticTexts["Week 3 · Settle"].exists)
+        XCTAssertLessThanOrEqual(named.count, 1)
+        pause(1.5)
+        use.tap()
+        app.tabBars.buttons["History"].tap()
+        XCTAssertTrue(app.buttons["coachNotesButton"].waitForExistence(timeout: 5))
+        app.buttons["coachNotesButton"].tap()
+        XCTAssertTrue(app.staticTexts["Tendons sore"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Resolved'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Steady remembers'")).firstMatch.exists)
+        pause(1.5)
+    }
+
     /// The check-in of the demo's latest run with complaints of `score`, set on the slider, up to the next session.
     private func checkIn(complaint score: Int, value: String, answer: String) {
+        openComplaintQuestion()
+        slideComplaint(to: score, value: value)
+        app.buttons["complaintDone"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", answer)).firstMatch.waitForExistence(timeout: 3))
+        skipReasons()
+    }
+
+    /// T16: asked when complaints are typed and the slider wasn't moved.
+    private var howBad: XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'How bad is it?'")).firstMatch
+    }
+
+    private func typeAnswer(_ text: String) {
+        let typed = app.textFields["typedAnswerField"]
+        XCTAssertTrue(typed.waitForExistence(timeout: 3))
+        typed.tap()
+        typed.typeText(text)
+        app.buttons["typedAnswerSend"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch.waitForExistence(timeout: 3))
+    }
+
+    /// The check-in of the demo's latest run, up to the complaint question.
+    private func openComplaintQuestion() {
         XCTAssertTrue(app.buttons["checkInButton"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Week 2 · Easy"].exists)
         app.buttons["checkInButton"].tap()
@@ -425,6 +509,10 @@ final class PhoneDemoUITests: XCTestCase {
         app.buttons["effortDone"].tap()
         XCTAssertTrue(app.buttons["comfort-yes"].waitForExistence(timeout: 3))
         app.buttons["comfort-yes"].tap()
+        XCTAssertTrue(app.buttons["complaint-none"].waitForExistence(timeout: 5))
+    }
+
+    private func slideComplaint(to score: Int, value: String) {
         let complaints = app.descendants(matching: .any).matching(identifier: "complaintSlider").firstMatch
         XCTAssertTrue(complaints.waitForExistence(timeout: 5))
         pause(1)
@@ -436,9 +524,6 @@ final class PhoneDemoUITests: XCTestCase {
                    withVelocity: .slow, thenHoldForDuration: 0.5)
         XCTAssertEqual(complaints.value as? String, value)
         pause(1.2)
-        app.buttons["complaintDone"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", answer)).firstMatch.waitForExistence(timeout: 3))
-        skipReasons()
     }
 
     /// Up to two "what happened?" questions, skipped.
@@ -486,8 +571,7 @@ final class PhoneDemoUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 15))
         title.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["requestHealth"].waitForExistence(timeout: 5))
-        // T5 one-off: place the plan by hand. Then down to the log.
-        XCTAssertTrue(app.buttons["placePlan"].exists)
+        // Down to the log.
         app.swipeUp()
         let launch = NSPredicate(format: "label BEGINSWITH 'Now:' OR label BEGINSWITH 'Share '")
         XCTAssertTrue(app.staticTexts.matching(launch).firstMatch.waitForExistence(timeout: 5))

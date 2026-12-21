@@ -14,8 +14,6 @@ struct NoteBrief: Hashable {
     let kind: CoachNoteKind
     let text: String
     let ageDays: Int
-    /// Ask about it once, in this wrap-up.
-    let askNow: Bool
 }
 
 /// Everything the coach may talk about. The suggestion is already decided by the rule layer.
@@ -84,9 +82,6 @@ struct ScriptedCoach: Coach {
                 reply += " Next up: \(ActivePlan(suggestion).title), \(suggestion.schedule.summary)."
             }
             reply += " Take a rest day first."
-            if let note = context.notes.first(where: \.askNow) {
-                reply += " Last time you mentioned: \(note.text) How is that now?"
-            }
             return reply
         }
         return "I've added that to today's notes. The plan stays the same: \(suggestion.schedule.summary). Slow and steady."
@@ -163,7 +158,8 @@ struct ClaudeCoach: Coach {
         \(notes(context))
 
         Never invent progress, numbers or bigger jumps than the decision above. Take the runner's reasons as \
-        given. \(followUpRule(context))
+        given. The notes are background: the check-in's complaint question already covers them, so don't ask about \
+        them; just respond to what the runner said now.
         """
     }
 
@@ -286,16 +282,8 @@ struct ClaudeCoach: Coach {
         guard !context.notes.isEmpty else { return "- none" }
         return context.notes.map { note in
             let age = note.ageDays == 0 ? "today" : note.ageDays == 1 ? "1 day ago" : "\(note.ageDays) days ago"
-            let ask = context.isWrapUp && note.askNow ? " [ask about this once]" : ""
-            return "- \(note.kind.title.lowercased()), \(age): \(note.text)\(ask)"
+            return "- \(note.kind.title.lowercased()), \(age): \(note.text)"
         }.joined(separator: "\n")
-    }
-
-    private func followUpRule(_ context: CoachContext) -> String {
-        context.isWrapUp && context.notes.contains(where: \.askNow)
-            ? "End with one short question about how the notes marked [ask about this once] are going."
-            : "You already asked about the notes earlier in this conversation. Don't ask about them again, even if "
-                + "the runner didn't answer; just respond to what they said now."
     }
 
     private func request(context: CoachContext, transcript: [ChatMessage]) async throws -> String {
@@ -338,13 +326,11 @@ struct ClaudeCoach: Coach {
     }
 
     private static let extractorPrompt = """
-    You keep short notes for a running coach app, so the coach can remember what a beginner runner said \
-    and ask about it later. Read the runner's reply and return JSON.
+    You keep short notes for a running coach app, so the coach can remember what a beginner runner said. Read the runner's reply and return JSON.
     - new_notes: things worth remembering beyond today, said in this reply: aches or injuries (kind "injury"), \
     life events that affect running such as travel, illness or a busy week ("life"), goals ("goal"), likes and \
     dislikes about running ("preference"), anything else important ("other"). Text under 12 words, in the \
-    runner's terms, e.g. "Left knee stiff on stairs". Set follow_up to true when it's worth asking about at a \
-    later run (an ache, an upcoming event). Most replies need no new note.
+    runner's terms, e.g. "Left knee stiff on stairs". Most replies need no new note.
     - Never add a note an open note already covers. Put that note's id in mentioned_ids instead.
     - resolve_ids: ids of open notes the runner says are over or no longer true.
     - Only use ids from the open notes list. Leave lists empty when nothing applies.
@@ -361,9 +347,8 @@ struct ClaudeCoach: Coach {
                         "properties": [
                             "text": ["type": "string"],
                             "kind": ["type": "string", "enum": CoachNoteKind.allCases.map(\.rawValue)],
-                            "follow_up": ["type": "boolean"],
                         ],
-                        "required": ["text", "kind", "follow_up"],
+                        "required": ["text", "kind"],
                         "additionalProperties": false,
                     ] as [String: Any],
                 ] as [String: Any],

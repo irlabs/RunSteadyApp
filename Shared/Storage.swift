@@ -61,26 +61,26 @@ final class StoredPlan {
     }
 }
 
-/// Something the runner told the coach, kept so the coach can remember and ask about it later.
+/// Something the runner told the coach, kept so the coach can remember it.
 @Model
 final class CoachNote {
     @Attribute(.unique) var id: UUID
     var text: String
     var kindRaw: String
     var isOpen: Bool
-    /// The coach should ask about it once; cleared after it asked.
-    var followUp: Bool
+    /// T17, injury notes: checked-in runs in a row with complaints of 2 or less since the last 3 or more.
+    /// With a default, so stores from before it still open.
+    var goodRuns: Int = 0
     var createdAt: Date
     var lastMentionedAt: Date
     /// The session whose check-in produced the note.
     var sessionID: UUID?
 
-    init(text: String, kind: CoachNoteKind, followUp: Bool, sessionID: UUID?, date: Date = .now) {
+    init(text: String, kind: CoachNoteKind, sessionID: UUID?, date: Date = .now) {
         id = UUID()
         self.text = text
         kindRaw = kind.rawValue
         isOpen = true
-        self.followUp = followUp
         createdAt = date
         lastMentionedAt = date
         self.sessionID = sessionID
@@ -129,14 +129,37 @@ enum Store {
         try? context.save()
     }
 
-    /// Complaints of 3 or more (T6) open an injury note, or count as a mention of the open one.
+    /// The open injury note the complaint question names and its slider answers (T17): the last mentioned one.
+    @MainActor
+    static func openInjury(in context: ModelContext) -> CoachNote? {
+        openNotes(in: context).filter { $0.kind == .injury }.max { $0.lastMentionedAt < $1.lastMentionedAt }
+    }
+
+    /// The check-in's complaint score answers the open injury note (T17): 3 or more is a mention and starts its
+    /// good runs over; 2 or less is a good run, not a mention. Without an open note, 3 or more (T6) opens one.
     @MainActor
     static func noteComplaint(_ score: Int, sessionID: UUID, in context: ModelContext, now: Date = .now) {
-        guard let text = CoachNotes.injuryText(complaint: score) else { return }
-        if let open = openNotes(in: context).last(where: { $0.kind == .injury }) {
-            open.lastMentionedAt = now
-        } else {
-            context.insert(CoachNote(text: text, kind: .injury, followUp: true, sessionID: sessionID, date: now))
+        let text = CoachNotes.injuryText(complaint: score)
+        if let open = openInjury(in: context) {
+            open.goodRuns = CoachNotes.goodRuns(open.goodRuns, afterComplaint: score)
+            if let text {
+                open.lastMentionedAt = now
+                // The slider's own note keeps the latest score; the runner's words stay.
+                if CoachNotes.isSliderText(open.text) { open.text = text }
+            }
+        } else if let text {
+            context.insert(CoachNote(text: text, kind: .injury, sessionID: sessionID, date: now))
+        }
+        try? context.save()
+    }
+
+    /// T17: closes injury notes after enough good runs in a row. After the check-in's typed answers are read, so a
+    /// mention in them lands on the note instead of opening it again as a new one.
+    @MainActor
+    static func closeHealedNotes(in context: ModelContext) {
+        for note in openNotes(in: context) where note.kind == .injury && CoachNotes.isOver(goodRuns: note.goodRuns) {
+            note.isOpen = false
+            Diag.log("Notes", "Injury note \(note.shortID) closed after \(note.goodRuns) good runs")
         }
         try? context.save()
     }
@@ -150,7 +173,7 @@ enum Store {
         for id in changes.resolve { byID[id]?.isOpen = false }
         for id in changes.mention { byID[id]?.lastMentionedAt = now }
         for note in changes.new {
-            context.insert(CoachNote(text: note.text, kind: note.kind, followUp: note.followUp, sessionID: sessionID, date: now))
+            context.insert(CoachNote(text: note.text, kind: note.kind, sessionID: sessionID, date: now))
         }
         try? context.save()
     }
@@ -192,19 +215,6 @@ extension NextChoice {
     }
 }
 #endif
-
-/// One-off for the move to the 10-week plan: a plan session placed by hand in the phone's diagnostics shows as
-/// the runner's position (Today's week, the Plan tab) until a run starts after it; from then on the fold, which
-/// adopts that run's position, takes over.
-enum PlacedPlan {
-    static let key = "planPlacedAt"
-
-    static func position(plan: ActivePlan, lastRun: Date?) -> Suggestion? {
-        guard let placedAt = UserDefaults.standard.object(forKey: key) as? Date, (lastRun ?? .distantPast) < placedAt,
-              let stage = plan.stageIndex, let slot = plan.sessionInStage else { return nil }
-        return Suggestion(stageIndex: stage, sessionInStage: slot, decision: .proceed, reason: "Set by hand.")
-    }
-}
 
 extension Array where Element == StoredSession {
     func suggestion(now: Date = .now, structuralDeclinedAt: Date? = nil, hasOpenInjury: Bool = false) -> Suggestion {

@@ -9,10 +9,8 @@ struct PlanView: View {
     @Query(filter: #Predicate<CoachNote> { $0.isOpen }) private var openNotes: [CoachNote]
 
     var body: some View {
-        let suggestion = sessions.suggestion(structuralDeclinedAt: plans.first?.structuralDeclinedAt,
-                                             hasOpenInjury: openNotes.contains { $0.kind == .injury }).position
-        let position = plans.first.flatMap { PlacedPlan.position(plan: $0.plan, lastRun: sessions.first?.startedAt) }
-            ?? suggestion
+        let position = sessions.suggestion(structuralDeclinedAt: plans.first?.structuralDeclinedAt,
+                                           hasOpenInjury: openNotes.contains { $0.kind == .injury }).position
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -31,7 +29,7 @@ struct PlanView: View {
                             Chip(text: "Manual", symbol: "hand.raised.fill", color: .coolColor)
                         }
                         ScheduleSummary(schedule: manual.schedule)
-                        Text("Your next run uses this instead of the plan. The plan stays at \(ActivePlan(suggestion).title) "
+                        Text("Your next run uses this instead of the plan. The plan stays at \(ActivePlan(position).title) "
                              + "until you switch back.")
                             .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     }

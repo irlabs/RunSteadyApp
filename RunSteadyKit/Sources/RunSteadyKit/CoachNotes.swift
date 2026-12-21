@@ -20,18 +20,10 @@ public struct NoteExtraction: Codable, Hashable, Sendable {
     public struct NewNote: Codable, Hashable, Sendable {
         public var text: String
         public var kind: CoachNoteKind
-        /// The coach should ask about it once in a later check-in.
-        public var followUp: Bool
 
-        public init(text: String, kind: CoachNoteKind, followUp: Bool) {
+        public init(text: String, kind: CoachNoteKind) {
             self.text = text
             self.kind = kind
-            self.followUp = followUp
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case text, kind
-            case followUp = "follow_up"
         }
     }
 
@@ -68,6 +60,16 @@ public enum CoachNotes {
         now.timeIntervalSince(lastMentioned) >= Double(resolveAfterDays) * 86_400
     }
 
+    /// T17: an injury note also closes after this many checked-in runs in a row with complaints of 2 or less.
+    public static let goodRunsToClose = 3
+
+    /// The good runs in a row on an injury note after a complaint score answered it: 3 or more starts over.
+    public static func goodRuns(_ count: Int, afterComplaint score: Int) -> Int {
+        score > Complaint.goOn ? 0 : count + 1
+    }
+
+    public static func isOver(goodRuns: Int) -> Bool { goodRuns >= goodRunsToClose }
+
     /// The injury note a check-in knee answer opens, if any.
     public static func injuryText(for knee: PainLevel) -> String? {
         switch knee {
@@ -79,21 +81,40 @@ public enum CoachNotes {
 
     /// T6: the injury note a complaint score of 3 or more opens, as "A little sore" did.
     public static func injuryText(complaint score: Int) -> String? {
-        score > Complaint.goOn ? "Complaints after a run: \(score) out of 10 (\(Complaint.label(score).lowercased()))." : nil
+        score > Complaint.goOn ? "\(sliderPrefix)\(score) out of 10 (\(Complaint.label(score).lowercased()))." : nil
+    }
+
+    private static let sliderPrefix = "Complaints after a run: "
+
+    /// The note came from the slider alone (`injuryText(complaint:)`), not from the runner's words.
+    public static func isSliderText(_ text: String) -> Bool { text.hasPrefix(sliderPrefix) }
+
+    static let shortLength = 40
+
+    /// T17: a note's text as the complaint question names it: "Tendons sore", "3 out of 10" for the slider's own
+    /// note; a long one is cut at a word.
+    static func short(_ text: String) -> String {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isSliderText(text) {
+            text = String(text.dropFirst(sliderPrefix.count).prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)
+        }
+        while text.last == "." { text.removeLast() }
+        guard text.count > shortLength else { return text }
+        let cut = text.prefix(shortLength)
+        return (cut.lastIndex(of: " ").map { String(cut[..<$0]) } ?? String(cut)) + "…"
     }
 
     /// The changes to make for an extraction, given the open notes (id → kind).
     /// Unknown ids are dropped. The model may not resolve an injury note: that would make the plan less
-    /// careful, so it counts as a mention instead and the note ages out on its own.
+    /// careful, so "it's over" counts as nothing (T17), not even as a mention: the complaint slider closes the
+    /// note, or it ages out on its own.
     public static func apply(_ extraction: NoteExtraction, openNotes: [String: CoachNoteKind])
         -> (new: [NoteExtraction.NewNote], resolve: Set<String>, mention: Set<String>) {
-        let known = extraction.resolveIds.filter { openNotes[$0] != nil }
-        let resolve = Set(known.filter { openNotes[$0] != .injury })
-        let mention = Set(extraction.mentionedIds.filter { openNotes[$0] != nil } + known.filter { openNotes[$0] == .injury })
-            .subtracting(resolve)
+        let over = Set(extraction.resolveIds.filter { openNotes[$0] != nil })
+        let resolve = over.filter { openNotes[$0] != .injury }
+        let mention = Set(extraction.mentionedIds.filter { openNotes[$0] != nil }).subtracting(over)
         let new = extraction.newNotes
-            .map { NoteExtraction.NewNote(text: $0.text.trimmingCharacters(in: .whitespacesAndNewlines),
-                                          kind: $0.kind, followUp: $0.followUp) }
+            .map { NoteExtraction.NewNote(text: $0.text.trimmingCharacters(in: .whitespacesAndNewlines), kind: $0.kind) }
             .filter { !$0.text.isEmpty }
         return (new, resolve, mention)
     }

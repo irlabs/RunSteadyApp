@@ -2,7 +2,7 @@ import RunSteadyKit
 import SwiftData
 import SwiftUI
 
-/// What Steady remembers from check-ins. Open notes come up in later check-ins; resolved ones don't.
+/// What Steady remembers from check-ins. Steady knows the open ones in later check-ins, not the resolved ones.
 /// Deleting a note makes Steady forget it.
 struct CoachNotesView: View {
     @Environment(\.modelContext) private var context
@@ -48,10 +48,6 @@ private struct NoteRow: View {
             }
             Text(note.text).font(.body)
                 .foregroundStyle(note.isOpen ? .primary : .secondary)
-            if note.isOpen, note.followUp {
-                Label("Steady will ask about this", systemImage: "bubble.left")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("coachNoteRow")

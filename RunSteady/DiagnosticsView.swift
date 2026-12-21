@@ -7,11 +7,7 @@ struct PhoneDiagnosticsView: View {
     @ObservedObject private var store = DiagStore.shared
     @ObservedObject private var push = PushRegistration.shared
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var model: AppModel
     @State private var showWatchLog = false
-    @State private var placeWeek = 5
-    @State private var placeSlot = 1
-    @State private var placed: String?
     @State private var sharing: PendingShare?
     @State private var nothingNew = false
 
@@ -38,26 +34,6 @@ struct PhoneDiagnosticsView: View {
                     Text("Push relay (K3)")
                 } footer: {
                     Text("Install credentials and the APNs token (\(PushRegistration.environment)) to \(Relay.api.host() ?? "?"); the watch gets the credentials with the plan. Test push: \"Run ended upload\" in the watch's diagnostics. Log lines under Push and Notify.")
-                }
-
-                Section {
-                    Stepper("Week \(placeWeek)", value: $placeWeek, in: 1...ProgressionPlan.weeks.count)
-                        .onChange(of: placeWeek) { placeSlot = 1 }
-                    Picker("Session", selection: $placeSlot) {
-                        ForEach(Array(ProgressionPlan.weeks[placeWeek - 1].sessions.enumerated()), id: \.offset) { index, session in
-                            Text("\(session.role.title) · \(session.schedule.summary)").tag(index + 1)
-                        }
-                    }
-                    Button("Make it the next session") {
-                        model.place(stage: placeWeek - 1, slot: placeSlot)
-                        placed = model.storedPlan.plan.title
-                    }
-                    .accessibilityIdentifier("placePlan")
-                    if let placed { Text("Next: \(placed)").font(.footnote).foregroundStyle(.secondary) }
-                } header: {
-                    Text("Plan position (T5)")
-                } footer: {
-                    Text("One-off for the move to 10 weeks: the plan continues from this session once you've run it. Sent to the watch.")
                 }
 
                 Section {

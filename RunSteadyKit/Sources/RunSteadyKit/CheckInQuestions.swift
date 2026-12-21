@@ -46,6 +46,15 @@ public enum CheckInQuestions {
         }
     }
 
+    /// The complaint question. T17: with an open injury note (its text), it names that note, and the slider answers it.
+    public static func complaints(openInjury: String?) -> String {
+        guard let openInjury else { return "Any complaints? Pain, stiffness, tiredness: anything that holds you back." }
+        return "Any complaints? Last time: \(CoachNotes.short(openInjury)). How is that now?"
+    }
+
+    /// T16: complaints told in words, with the slider not moved yet.
+    public static let complaintScore = "Thanks, noted. How bad is it? Set the slider, or tap None if it doesn't hold you back."
+
     /// " in round 2", " in rounds 2 and 3", " in rounds 1, 2 and 4"; empty when unknown.
     static func rounds(_ rounds: [Int]) -> String {
         guard let last = rounds.last else { return "" }
