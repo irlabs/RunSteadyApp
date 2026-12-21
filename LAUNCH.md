@@ -77,7 +77,7 @@ Goal: the phone announces the check-in (with sound) as soon as the watch is back
 
 Not legal advice; get the medical-device question (L4) checked by someone who knows it.
 
-- [ ] L1. **Privacy policy** and **terms of use** at a URL (subscriptions need terms; Apple's standard EULA may do *(verify)*). Include the push relay (K5): per install a random id, a hash of its secret, the APNs token and environment (deleted after 90 days without use); per run its id, end time and reminder time (deleted a day later); logs with shortened ids and times. EU (Scaleway, Paris).
+- [ ] L1. **Privacy policy** and **terms of use** at a URL (subscriptions need terms; Apple's standard EULA may do *(verify)*). Include the push relay (K5): per install a random id, a hash of its secret, the APNs token and environment (deleted after 90 days without use); per run its id, end time and reminder time (deleted a day later); logs with shortened ids and times. EU (Scaleway, Paris). Include diagnostics reports (TASKS Phase DR, opt-in): per check-in the settings, device model/OS, the run, the plan and injury notes before/after, the whole check-in chat and 4 weeks of run history, under a random reporter id, encrypted, kept 180 days; turning it on also sends the last 3 weeks; turning it off deletes them.
 - [ ] L2. **GDPR**: health data is a special category → explicit consent, data minimisation, data deletion (and export) for the coach data on the proxy side, processing agreement with the model provider.
 - [ ] L3. **App Store 5.1.2**: clearly disclose and get explicit permission before sending personal data to a third-party AI (added in late 2025, I believe *(verify)*). **5.1.3**: HealthKit data never for ads, not stored in iCloud.
 - [ ] L4. **EU medical device rules (MDR)**: position as fitness/wellness, not medical. Check the wording around pain and injury.
@@ -96,9 +96,9 @@ Not legal advice; get the medical-device question (L4) checked by someone who kn
 
 ## Beta
 
-- [ ] B1. **External TestFlight** with about 10–20 real beginners for the **full 10 weeks**: gap, structural-walking and early-step-up rules only show up over weeks. Needs Beta App Review, C1 and the prod relay (TASKS K3f: `runsteady-prod`, hostname moved from dev) first. Start as early as possible.
+- [ ] B1. **External TestFlight** with about 10–20 real beginners for the **full 10 weeks**: gap, structural-walking and early-step-up rules only show up over weeks. Needs Beta App Review, C1 and the prod relay (TASKS K3f: `runsteady-prod`, hostname moved from dev) first. Start as early as possible. Needs a visible "Diagnostics reports" switch first (TASKS ST3, or a minimal Privacy row; Phase DR).
 - [ ] B2. **Recruit testers** via the website waitlist (W2) and personal network.
-- [ ] B3. **Review coach transcripts** from testers (with consent) and add bad cases to the C2 scenario set.
+- [ ] B3. **Review coach transcripts** from testers (with consent) and add bad cases to the C2 scenario set: via diagnostics reports (TASKS Phase DR, `server/scripts/reports pull`).
 
 ## Website and marketing
 
