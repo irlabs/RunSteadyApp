@@ -5,7 +5,7 @@ What has to happen before Run Steady goes live for real, paying users. Developme
 ## Order
 
 1. Developer account and entity decision (O1, O2).
-2. Coach proxy, API key out of the app (C1). The check-in push relay (K2–K4) goes on the same backend.
+2. Coach proxy, API key out of the app (C1; TASKS Phase PX), then the cost dashboard (TASKS Phase DA). The check-in push relay (K2–K4) goes on the same backend.
 3. SwiftData schema versioning (E1).
 4. External TestFlight for a full 10 weeks (B1). In parallel: onboarding, subscription, eval harness, legal docs, website.
 5. App Store submission (S1–S6).
@@ -33,18 +33,18 @@ What has to happen before Run Steady goes live for real, paying users. Developme
 
 ## Coach model and harness
 
-- [ ] C1. **Proxy backend** hosted in the EU. The API key lives only there; `Secrets.plist` in the app bundle can be extracted, so it must be gone before any external TestFlight. Logs leave out message content. Monitoring and cost alerts.
-- [ ] C2. **Eval harness first**, before switching models: a scenario set (sore knee, long gap, step-back, early step-up, off-topic question, prompt injection, Dutch input, rude user, very long input). Run it on every prompt or model change; grade some answers in code and some with a model. No fine-tuning.
-- [ ] C3. **EU-hosted model.** Compare with C2: Claude via Bedrock or Vertex in an EU region (keeps current prompts; which models are available there *(verify)*), Mistral (EU company), others. Data processing agreement and zero data retention if offered.
+- [ ] C1. **Proxy backend** hosted in the EU. The API key lives only there; `Secrets.plist` in the app bundle can be extracted, so it must be gone before any external TestFlight. Logs leave out message content. Monitoring and cost alerts. **Steps: TASKS Phase PX** (2026-12-22): minimal version before CI, with an allowlist of testers; A1, A2 and C3 follow.
+- [ ] C2. **Eval harness first**, before switching models: a scenario set (sore knee, long gap, step-back, early step-up, off-topic question, prompt injection, Dutch input, rude user, very long input). Run it on every prompt or model change; grade some answers in code and some with a model. No fine-tuning. First version: TASKS CI11 (runs with the proxy's own code, gives score and cost per version).
+- [ ] C3. **EU-hosted model.** Compare with C2: Claude via Bedrock or Vertex in an EU region (keeps current prompts; which models are available there *(verify)*), Mistral (EU company), others. Data processing agreement and zero data retention if offered. The proxy keeps the provider swappable (TASKS PX5). Decide before the first external tester, together with L2: from then on other people's health data goes to the provider.
 - [ ] C4. **Prompt hardening**: keep the coach on topic, never diagnose, refer to a physio or doctor on pain. The schedule stays safe because code checks every AI proposal against hard limits (C5).
 - [ ] C5. **AI steering** (design + experiment). Goal: the coach picks the best next step for this runner now, from feedback, run data (overruns, extra walking, effort, put-off step-ups) and the slider. Options: A) AI picks rule profiles/parameters; B) AI writes the next session from established practice. Either way code validates against hard limits in RunSteadyKit (max step-up, pain/gap never step up) and falls back to the rule's session. Compare A vs B in the C2 harness (add scenarios: always doing more, "very easy" ratings, sore + adventurous).
 
 ## Abuse and cost safeguards
 
-- [ ] A1. **App Attest** in the proxy: only real installs of the app can call it.
-- [ ] A2. **Entitlement check** in the proxy: verify the StoreKit signed transaction (App Store Server API). App Attest alone doesn't prove the user pays. Together they make user accounts unnecessary.
-- [ ] A3. **Limits**: monthly token cap per user (fair use), max message length, max turns per check-in, rate limit, global kill switch that falls back to the scripted coach.
-- [ ] A4. **Measure cost** per check-in from real token logs before setting the price.
+- [ ] A1. **App Attest** in the proxy: only real installs of the app can call it. When: before external TestFlight; it then replaces the allowlist (TASKS PX2) on prod. Attach it to the coach id. Doesn't work in the Simulator: keep the allowlist on dev.
+- [ ] A2. **Entitlement check** in the proxy: verify the StoreKit signed transaction (App Store Server API). App Attest alone doesn't prove the user pays. Together they make user accounts unnecessary. When: at the paid launch; TestFlight testers don't pay for the coach.
+- [ ] A3. **Limits**: monthly token cap per user (fair use), max message length, max turns per check-in, rate limit, global kill switch that falls back to the scripted coach. In TASKS PX4: a daily cap for everyone, a daily limit per coach id, message limits, off switch. Still to do here: the fair-use limit per month, once the price is known.
+- [ ] A4. **Measure cost** per check-in from real token logs before setting the price. Measured by TASKS PX3 (call log) and Phase DA (dashboard). Placeholder target until then: at most €1 AI cost per runner per month.
 - [ ] A5. **Relay rate limits, sized for the beta** (K3b, `server/src/runsteady_server/ratelimit.py`): per hour 60 requests per install, 200 new installs and 1000 run pushes (the last two across all users). Guesses, far above beta use, not derived from cost. Before the public launch, check Cockpit for `rate-limit` lines and real traffic, and raise the global caps: a launch-day spike could exceed 200 new installs an hour, and a refused run upload means no push for that run.
 
 ## Check-in notification and reminder
@@ -62,7 +62,7 @@ Goal: the phone announces the check-in (with sound) as soon as the watch is back
 - [ ] P1. **StoreKit 2** subscription: yearly + monthly, free trial (introductory offer). Prefer this over token packs; they're confusing for users.
 - [ ] P2. **Paywall** placement: the core (rules, watch app, scripted check-in) stays free; the AI coach is the paid part.
 - [ ] P3. **Restore purchases**, handle expired, billing-retry and refunded states.
-- [ ] P4. **Free tier check**: injury notes from free text come only from the AI. Make sure the tap-based complaint score alone keeps the free plan careful (3 or more opens an injury note).
+- [ ] P4. **Free tier check**: injury notes from free text come only from the AI. Make sure the tap-based complaint score alone keeps the free plan careful (3 or more opens an injury note). The check-in without free text: TASKS PX8.
 
 ## Onboarding
 
@@ -77,7 +77,7 @@ Goal: the phone announces the check-in (with sound) as soon as the watch is back
 
 Not legal advice; get the medical-device question (L4) checked by someone who knows it.
 
-- [ ] L1. **Privacy policy** and **terms of use** at a URL (subscriptions need terms; Apple's standard EULA may do *(verify)*). Include the push relay (K5): per install a random id, a hash of its secret, the APNs token and environment (deleted after 90 days without use); per run its id, end time and reminder time (deleted a day later); logs with shortened ids and times. EU (Scaleway, Paris). Include diagnostics reports (TASKS Phase DR, opt-in): per check-in the settings, device model/OS, the run, the plan and injury notes before/after, the whole check-in chat and 4 weeks of run history, under a random reporter id, encrypted, kept 180 days; turning it on also sends the last 3 weeks; turning it off deletes them.
+- [ ] L1. **Privacy policy** and **terms of use** at a URL (subscriptions need terms; Apple's standard EULA may do *(verify)*). Include the push relay (K5): per install a random id, a hash of its secret, the APNs token and environment (deleted after 90 days without use); per run its id, end time and reminder time (deleted a day later); logs with shortened ids and times. EU (Scaleway, Paris). Include diagnostics reports (TASKS Phase DR, opt-in): per check-in the settings, device model/OS, the run, the plan and injury notes before/after, the whole check-in chat and 4 weeks of run history, under a random reporter id, encrypted, kept 180 days; turning it on also sends the last 3 weeks; turning it off deletes them. Once built, also the coach proxy (TASKS PX): a random coach id with a hash of its secret, per call the time, purpose, model, tokens and cost (never the text), deleted after 90 days; and usage counts per hour and app version without ids (TASKS DA3).
 - [ ] L2. **GDPR**: health data is a special category → explicit consent, data minimisation, data deletion (and export) for the coach data on the proxy side, processing agreement with the model provider.
 - [ ] L3. **App Store 5.1.2**: clearly disclose and get explicit permission before sending personal data to a third-party AI (added in late 2025, I believe *(verify)*). **5.1.3**: HealthKit data never for ads, not stored in iCloud.
 - [ ] L4. **EU medical device rules (MDR)**: position as fitness/wellness, not medical. Check the wording around pain and injury.

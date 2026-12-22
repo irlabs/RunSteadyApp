@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run Steady dashboard (prototype, mock data)</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,.10); --wash: #f1f1f1;
+  --s1: #257de0; --s1-track: #cce3fd; --hl: #e4f0fe; --picked: #9dc8f7; --s2: #f47230; --s3: #00b894; --other: #9a9a9a;
+  --good: #0aac23; --warn: #fbb315; --crit: #dc3c3d; --good-text: #006c10;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,.10); --wash: #262626;
+    --s1: #338ced; --s1-track: #0e3d7e; --hl: #14304f; --picked: #9dc8f7; --s2: #e76624; --s3: #00a888; --other: #7d7d7d;
+    --good-text: #53c556;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+  --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,.10); --wash: #262626;
+  --s1: #338ced; --s1-track: #0e3d7e; --hl: #14304f; --picked: #9dc8f7; --s2: #e76624; --s3: #00a888; --other: #7d7d7d;
+  --good-text: #53c556;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1180px; margin: 0 auto; padding: 24px 24px 64px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 20px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 16px; margin: 0; }
+h3 { font-size: 13px; font-weight: 600; margin: 0; }
+.muted { color: var(--ink2); }
+.badge { background: var(--warn); color: #0b0b0b; font-weight: 600; font-size: 12px; padding: 2px 8px; border-radius: 4px; }
+.sync { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink2); align-items: center; }
+.ok::before { content: "✓ "; color: var(--good-text); font-weight: 700; }
+button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--ring); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button:hover { background: var(--wash); }
+button:disabled { color: var(--ink2); opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 16px 18px; }
+.tiles { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 12px; }
+.tile .value { font-size: 26px; font-weight: 600; margin: 2px 0; }
+.tile.hero .value { font-size: 48px; line-height: 1.1; }
+.tile .note { font-size: 12px; color: var(--ink2); }
+.meter { height: 6px; border-radius: 3px; background: var(--s1-track); margin: 8px 0 6px; }
+.meter i { display: block; height: 100%; border-radius: 3px; background: var(--s1); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; margin: 24px 0 12px; }
+.seg { display: inline-flex; gap: 2px; background: var(--wash); border-radius: 8px; padding: 2px; }
+.seg button { border: 0; background: transparent; }
+.seg button[aria-pressed="true"] { background: var(--surface); font-weight: 600; box-shadow: 0 0 0 1px var(--ring); }
+.filters .versions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.filters label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink2); font-size: 13px; }
+select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--ring); border-radius: 6px; padding: 4px 6px; }
+section { margin-top: 12px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 10px; }
+.head .right { margin-left: auto; }
+.small { font-size: 12px; padding: 2px 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.legend button { border: 0; background: transparent; font-size: 12px; padding: 2px 8px; display: inline-flex; align-items: center; gap: 6px; }
+.legend button[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
+.legend b { width: 10px; height: 10px; border-radius: 2px; }
+.legend b.line { width: 14px; height: 2px; }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--ink2); font-size: 11px; font-variant-numeric: tabular-nums; }
+svg text.lab { fill: var(--ink); font-size: 12px; }
+.two { display: grid; grid-template-columns: 1.5fr 1fr; gap: 24px; }
+.four { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+.scroll { overflow-x: auto; }
+.tall { max-height: 300px; overflow: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; font-weight: 500; color: var(--ink2); padding: 6px 10px 6px 0; border-bottom: 1px solid var(--axis); white-space: nowrap; }
+td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; vertical-align: middle; }
+th.n, td.n { text-align: right; }
+#builds th:last-child, #builds td:last-child { padding-left: 28px; }
+.bar { display: inline-block; height: 10px; border-radius: 0 4px 4px 0; background: var(--other); vertical-align: middle; margin-right: 8px; min-width: 2px; }
+.bar.live { background: var(--s1); }
+.tag { font-size: 11px; font-weight: 600; border: 1px solid var(--axis); border-radius: 4px; padding: 0 5px; margin-left: 6px; white-space: nowrap; }
+tr.sel td { background: var(--hl); }
+th:first-child, td:first-child { padding-left: 8px; }
+th:last-child, td:last-child { padding-right: 8px; }
+tr.sub td { font-size: 12px; color: var(--ink2); padding: 4px 10px 4px 0; }
+tr.sub td:first-child { padding-left: 28px; }
+.exp { border: 0; background: transparent; padding: 0 4px 0 0; }
+.status { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--grid); font-size: 13px; }
+.w::before { content: "▲ "; color: var(--warn); }
+#tip { position: fixed; pointer-events: none; z-index: 9; background: var(--surface); border: 1px solid var(--ring); box-shadow: 0 4px 16px rgba(0,0,0,.18); border-radius: 8px; padding: 8px 10px; font-size: 12px; min-width: 150px; display: none; }
+#tip .t { color: var(--ink2); margin-bottom: 4px; }
+#tip .r { display: flex; align-items: center; gap: 6px; }
+#tip .r i { width: 10px; height: 3px; border-radius: 2px; }
+#tip .r strong { min-width: 52px; }
+#tip .r span { color: var(--ink2); }
+@media (max-width: 860px) { .tiles { grid-template-columns: 1fr 1fr; } .two { grid-template-columns: 1fr; } .four { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Run Steady</h1><span class="badge">Mock data</span>
+    <div class="sync">
+      <span class="ok">Scaleway 09:00</span><span class="ok">Coach log 08:40</span>
+      <span class="ok">Claude bill, data up to 06:00</span><span class="ok">TestFlight yesterday</span>
+      <button id="refresh" class="small">Refresh</button>
+    </div>
+  </header>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="filters">
+    <div class="seg" id="period" role="group" aria-label="Period"></div>
+    <div class="seg" id="step" role="group" aria-label="Step"></div>
+    <span class="muted" id="range"></span>
+    <div class="versions">
+      <label>App <select id="app"></select></label>
+      <label>Prompt <select id="prompt"></select></label>
+    </div>
+  </div>
+
+  <section class="card">
+    <div class="head"><h2>Costs</h2><span class="muted" id="costTotal"></span><button class="small right" data-table="cost">Show table</button></div>
+    <div class="legend" id="legend"></div>
+    <div id="cost"></div>
+    <div class="status">
+      <span class="ok" id="recon"></span>
+      <span class="muted" id="filterNote">Filtered: database cost follows the runs that caused it. Other Scaleway costs can't be split by version and are left out, and evals have no app version.</span>
+      <span class="muted" id="stripNote">Grey line under the chart: laptop was asleep, database cost estimated from CPU use.</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="head"><h2>Coach versions</h2><span class="muted">All versions since the start, whatever period is chosen above. Every version runs the same test chats, so their costs compare fairly.</span></div>
+    <div class="two">
+      <div class="scroll"><table id="versions"></table></div>
+      <div><h3>Better is up, cheaper is left</h3><div class="muted" style="font-size:12px">Eval score against cost per check-in, on the same test chats</div><div id="scatter"></div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="head"><h2>Usage</h2><button class="small right" data-table="usage">Show table</button></div>
+    <div class="four" id="usage"></div>
+    <div class="status" id="usageStatus"></div>
+  </section>
+
+  <section class="card">
+    <div class="head"><h2>Builds</h2><span class="muted">TestFlight</span></div>
+    <div class="scroll"><table id="builds"></table></div>
+  </section>
+
+  <p class="muted" style="margin:16px 2px">Revenue appears here after the launch.</p>
+</main>
+<div id="tip" role="status"></div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- mock data
+// Real: list prices per million tokens (Haiku 5.5 $0.10/$0.50, Sonnet 5.6 $2/$10) and about EUR 0.0115 per
+// database wake-up (K0f). Invented: everything else, including token counts, usage, scores and the dollar rate.
+const H = 3600e3, DAY = 24 * H, NOW = new Date(2027, 1, 14, 9).getTime(), DAYS = 60, EUR = 0.9, WAKE = 0.0115;
+const RUNS_PER_MONTH = 13, TARGET = 1, CAP_USD = 1;
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const HAIKU = [0.10, 0.50], SONNET = [2, 10];
+const VERSIONS = [
+  { id: "v4", model: "Haiku 5.5", effort: "medium", from: 0, to: 15, talk: HAIKU, ext: HAIKU, out: 1, wait: 1.8, score: 68 },
+  { id: "v5", model: "Haiku 5.5", effort: "medium", from: 15, to: 30, talk: HAIKU, ext: HAIKU, out: 1.25, wait: 1.9, score: 76 },
+  { id: "v6", model: "Sonnet 5.6", effort: "medium", from: 30, to: 45, talk: SONNET, ext: SONNET, out: 1, wait: 3.9, score: 91 },
+  { id: "v7", model: "Sonnet 5.6, notes by Haiku", effort: "low", from: 45, to: 60, talk: SONNET, ext: HAIKU, out: .55, wait: 2.6, score: 88 },
+  { id: "v8", model: "Haiku 5.5", effort: "high", from: null, talk: HAIKU, ext: HAIKU, out: 2.6, wait: 3.1, score: 80 },
+];
+const PURPOSES = { wrap: ["Wrap-up", 2500, 700], reply: ["Chat reply", 3000, 500], extract: ["Note extraction", 900, 250] };
+const callCost = (v, p) => {
+  const [, tin, tout] = PURPOSES[p], price = p === "extract" ? v.ext : v.talk, n = .85 + rnd() * .3;
+  return (tin * price[0] + tout * (p === "extract" ? 1 : v.out) * price[1]) / 1e6 * n * EUR;
+};
+const midnight = t => new Date(t).setHours(0, 0, 0, 0);
+const start = midnight(NOW) - (DAYS - 1) * DAY;
+const hours = Array.from({ length: Math.round((NOW - start) / H) }, (_, i) => {
+  const t = start + i * H, h = new Date(t).getHours();
+  return { t, asleep: h < 7 || h === 23 || (i > 40 * 24 && i < 42 * 24) };
+});
+const OTHER = 0.0004;                                                         // storage and functions, per hour
+const events = [], evals = [];                                                // one event per run; one entry per eval chat
+function chatCost(v, scenario) {                                              // evals: the same 12 chats every round
+  const live = scenario === undefined;
+  const chat = live ? (rnd() < .45 ? 0 : 1 + Math.floor(rnd() * 4)) : scenario % 4, typed = live ? (rnd() < .5 ? 0 : 1) : scenario % 2;
+  const n = { wrap: 1, reply: chat, extract: chat + typed }, cost = { wrap: 0, reply: 0, extract: 0 };
+  for (const p in n) for (let k = 0; k < n[p]; k++) cost[p] += callCost(v, p);
+  return { v: v.id, n, cost, total: cost.wrap + cost.reply + cost.extract, calls: n.wrap + n.reply + n.extract };
+}
+const RELEASES = [["0.9.0", 0], ["0.9.1", 18], ["0.9.2", 35], ["0.9.3", 53]];
+const RUNNERS = [[0, 0], [15, .5], [15, 1], [15, 2], [30, 1.5], [30, 3], [30, 5], [30, 99]];  // [joined on day, days until they update]
+const installed = ([joined, lag], day) => RELEASES.findLast(([, d]) => d <= joined || day >= d + lag)[0];
+hours.forEach(({ t }, i) => {
+  const day = i / 24, h = new Date(t).getHours();
+  const share = h >= 7 && h <= 10 ? .13 : h >= 17 && h <= 20 ? .11 : 0;       // mornings and evenings
+  const v = VERSIONS.find(x => x.from !== null && day >= x.from && day < x.to);
+  RUNNERS.forEach(who => {
+    if (day < who[0] || rnd() >= RUNS_PER_MONTH / 30 * share) return;
+    const c = rnd() < .92 ? chatCost(v) : null;                               // no check-in: one reminder push
+    events.push({ t, app: installed(who, day), v: c && c.v, c, db: WAKE * (c ? 3.2 : 2.2), pushes: c ? 1 : 2 });
+  });
+  VERSIONS.forEach(x => {                                                     // eval rounds of 12 before going live
+    const d = x.from === null ? 57 : Math.max(x.from - 2, 1);
+    if ((Math.floor(day) === d && h === 14) || (Math.floor(day) === d + 1 && h === 11)) for (let k = 0; k < 12; k++) evals.push({ t, ...chatCost(x, k) });
+  });
+});
+const BUILDS = [
+  ["0.9.3", "270208.1412", "8 Feb", 8, 61, 0, 3, 84], ["0.9.2", "270121.0930", "21 Jan", 8, 143, 2, 5, 66],
+  ["0.9.1", "270104.2015", "4 Jan", 4, 77, 1, 2, 49], ["0.9.0", "261125.1120", "25 Nov", 1, 38, 4, 0, 9],
+];
+
+// ---------------------------------------------------------------- helpers
+const $ = id => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const k in attrs) k === "onclick" ? e.onclick = attrs[k] : e.setAttribute(k, attrs[k]);
+  e.append(...kids); return e;
+};
+const svgEl = (tag, attrs = {}, text) => {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+const eur = v => "€" + v.toFixed(v >= .1 || v === 0 ? 2 : 3);
+const ct = v => (v * 100).toFixed(v < .01 ? 2 : 1) + " ct";
+const int = v => Math.round(v).toLocaleString("en");
+const dateFmt = (t, o) => new Date(t).toLocaleString("en-GB", o);
+function ticks(max) {
+  if (!(max > 0)) return [0, 1];
+  const raw = max / 4, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].find(m => m * p >= raw) * p;
+  const out = []; for (let v = 0; v < max + step * .999; v += step) out.push(+v.toFixed(10)); return out;
+}
+const tip = $("tip");
+function showTip(x, y, title, rows) {
+  tip.replaceChildren(el("div", { class: "t" }, title), ...rows.map(([color, value, label]) =>
+    el("div", { class: "r" }, el("i", { style: `background:${color || "transparent"}` }), el("strong", {}, value), el("span", {}, label))));
+  tip.style.display = "block";
+  tip.style.left = Math.min(x + 14, innerWidth - tip.offsetWidth - 8) + "px";
+  tip.style.top = Math.max(8, Math.min(y - 20, innerHeight - tip.offsetHeight - 8)) + "px";
+}
+const hideTip = () => tip.style.display = "none";
+
+// ---------------------------------------------------------------- bars and lines on the same time axis
+let links = {};                                                               // charts that share one hover line
+function plot(host, buckets, series, { type = "bars", height, fmt, label, tick, axis = true, strip = false, name, integer = false, partial = false, link, over = null }) {
+  const W = host.clientWidth, L = 42, R = over ? 28 : 0, B = axis ? 24 : 8, T = 8, w = W - L - R, h = height - T - B;
+  let scale = ticks(Math.max(...buckets.map(b => sum(series, s => b[s.key]))));
+  if (integer) { scale = scale.filter(Number.isInteger); if (scale.length < 2) scale = [0, 1]; }
+  const top = scale.at(-1), y = v => T + h - v / top * h, band = w / buckets.length, mid = i => L + (i + .5) * band;
+  const gap = band > 6 ? 2 : 1, bw = Math.max(1, Math.min(24, band - gap));
+  const svg = svgEl("svg", { height, viewBox: `0 0 ${W} ${height}`, tabindex: 0, role: "img", "aria-label": `${name}. Use the arrow keys to read each point, or show the table.` });
+  scale.forEach(v => {
+    svg.append(svgEl("line", { x1: L, x2: L + w, y1: y(v), y2: y(v), stroke: v ? "var(--grid)" : "var(--axis)" }),
+      svgEl("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, integer ? int(v) : "€" + (top < .1 ? v.toFixed(3) : v.toFixed(2))));
+  });
+  const hover = svgEl("line", { y1: type === "bars" ? T : 0, y2: T + h, stroke: "var(--ink2)", opacity: 0 }); svg.append(hover);
+  const dots = [];
+  const drawLine = (s, y) => {
+    const at = i => `${mid(i)},${y(buckets[i][s.key])}`, end = buckets.length - 1;
+    const pen = { fill: "none", stroke: s.color, "stroke-width": buckets.length > 60 ? 1.5 : 2, "stroke-linejoin": "round", "stroke-linecap": "round" };
+    const done = partial ? end : end + 1, points = buckets.slice(0, done).map((_, i) => at(i)).join(" ");
+    if (partial && end) svg.append(svgEl("polyline", { ...pen, points: `${at(end - 1)} ${at(end)}`, "stroke-dasharray": "2 5" }));      // today isn't over: dashed
+    svg.append(svgEl("polyline", { ...pen, points }),
+      svgEl("circle", { cx: mid(end), cy: y(buckets[end][s.key]), r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2 }));
+    const dot = svgEl("circle", { r: 5, fill: s.color, stroke: "var(--surface)", "stroke-width": 2, opacity: 0 }); dots.push([dot, s, y]);
+  };
+  if (type === "line") series.forEach(s => drawLine(s, y));
+  if (over) {                                                                  // second measure: same baseline, own axis on the right, no gridlines, behind the bars
+    let own = ticks(Math.max(...buckets.map(b => b[over.key]))).filter(Number.isInteger); if (own.length < 2) own = [0, 1];
+    const yo = v => T + h - v / own.at(-1) * h;
+    own.forEach(v => svg.append(svgEl("text", { x: W, y: yo(v) + 4, "text-anchor": "end" }, int(v))));
+    drawLine(over, yo);
+  }
+  if (type === "bars") buckets.forEach((b, i) => {
+    const x = mid(i) - bw / 2, parts = series.filter(s => b[s.key] > 0); let base = 0;
+    parts.forEach((s, k) => {
+      const y0 = y(base), y1 = y(base += b[s.key]), last = k === parts.length - 1;
+      let hh = y0 - y1; if (k && hh > 4) hh -= 2;
+      const r = last ? Math.min(4, bw / 2, hh) : 0;
+      svg.append(svgEl("path", { fill: s.color, d: `M${x},${y1 + hh}V${y1 + r}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}V${y1 + hh}Z` }));
+    });
+  });
+  svg.append(...dots.map(d => d[0]));
+  buckets.forEach((b, i) => {
+    if (strip && b.asleep) svg.append(svgEl("rect", { x: L + i * band, y: T + h + 2, width: band + .5, height: 3, fill: "var(--other)" }));
+    const text = axis && tick(b, i);
+    if (text) svg.append(svgEl("text", { x: mid(i), y: height - 4, "text-anchor": i > buckets.length - 3 && buckets.length > 20 ? "end" : "middle" }, text));
+  });
+  const group = links[link ?? name] ??= { at: -1, marks: [] };
+  group.marks.push(i => {
+    hover.setAttribute("opacity", i < 0 ? 0 : .6); dots.forEach(([d]) => d.setAttribute("opacity", i < 0 ? 0 : 1));
+    if (i < 0) return;
+    hover.setAttribute("x1", mid(i)); hover.setAttribute("x2", mid(i));
+    dots.forEach(([d, s, y]) => { d.setAttribute("cx", mid(i)); d.setAttribute("cy", y(buckets[i][s.key])); });
+  });
+  const show = (i, px, py) => {
+    const at = group.at = Math.max(0, Math.min(buckets.length - 1, i)), b = buckets[at], box = svg.getBoundingClientRect();
+    group.marks.forEach(m => m(at));
+    const own = [...series].reverse().map(s => [s.color, fmt(b[s.key]), s.name]);
+    if (type === "bars") own.unshift(["", fmt(sum(series, s => b[s.key])), "Total"]);
+    const rows = over ? [...own, [over.color, over.fmt(b[over.key]), over.name]] : own;
+    if (strip && b.asleep) rows.push(["var(--other)", "asleep", "database estimated"]);
+    showTip(px ?? box.left + mid(at), py ?? box.top + 30, label(b), rows);
+  };
+  const hide = () => { group.marks.forEach(m => m(-1)); hideTip(); };
+  svg.onpointermove = e => { const x = e.clientX - svg.getBoundingClientRect().left - L; x < 0 ? hide() : show(Math.floor(x / band), e.clientX, e.clientY); };
+  svg.onpointerleave = hide; svg.onblur = hide;
+  svg.onkeydown = e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); show(group.at < 0 ? buckets.length - 1 : group.at + d); } };
+  host.replaceChildren(svg);
+}
+function dataTable(host, buckets, cols, label) {
+  host.replaceChildren(el("div", { class: "tall" }, el("table", {},
+    el("tr", {}, el("th", {}, "Time"), ...cols.map(c => el("th", { class: "n" }, c.name))),
+    ...[...buckets].reverse().map(b => el("tr", {}, el("td", {}, label(b)), ...cols.map(c => el("td", { class: "n" }, c.fmt(b[c.key]))))))));
+}
+
+// ---------------------------------------------------------------- state and rendering
+const COSTS = [
+  { key: "coach", name: "Coach (runners)", color: "var(--s1)" }, { key: "evals", name: "Coach (evals)", color: "var(--s2)" },
+  { key: "db", name: "Database", color: "var(--s3)" }, { key: "other", name: "Other Scaleway", color: "var(--other)" },
+];
+const RUNS = { key: "runs", name: "Runs", color: "var(--s1)", fmt: v => int(v) };
+const USAGE = [
+  { key: "runs", name: "Runs" }, { key: "checkins", name: "Check-ins" }, { key: "calls", name: "Coach calls" }, { key: "pushes", name: "Pushes" },
+];
+const PERIODS = { "24 hours": 1, "7 days": 7, "30 days": 30, "Everything": DAYS };
+const state = { period: "30 days", step: "day", app: "all", v: "all", hidden: new Set(), table: {}, open: new Set() };
+
+function bucketize(data, step) {
+  if (step === "hour") return data;
+  const map = new Map();
+  data.forEach(h => {
+    const k = new Date(h.t).setHours(0, 0, 0, 0);
+    if (!map.has(k)) map.set(k, { t: k, coach: 0, evals: 0, db: 0, other: 0, runs: 0, checkins: 0, calls: 0, pushes: 0 });
+    const b = map.get(k); for (const f in b) if (f !== "t") b[f] += h[f];
+  });
+  return [...map.values()];
+}
+function choose(host, names, key, slice) {                                        // each option shows its share of the runs: adoption
+  const opts = names.map(n => { const k = slice.filter(e => e[key] === n).length; return [n, `${n} (${slice.length ? Math.round(k / slice.length * 100) : 0}%)`]; });
+  host.replaceChildren(...[["all", "All versions"], ...opts].map(([value, text]) => { const o = el("option", { value }, text); o.selected = state[key] === value; return o; }));
+  host.onchange = () => { state[key] = host.value; render(); };
+}
+function seg(host, options, current, pick, disabled = () => false) {
+  host.replaceChildren(...options.map(([value, text]) => {
+    const b = el("button", { "aria-pressed": value === current, onclick: () => pick(value) }, text); b.disabled = disabled(value); return b;
+  }));
+}
+function tile(cls, label, value, ...rest) { return el("div", { class: "card tile " + cls }, el("div", { class: "muted" }, label), el("div", { class: "value" }, value), ...rest); }
+const note = t => el("div", { class: "note" }, t);
+const meter = f => el("div", { class: "meter" }, el("i", { style: `width:${Math.min(100, f * 100)}%` }));
+
+function render() {
+  links = {};
+  const days = PERIODS[state.period], from = days === 1 ? NOW - DAY : midnight(NOW) - (days - 1) * DAY;
+  const step = days > 7 ? "day" : days === 1 ? "hour" : state.step;
+  const anyApp = state.app === "all", anyPrompt = state.v === "all", filtered = !(anyApp && anyPrompt);
+  const inPeriod = events.filter(e => e.t >= from), slice = inPeriod.filter(e => (anyApp || e.app === state.app) && (anyPrompt || e.v === state.v));
+  const data = hours.filter(h => h.t >= from).map(h => ({ ...h, coach: 0, evals: 0, db: 0, other: filtered ? 0 : OTHER, runs: 0, checkins: 0, calls: 0, pushes: 0 }));
+  const at = t => data[Math.round((t - data[0].t) / H)];
+  slice.forEach(e => { const h = at(e.t); h.runs++; h.pushes += e.pushes; h.db += e.db; if (e.c) { h.checkins++; h.calls += e.c.calls; h.coach += e.c.total; } });
+  if (anyApp) evals.filter(c => c.t >= from && (anyPrompt || c.v === state.v)).forEach(c => at(c.t).evals += c.total);
+  const buckets = bucketize(data, step), live = slice.filter(e => e.c).map(e => e.c);
+  choose($("app"), RELEASES.map(x => x[0]).reverse(), "app", inPeriod);
+  choose($("prompt"), VERSIONS.map(x => x.id).reverse(), "v", inPeriod.filter(e => e.v));
+
+  seg($("period"), Object.keys(PERIODS).map(p => [p, p]), state.period, p => { state.period = p; render(); });
+  seg($("step"), [["hour", "Per hour"], ["day", "Per day"]], step, s => { state.step = s; render(); }, s => s !== step && days !== 7);
+  $("range").textContent = `${dateFmt(from, { day: "numeric", month: "short" })} to ${dateFmt(NOW, { day: "numeric", month: "short", year: "numeric" })}`;
+
+  // Headline numbers
+  const per = live.length ? sum(live, c => c.total) / live.length : null;
+  const otherShare = OTHER * data.length / Math.max(1, inPeriod.filter(e => e.c).length);
+  const server = live.length ? sum(slice, e => e.db) / live.length + otherShare : 0;
+  const monthStart = new Date(2027, 1, 1).getTime(), since = t => e => e.t >= t;
+  const spent = sum(events.filter(since(monthStart)), e => e.db + (e.c ? e.c.total : 0)) + sum(evals.filter(since(monthStart)), c => c.total) + OTHER * (NOW - monthStart) / H;
+  // Forecast: what's spent, plus the last week's pace of check-ins at the cost of the selected versions.
+  const perDay = events.filter(e => e.c && e.t >= NOW - 7 * DAY).length / 7, daysLeft = 28 - (NOW - monthStart) / DAY;
+  const forecast = per === null ? null : spent + daysLeft * perDay * (per + server);
+  const chosen = [anyApp ? "" : `app ${state.app}`, anyPrompt ? "" : `prompt ${state.v}`].filter(Boolean).join(", ");
+  const today = sum(events.filter(e => e.c && e.t >= midnight(NOW)), e => e.c.total) / EUR;
+  const calls = live.length ? sum(live, c => c.calls) / live.length : 0;
+  $("tiles").replaceChildren(
+    per === null ? tile("hero", "AI cost per runner per month", "–", note("No check-ins for this choice"))
+      : tile("hero", "AI cost per runner per month", eur(per * RUNS_PER_MONTH), meter(per * RUNS_PER_MONTH / TARGET),
+          note(`Target: at most ${eur(TARGET)}. With server costs: ${eur((per + server) * RUNS_PER_MONTH)}`), ...(chosen ? [note(`Only ${chosen}`)] : [])),
+    tile("", "AI cost per check-in", per === null ? "–" : ct(per), note(`${live.length} check-ins, ${calls.toFixed(1)} calls each`)),
+    tile("", "February so far", eur(spent), note(forecast === null ? "No forecast for this choice" : `Forecast for the month: ${eur(forecast)}${chosen ? `, if everyone used ${chosen}` : ""}`)),
+    tile("", "Spending cap today", `$${today.toFixed(2)}`, meter(today / CAP_USD), note(`Coach stops at $${CAP_USD.toFixed(2)} per day`)));
+
+  // Costs
+  const shown = COSTS.filter(s => !state.hidden.has(s.key));
+  $("legend").replaceChildren(...[...COSTS, RUNS].map(s => el("button", { "aria-pressed": !state.hidden.has(s.key), title: "Show or hide", onclick: () => {
+    state.hidden.has(s.key) ? state.hidden.delete(s.key) : state.hidden.add(s.key); if (state.hidden.size > COSTS.length) state.hidden.clear(); render();
+  } }, el("b", { class: s === RUNS ? "line" : "", style: `background:${s.color}` }), s === RUNS ? `Runs ${int(sum(data, h => h.runs))} (right axis)` : `${s.name} ${eur(sum(data, h => h[s.key]))}`)));
+  $("costTotal").textContent = `${eur(sum(data, h => sum(shown, s => h[s.key])))} in ${state.period === "Everything" ? "60 days" : state.period}`;
+  const label = b => step === "hour" ? dateFmt(b.t, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : dateFmt(b.t, { weekday: "short", day: "numeric", month: "short" }) + (b.t === midnight(NOW) ? ", so far" : "");
+  const dm = t => dateFmt(t, { day: "numeric", month: "short" });
+  const tick = dense => (b, i) => {
+    if (step === "hour") { const h = new Date(b.t).getHours(); return days === 1 ? (h % (dense ? 12 : 3) ? "" : dateFmt(b.t, { hour: "2-digit", minute: "2-digit" })) : h === 12 && !(dense && Math.floor(i / 24) % 3) ? dm(b.t) : ""; }
+    const every = days === 7 ? (dense ? 3 : 1) : days === 30 ? (dense ? 14 : 5) : dense ? 28 : 7; return i % every ? "" : dm(b.t);
+  };
+  if (state.table.cost) dataTable($("cost"), buckets, [...COSTS.map(s => ({ ...s, fmt: eur })), RUNS], label);
+  else plot($("cost"), buckets, shown, { height: 280, fmt: eur, label, tick: tick(false), strip: step === "hour", partial: step === "day",
+    name: "Costs and runs over time", over: state.hidden.has("runs") ? null : RUNS });
+  $("stripNote").hidden = step !== "hour" || !!state.table.cost;
+  $("filterNote").hidden = !filtered; $("recon").hidden = filtered;
+  const ai = sum(data, h => h.coach + h.evals);
+  $("recon").textContent = `Claude's bill ${eur(ai * 1.012)}, our own log ${eur(ai)}: 1.2% apart`;
+
+  // Coach versions
+  const rows = VERSIONS.map(v => {
+    const own = events.filter(e => e.v === v.id).map(e => e.c), list = evals.filter(c => c.v === v.id);
+    return { ...v, n: own.length, list, cost: sum(list, c => c.total) / list.length, real: sum(own, c => c.total) / own.length, calls: sum(own, c => c.calls) / own.length, status: v.id === "v7" ? "live" : own.length ? "" : "evals only" };
+  }).reverse();
+  const maxCost = Math.max(...rows.map(r => r.cost));
+  $("versions").replaceChildren(
+    el("tr", {}, ...["Prompt, model, effort", "Cost, same test chats", "Real check-ins", "Calls", "Wait", "Score"].map((t, i) => el("th", i > 1 ? { class: "n" } : {}, t))),
+    ...rows.flatMap(r => {
+      const open = state.open.has(r.id);
+      const mark = state.v === r.id ? " sel" : "";
+      const main = el("tr", { class: mark },
+        el("td", {}, el("button", { class: "exp", "aria-expanded": open, title: "Split by purpose", onclick: () => { open ? state.open.delete(r.id) : state.open.add(r.id); render(); } }, open ? "▾" : "▸"),
+          el("strong", {}, r.id), ...(r.status ? [el("span", { class: "tag" }, r.status)] : []), el("div", { class: "muted", style: "font-size:12px;padding-left:18px" }, `${r.model}, ${r.effort}`)),
+        el("td", { style: "white-space:nowrap" }, el("span", { class: "bar" + (r.status === "live" ? " live" : ""), style: `width:${r.cost / maxCost * 90}px` }), ct(r.cost)),
+        el("td", { class: "n" }, r.n ? ct(r.real) : "–", el("div", { class: "muted", style: "font-size:12px" }, r.n ? `${r.n} check-ins` : "none yet")),
+        ...[r.n ? r.calls.toFixed(1) : "–", r.wait.toFixed(1) + " s", r.score].map(t => el("td", { class: "n" }, String(t))));
+      return [main, ...(open ? Object.keys(PURPOSES).map(p => el("tr", { class: "sub" + mark }, el("td", {}, PURPOSES[p][0]),
+        el("td", {}, ct(sum(r.list, c => c.cost[p]) / r.list.length)), el("td"), el("td", { class: "n" }, (sum(r.list, c => c.n[p]) / r.list.length).toFixed(1)), el("td"), el("td"))) : [])];
+    }));
+  scatter($("scatter"), rows);
+
+  // Usage
+  if (state.table.usage) { $("usage").style.display = "block"; dataTable($("usage"), buckets, USAGE.map(s => ({ ...s, fmt: int })), label); }
+  else {
+    $("usage").style.display = "";
+    $("usage").replaceChildren(...USAGE.map(s => el("div", { id: "u-" + s.key })));
+    USAGE.forEach(s => {
+      const box = el("div"); $("u-" + s.key).append(el("h3", {}, s.name), el("div", { style: "font-size:22px;font-weight:600" }, int(sum(data, h => h[s.key]))), box);
+      plot(box, buckets, [{ ...s, color: "var(--s1)" }], { type: "line", height: 120, fmt: int, label, tick: tick(true), name: s.name, integer: true, partial: step === "day", link: "usage" });
+    });
+  }
+  $("usageStatus").replaceChildren(...(filtered ? [el("span", { class: "muted" }, "All versions:")] : []), ...(days === 1 ? [el("span", { class: "ok" }, "No errors"), el("span", { class: "ok" }, "No limits reached")]
+    : [el("span", { class: "w" }, "2 coach calls failed (Claude overloaded, 11 Feb)"), el("span", { class: "w" }, "1 runner reached the daily limit (9 Feb)"), el("span", { class: "ok" }, "No failed pushes")]));
+
+  // Builds
+  $("builds").replaceChildren(el("tr", {}, ...["Version", "Build", "Uploaded", "Installs", "Sessions", "Crashes", "Feedback", "Expires"].map((t, i) => el("th", i > 2 && i < 7 ? { class: "n" } : {}, t))),
+    ...BUILDS.map(b => el("tr", { class: b[0] === state.app ? "sel" : "" }, ...b.map((c, i) => i === 7 ? el("td", {}, el("span", { class: c < 14 ? "w" : "" }, `in ${c} days`)) : el("td", i > 2 ? { class: "n" } : {}, String(c))))));
+}
+
+function scatter(host, rows) {
+  const W = host.clientWidth, height = 250, L = 34, B = 36, T = 14, R = 50, w = W - L - R, h = height - T - B;
+  const limit = TARGET / RUNS_PER_MONTH, xs = ticks(Math.max(limit, ...rows.map(r => r.cost)) * 100), xt = xs.at(-1);
+  const x = v => L + v * 100 / xt * w, y = v => T + h - (v - 50) / 50 * h;
+  const svg = svgEl("svg", { height, viewBox: `0 0 ${W} ${height}`, role: "img", "aria-label": "Eval score against cost per check-in, same numbers as the table" });
+  [50, 60, 70, 80, 90, 100].forEach(v => svg.append(svgEl("line", { x1: L, x2: L + w, y1: y(v), y2: y(v), stroke: v === 50 ? "var(--axis)" : "var(--grid)" }), svgEl("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, v)));
+  xs.forEach(v => svg.append(svgEl("text", { x: x(v / 100), y: height - B + 16, "text-anchor": "middle" }, v)));
+  svg.append(svgEl("text", { x: L + w / 2, y: height - 4, "text-anchor": "middle" }, "ct per check-in"),
+    svgEl("line", { x1: x(limit), x2: x(limit), y1: T, y2: T + h, stroke: "var(--ink2)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }),
+    svgEl("text", { x: x(limit) - 6, y: y(50) - 8, "text-anchor": "end" }, `Target ${ct(limit)}`));
+  rows.forEach(r => {
+    const live = r.status === "live", picked = r.id === state.v;
+    const g = svgEl("g", { tabindex: 0, "aria-label": `${r.id}: score ${r.score}, ${ct(r.cost)}` });
+    g.append(svgEl("circle", { cx: x(r.cost), cy: y(r.score), r: 13, fill: "transparent" }),
+      svgEl("circle", { cx: x(r.cost), cy: y(r.score), r: live || picked ? 7 : 5, fill: picked ? "var(--picked)" : live ? "var(--s1)" : "var(--other)", stroke: picked ? "var(--s1)" : "var(--surface)", "stroke-width": picked ? 1.5 : 2 }),
+      svgEl("text", { class: "lab", x: x(r.cost) + (live ? -12 : 12), y: y(r.score) + 4, "text-anchor": live ? "end" : "start", "font-weight": live || picked ? 700 : 400 }, live ? r.id + " (live)" : r.id));
+    const show = e => { const b = g.getBoundingClientRect(); showTip(e.clientX || b.right, e.clientY || b.top, `${r.id}, ${r.model}, ${r.effort}`, [["", String(r.score), "eval score"], ["", ct(r.cost), "per check-in"], ["", r.wait.toFixed(1) + " s", "wait"]]); };
+    g.onpointermove = show; g.onfocus = show; g.onpointerleave = hideTip; g.onblur = hideTip; svg.append(g);
+  });
+  host.replaceChildren(svg);
+}
+
+document.querySelectorAll("[data-table]").forEach(b => b.onclick = () => {
+  const k = b.dataset.table; state.table[k] = !state.table[k]; b.textContent = state.table[k] ? "Show chart" : "Show table"; render();
+});
+$("refresh").onclick = e => { const b = e.currentTarget; b.textContent = "Refreshing…"; b.disabled = true; setTimeout(() => { b.textContent = "Refresh"; b.disabled = false; }, 900); };
+let timer; addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(render, 80); });
+render();
+</script>
+</body>
+</html>
