@@ -91,6 +91,7 @@ private struct SessionRow: View {
 }
 
 struct SessionDetailView: View {
+    @EnvironmentObject private var model: AppModel
     let session: StoredSession
     @State private var checkingIn = false
 
@@ -119,6 +120,7 @@ struct SessionDetailView: View {
                     }
 
                     checkInCard
+                    ReportProblemCard(reports: model.reports, sessionID: session.id)
                 }
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }

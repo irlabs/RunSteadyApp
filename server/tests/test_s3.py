@@ -64,3 +64,33 @@ def test_errors_raise(s3):
     client, _ = s3
     with pytest.raises(S3Error, match="403"):
         client.put("missing-perm")
+
+
+def test_objects_follows_pages_and_get_reads():
+    page = """<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+      <Contents><Key>reports/{0}</Key><ETag>"e{0}"</ETag></Contents>{1}</ListBucketResult>"""
+
+    def answer(request):
+        if request.url.path != "/":
+            return httpx.Response(200, content=b"blob")
+        if "continuation-token" not in request.url.params:
+            more = "<NextContinuationToken>t+/=</NextContinuationToken>"
+            return httpx.Response(200, text=page.format("a", more))
+        assert request.url.params["continuation-token"] == "t+/="
+        return httpx.Response(200, text=page.format("b", ""))
+
+    client = S3Client(S3Config("runsteady-reports", "SCWACCESS", "secret"),
+                      transport=httpx.MockTransport(answer))
+    assert list(client.objects("reports/")) == [("reports/a", "ea"), ("reports/b", "eb")]
+    assert client.get("reports/a") == b"blob"
+
+
+def test_expiration_rule(s3):
+    client, requests = s3
+    client.put_expiration("reports/", 180)
+    [request] = requests
+    assert (request.method, str(request.url)) == ("PUT", f"https://{HOST}/?lifecycle=")
+    assert b"<Prefix>reports/</Prefix>" in request.content
+    assert b"<Days>180</Days>" in request.content
+    # S3 refuses a lifecycle PUT without a checksum, and it's part of the signature.
+    assert "content-md5" in request.headers["authorization"]

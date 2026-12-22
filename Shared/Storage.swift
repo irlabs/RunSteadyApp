@@ -19,6 +19,9 @@ final class StoredSession {
     /// H10: the answers are saved but the coach's wrap-up hasn't arrived (closed while it loaded, or the
     /// app quit). Reopening the check-in gets it then. nil for check-ins from before this field.
     var wrapUpPending: Bool?
+    /// DR2 (phone only): plan, progress and injury notes when the check-in started (`PlanSnapshot`), before this run
+    /// counted. Set once, never made again. Optional, so older stores still open.
+    var beforePayload: Data?
 
     init(_ record: SessionRecord, checkIn: CheckIn? = nil) {
         id = record.id
@@ -34,6 +37,55 @@ final class StoredSession {
     var checkIn: CheckIn? {
         get { checkInPayload.flatMap { try? JSONDecoder().decode(CheckIn.self, from: $0) } }
         set { checkInPayload = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+
+    var before: PlanSnapshot? {
+        get { beforePayload.flatMap { try? JSONDecoder().decode(PlanSnapshot.self, from: $0) } }
+        set { beforePayload = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+}
+
+/// DR3 (phone only): the diagnostics report of one check-in, recorded whether they are sent or not and kept three
+/// weeks. `id` is the session's.
+@Model
+final class StoredReport {
+    @Attribute(.unique) var id: UUID
+    /// A `DiagnosticReport` as JSON, without the reporter id (stamped when sent).
+    var payload: Data
+    /// When it became final; nil while the runner still chats on after their choice.
+    var finalizedAt: Date?
+    var sentAt: Date?
+    /// The server refused this one (4xx): kept, never sent again.
+    var rejected: Bool = false
+    var createdAt: Date
+
+    init(_ report: DiagnosticReport, createdAt: Date) {
+        id = report.sessionID
+        payload = (try? JSONEncoder().encode(report)) ?? Data()
+        self.createdAt = createdAt
+    }
+
+    var report: DiagnosticReport? {
+        get { try? JSONDecoder().decode(DiagnosticReport.self, from: payload) }
+        set { if let newValue, let data = try? JSONEncoder().encode(newValue) { payload = data } }
+    }
+}
+
+/// DR6 (phone only): "Report a problem to the developer" with a run. Several per session allowed.
+@Model
+final class StoredFeedback {
+    @Attribute(.unique) var id: UUID
+    var sessionID: UUID
+    var text: String
+    var createdAt: Date
+    var sentAt: Date?
+    var rejected: Bool = false
+
+    init(sessionID: UUID, text: String, createdAt: Date = .now) {
+        id = UUID()
+        self.sessionID = sessionID
+        self.text = text
+        self.createdAt = createdAt
     }
 }
 
@@ -99,7 +151,8 @@ enum Store {
     static func container(inMemory: Bool) -> ModelContainer {
         let config = ModelConfiguration(isStoredInMemoryOnly: inMemory)
         do {
-            return try ModelContainer(for: StoredSession.self, StoredPlan.self, CoachNote.self, configurations: config)
+            return try ModelContainer(for: StoredSession.self, StoredPlan.self, CoachNote.self, StoredReport.self,
+                                      StoredFeedback.self, configurations: config)
         } catch {
             fatalError("Could not open the data store: \(error)")
         }
@@ -188,9 +241,6 @@ enum Store {
 }
 
 extension Suggestion {
-    /// Stable key used to remember "keep mine" decisions.
-    var key: String { "\(stageIndex)-\(sessionInStage)-\(decision.rawValue)" }
-
     /// For the log (H13): "Week 5 · Settle (advance)", with the fallback when there is one.
     var logLabel: String {
         "\(ActivePlan(self).title) (\(decision.rawValue))" + (alternative.map { ", else \($0.title)" } ?? "")

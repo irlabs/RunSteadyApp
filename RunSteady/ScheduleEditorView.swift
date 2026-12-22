@@ -65,8 +65,7 @@ struct ScheduleEditorView: View {
                     Button("Save as my schedule") {
                         var mine = schedule
                         mine.name = "My schedule"
-                        model.apply(ActivePlan(schedule: mine))
-                        model.settleChoice()
+                        model.useOwn(mine)
                         dismiss()
                     }
                     .buttonStyle(PillButtonStyle())

@@ -14,11 +14,13 @@ src/runsteady_server/
   coach_proxy/       LLM proxy, key only on the server
   push_relay/        APNs "check-in waiting" push + reminder (CRON); apns.py (ES256 JWT, HTTP/2);
                      due.py (markers in Object Storage so the CRON skips an idle database)
+  reports/           diagnostics reports (DR): handler, AES-GCM (crypto.py), bucket, pull
   s3.py              minimal S3 client (SigV4 by hand, httpx) for Object Storage
   api.py             the one HTTP function: merges every service's ROUTES (api.runsteady.irlabs.nl)
 entrypoints/         zip-root modules Scaleway points its handlers at
 tests/               pytest
 scripts/serve.py     run one function locally (Scaleway runtime emulation)
+scripts/reports      `pull`: download and decrypt diagnostics reports into ../reports (gitignored)
 scripts/migrate.py   apply new migrations (deploy/deploy runs it with the deploy key)
 migrations/          Postgres schema, NNN_name.sql, each applied once (table schema_migrations)
 scripts/package      build dist/functions.zip
@@ -49,3 +51,26 @@ Every request: `X-Install-Id: <uuid>` and `Authorization: Bearer <install secret
 | CRON `push-cron` | every 5 min | | due reminders (collapse id `reminder-<run id>`), purge: runs after 24 h, installs idle 90 days. Opens the database only when a due marker in Object Storage says so, and daily at 03:00 UTC (cost, `push_relay/due.py`) |
 
 401: unknown install or wrong secret. 429: rate limit (`ratelimit.py`). Local runs (`scripts/serve.py`) use the memory store: the app registers itself as usual.
+
+## Diagnostics reports API (DR4)
+
+Opt-in from the phone (Phase DR), same install credentials. The reporter id is a separate random id, so reports and push data share no key; no log line has both.
+
+| Route | Body | Effect |
+|---|---|---|
+| `PUT /reports/<session-id>` | `schema_version`, `reporter_id`, `session_id`, `day`, `gzip` (base64 of the gzipped JSON) | stores `reports/<reporter-id>/<day>-<session-id>.json`; again = overwrite |
+| `PUT /reports/<session-id>/feedback` | the same plus `created_at` (`yyyymmddThhmmssZ`) | stores `reports/<reporter-id>/feedback/<session-id>-<created_at>.json`, log line `feedback reporter=… session=…` |
+| `DELETE /reports` | header `X-Reporter-Id` | deletes everything under that id |
+
+Only the envelope is checked; the content is encrypted (AES-256-GCM, `REPORTS_KEY`) and stored as is. 413: over 1 MB gzipped. 422: bad envelope. 503: no bucket or key configured. The phone marks a report refused with 4xx as rejected, except 401/403/404/405/408/429, which it retries like a 5xx.
+
+Reading them:
+
+```bash
+scripts/reports pull                      # --env prod | local; into ../reports, one folder per reporter
+cd ../RunSteadyKit && REPORTS_DIR=$PWD/../reports swift test --filter ReportReplayFiles
+```
+
+`pull` names files that are gone on the server (opt-out, 180 days); `--prune` deletes them here too. Do that: the runner was told that opting out deletes everything.
+
+Locally: `REPORTS_DIR` and `REPORTS_KEY` in `.env` (see `.env.example`), `scripts/serve.py`, then `scripts/reports pull --env local`. The memory store forgets installs when `serve.py` restarts: the phone's uploads then get 401 and wait until it registers again.

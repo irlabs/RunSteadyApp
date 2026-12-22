@@ -2,7 +2,7 @@ import Foundation
 
 /// The version an app reports about itself: the marketing version from `VERSION`, the build stamp
 /// the build script adds, and the phone ↔ watch sync protocol the binary speaks.
-public struct AppVersion: Codable, Equatable, Sendable {
+public struct AppVersion: Codable, Hashable, Sendable {
     public var version: String
     public var build: String
     public var syncProtocol: Int
@@ -57,4 +57,33 @@ public enum WatchAppStatus: Equatable, Sendable {
         // Same build number = built from the same code (scripts/stamp-version: time of the newest source change).
         return watch.build == phone.build ? .upToDate : .differs(watch: watch)
     }
+}
+
+/// Hardware and system of a device, for the diagnostics reports: "Watch7,11", "watchOS 11.2".
+public struct DeviceInfo: Codable, Hashable, Sendable {
+    public var model: String
+    public var os: String
+
+    public init(model: String, os: String) {
+        self.model = model
+        self.os = os
+    }
+
+    public static let current: DeviceInfo = {
+        var info = utsname()
+        uname(&info)
+        let machine = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"]
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        #if os(iOS)
+        let name = "iOS"
+        #elseif os(watchOS)
+        let name = "watchOS"
+        #else
+        let name = "macOS"
+        #endif
+        return DeviceInfo(model: simulated.map { "\($0) (Simulator)" } ?? machine,
+                          os: "\(name) \(version.majorVersion).\(version.minorVersion)"
+                              + (version.patchVersion > 0 ? ".\(version.patchVersion)" : ""))
+    }()
 }

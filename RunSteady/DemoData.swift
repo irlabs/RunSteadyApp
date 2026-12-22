@@ -96,6 +96,44 @@ enum DemoData {
         try? context.save()
     }
 
+    /// DR5, UI tests (`-demoReports YES`): reports of the seeded check-ins, as if recorded then with the switch off.
+    /// The oldest is just past the three weeks and goes at launch.
+    @MainActor
+    static func seedReports(into context: ModelContext) {
+        guard UserDefaults.standard.bool(forKey: "demoReports") else { return }
+        let stored = ((try? context.fetch(FetchDescriptor<StoredSession>(sortBy: [SortDescriptor(\.startedAt)]))) ?? [])
+            .filter { $0.checkIn != nil }
+        let sessions = stored.compactMap { s in s.record.map { ReportedSession(record: $0, checkIn: s.checkIn) } }
+        for (index, session) in sessions.enumerated() {
+            let final = index == 0 ? Date().addingTimeInterval(-22 * 86_400) : session.record.startedAt.addingTimeInterval(3700)
+            var report = DiagnosticReport(run: session.record, checkIn: session.checkIn, chat: [],
+                                          sessions: Array(sessions[...index]), settings: ReportSettings(), before: nil, startedAt: nil)
+            report.finalizedAt = final
+            let row = StoredReport(report, createdAt: final)
+            row.finalizedAt = final
+            context.insert(row)
+        }
+        try? context.save()
+    }
+
+    #if DEBUG
+    /// `-seedHistory YES`: weeks 1 and 2 as run and checked in, in the real store when it's still empty, so a
+    /// Simulator walkthrough of real check-ins can start at week 3. Not a demo: everything after it is real.
+    @MainActor
+    static func seedHistory(into context: ModelContext) {
+        guard (try? context.fetchCount(FetchDescriptor<StoredSession>())) == 0 else { return }
+        for (index, days) in [13.0, 11, 9, 7, 5, 3].enumerated() {
+            let date = Date().addingTimeInterval(-days * 86_400)
+            let record = makeRecord(date: date, stage: index / 3, session: index % 3 + 1, extraRounds: 0, seed: 0)
+            context.insert(StoredSession(record, checkIn: CheckIn(feeling: .okay, comfortable: true, complaint: 1,
+                                                                   date: date.addingTimeInterval(3600))))
+        }
+        try? context.fetch(FetchDescriptor<StoredPlan>()).forEach(context.delete)
+        context.insert(StoredPlan(ActivePlan(Suggestion(stageIndex: 2, sessionInStage: 1, decision: .advance, reason: ""))))
+        try? context.save()
+    }
+    #endif
+
     static func makeRecord(date: Date, stage: Int, session: Int, extraRounds: Int, seed: Int) -> SessionRecord {
         makeRecord(date: date, schedule: ProgressionPlan.session(stage: stage, slot: session).schedule, stage: stage, session: session,
                    extraRounds: extraRounds, seed: seed)

@@ -28,6 +28,10 @@ DesignInpirations/
 # Device diagnostics logs
 logs/
 
+# Diagnostics reports pulled from the server (scripts/reports pull), and the local server's bucket
+/reports/
+server/.reports-bucket/
+
 # Server (Python)
 server/.env
 server/deploy/*.env

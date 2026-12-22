@@ -55,16 +55,32 @@ def json_body(event: Event) -> dict[str, Any]:
     return data
 
 
+def _match(pattern: str, path: str) -> dict[str, str] | None:
+    """The values of a pattern's `{name}` segments, or None when `path` doesn't fit it."""
+    wanted, given = pattern.split("/"), path.split("/")
+    if len(wanted) != len(given):
+        return None
+    params = {}
+    for want, value in zip(wanted, given, strict=True):
+        if want.startswith("{") and value:
+            params[want.strip("{}")] = value
+        elif want != value:
+            return None
+    return params
+
+
 def dispatch(event: Event, routes: dict[tuple[str, str], Route]) -> Response:
-    """Route on (method, path). One function can serve several endpoints."""
+    """Route on (method, path). One function can serve several endpoints. A `{name}` segment in a
+    route's path matches any one segment; the route finds it in `event["params"]`."""
     method = (event.get("httpMethod") or "GET").upper()
     path = "/" + (event.get("path") or "/").strip("/")
-    route = routes.get((method, path))
-    if route is None:
-        known_paths = {p for (_, p) in routes}
-        status = 405 if path in known_paths else 404
-        return error_response(status, f"no route for {method} {path}")
+    matches = [(m, params, route) for (m, pattern), route in routes.items()
+               if (params := _match(pattern, path)) is not None]
+    found = next(((params, route) for m, params, route in matches if m == method), None)
+    if found is None:
+        return error_response(405 if matches else 404, f"no route for {method} {path}")
+    params, route = found
     try:
-        return route(event)
+        return route({**event, "params": params})
     except HTTPError as e:
         return error_response(e.status, e.message)

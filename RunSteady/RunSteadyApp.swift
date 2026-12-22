@@ -28,6 +28,8 @@ final class AppModel: ObservableObject {
     let container: ModelContainer
     let coach: Coach
     let isDemo: Bool
+    /// Phase DR: the diagnostics report of every check-in.
+    let reports: DiagnosticsReports
     /// Whether the watch runs the same build as this phone app. `nil` in demo mode.
     @Published private(set) var watchStatus: WatchAppStatus?
     /// G9: the plan the watch reports it holds, and when this app last sent its own.
@@ -43,9 +45,19 @@ final class AppModel: ObservableObject {
     init() {
         isDemo = UserDefaults.standard.bool(forKey: "demoSeed")
         container = Store.container(inMemory: isDemo)
-        coach = ClaudeCoach.fromBundledSecrets() ?? ScriptedCoach()
+        // -scriptedCoach YES: no network coach, also with a key (Simulator runs with fixed texts).
+        let scripted = UserDefaults.standard.bool(forKey: "scriptedCoach")
+        coach = (scripted ? nil : ClaudeCoach.fromBundledSecrets()) ?? ScriptedCoach()
         if isDemo { DemoData.seed(into: container.mainContext) }
+        #if DEBUG
+        if !isDemo, UserDefaults.standard.bool(forKey: "seedHistory") { DemoData.seedHistory(into: container.mainContext) }
+        #endif
+        reports = DiagnosticsReports(context: container.mainContext, isDemo: isDemo)
         Store.resolveStaleNotes(in: container.mainContext)
+        reports.snapshot = { [unowned self] in planSnapshot() }
+        reports.settings = { [unowned self] in reportSettings }
+        if isDemo { DemoData.seedReports(into: container.mainContext) }
+        reports.prune()
         Diag.log("App", "App model ready\(isDemo ? " (demo)" : "")")
 
         Connectivity.shared.onSession = { [weak self] record in self?.receive(record) }
@@ -98,6 +110,8 @@ final class AppModel: ObservableObject {
         Task { await EffortWriter.shared.writePending() }
         // K3d: "received" reports that didn't get through yet.
         Task { await RunReceipts.shared.flush() }
+        // DR5: unsent diagnostics reports, if switched on.
+        reports.flush()
     }
 
     func recheckWatch() { Connectivity.shared.refreshWatchState() }
@@ -137,11 +151,16 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        let today = suggestionFor(stored.plan)
-        let info = PlanInfo(decidedAt: stored.updatedAt, decision: today?.decision.wire, zones: zones,
-                            optionalEasy: today?.optionalEasy)
         planSentAt = .now
-        Connectivity.shared.send(stored.plan, info: info, viaMessage: viaMessage)
+        Connectivity.shared.send(stored.plan, info: planInfo, viaMessage: viaMessage)
+    }
+
+    /// What goes along with the active plan.
+    var planInfo: PlanInfo {
+        let stored = storedPlan
+        let today = suggestionFor(stored.plan)
+        return PlanInfo(decidedAt: stored.updatedAt, decision: today?.decision.wire, zones: zones,
+                        optionalEasy: today?.optionalEasy)
     }
 
     /// G9: the watch reported an older plan.
@@ -192,21 +211,48 @@ final class AppModel: ObservableObject {
     /// "Use this" / "Try it".
     func accept(_ suggestion: Suggestion) {
         Diag.log("Plan", "Use this: \(suggestion.logLabel)")
-        apply(ActivePlan(suggestion))
-        settleChoice()
+        settle(.useThis, card: .decide(suggestion), suggestion: suggestion) { apply(ActivePlan(suggestion)) }
     }
 
     /// "Keep mine" / "Stay steady" / "Ignore". With a schedule of their own, the runner keeps it
     /// even when the offer has a fallback.
     func decline(_ suggestion: Suggestion) {
         Diag.log("Plan", "Keep mine: \(suggestion.logLabel), staying on \(storedPlan.plan.title)")
-        keepCurrent(insteadOf: suggestion, staying: storedPlan.plan.isManual)
+        settle(.keepMine, card: .decide(suggestion), suggestion: suggestion) {
+            keepCurrent(insteadOf: suggestion, staying: storedPlan.plan.isManual)
+        }
+    }
+
+    /// H9: "OK", nothing to choose. `card` is the one the runner saw.
+    func confirm(_ card: NextChoice, suggestion: Suggestion) {
+        settle(.ok, card: card, suggestion: suggestion) {}
+    }
+
+    /// The editor's "Save as my schedule".
+    func useOwn(_ schedule: Schedule) {
+        let suggestion = currentSuggestion
+        let card = NextChoice.after(suggestion, plan: storedPlan.plan, hasOpenInjury: hasOpenInjury)
+        settle(.ownSchedule, card: card, suggestion: suggestion) { apply(ActivePlan(schedule: schedule)) }
+    }
+
+    /// Applies the runner's choice, settles the check-ins that waited for it, and records the diagnostics report of
+    /// the latest one (DR3), with the plan and progress from before and after the choice.
+    private func settle(_ choice: ReportChoice, card: NextChoice, suggestion: Suggestion, _ change: () -> Void) {
+        let latest = FetchDescriptor<StoredSession>(predicate: #Predicate { $0.openChoice != nil },
+                                                    sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
+        let session = try? container.mainContext.fetch(latest).first
+        let offered = session.map { _ in planSnapshot() }
+        change()
         settleChoice()
+        if let session, let offered {
+            reports.record(session, offered: offered, proposed: ReportedCard(card, suggestion: suggestion), choice: choice,
+                           accepted: storedPlan.plan)
+        }
     }
 
     /// The runner chose their next session (on a card, in the check-in, its OK (H9) or in the editor):
     /// no check-in waits for that choice any more (G11).
-    func settleChoice() {
+    private func settleChoice() {
         let open = (try? container.mainContext.fetch(
             FetchDescriptor<StoredSession>(predicate: #Predicate { $0.openChoice != nil }))) ?? []
         guard !open.isEmpty else { return }
@@ -284,6 +330,8 @@ final class AppModel: ObservableObject {
             Diag.log("Run", "Session \(record.shortID) already stored, no second check-in prompt")
             return
         }
+        // DR3: a report still open for chat is final now, as it was before this run.
+        reports.finalizeOpen()
         Store.upsert(record, in: container.mainContext)
         // K3d first: when this reaches the relay before the watch's upload, there's no push at all.
         RunReceipts.shared.report(record.id)

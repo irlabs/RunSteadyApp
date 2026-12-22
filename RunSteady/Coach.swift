@@ -6,6 +6,9 @@ struct ChatMessage: Identifiable, Hashable, Codable {
     var id = UUID()
     let role: Role
     var text: String
+    /// Typed rather than tapped, and when (for the diagnostics reports). nil in chats from before them.
+    var typed: Bool?
+    var at: Date? = .now
 }
 
 /// An open coach note as the coach sees it.
@@ -44,8 +47,16 @@ struct CoachContext {
     var isWrapUp = true
 }
 
+/// The version of what the coach is told: the prompts below and `ScriptedCoach`'s texts. In every diagnostics report
+/// (DR1), so a strange answer can be matched to its prompt. Raise it with every change to them.
+enum CoachPrompt {
+    static let version = 1
+}
+
 /// The coach only talks and explains. It never decides a schedule.
 protocol Coach {
+    /// The model id, or "scripted" (diagnostics reports).
+    var name: String { get }
     func reply(context: CoachContext, transcript: [ChatMessage]) async -> String
     /// Notes worth remembering from one chat message. nil when there's nothing to go on.
     func extractNotes(from message: String, previous: String?, openNotes: [NoteBrief]) async -> NoteExtraction?
@@ -53,6 +64,8 @@ protocol Coach {
 
 /// Offline fallback used when no API key is configured or the request fails.
 struct ScriptedCoach: Coach {
+    let name = "scripted"
+
     func reply(context: CoachContext, transcript: [ChatMessage]) async -> String {
         try? await Task.sleep(for: .milliseconds(900))
         let suggestion = context.suggestion
@@ -97,6 +110,7 @@ struct ClaudeCoach: Coach {
     let apiKey: String
     private let fallback = ScriptedCoach()
     private static let model = "claude-haiku-5-5"
+    var name: String { Self.model }
 
     /// Reads `ANTHROPIC_API_KEY` from a gitignored `Secrets.plist` in the app bundle.
     static func fromBundledSecrets() -> ClaudeCoach? {

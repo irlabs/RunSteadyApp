@@ -131,6 +131,8 @@ struct CheckInView: View {
         }
         .fontDesign(.rounded)
         .onAppear(perform: begin)
+        // DR3: closing makes a report the runner chatted on in final.
+        .onDisappear { model.reports.closed(session) }
     }
 
     private struct ScrollMetrics: Equatable {
@@ -154,13 +156,16 @@ struct CheckInView: View {
     // MARK: Conversation
 
     private func begin() {
-        guard !begun, let record = session.record else { return }
+        guard let record = session.record else { return }
+        Store.resolveStaleNotes(in: context)
+        // DR2: plan and progress before this run counts, once.
+        model.reports.opened(session) { model.planSnapshot(before: record) }
+        guard !begun else { return }
         begun = true
         if let checkIn = session.checkIn {
             resume(record: record, checkIn: checkIn)
             return
         }
-        Store.resolveStaleNotes(in: context)
         // A non-stop run (test, goal) has one round: name the run, not "1 rounds".
         let rounds = record.roundsDone == 1 ? "One run" : "\(record.roundsDone) rounds"
         var intro = "Welcome back! \(rounds), \(Format.km(meters: record.distanceMeters)) km in \(Format.clock(record.duration))."
@@ -201,7 +206,7 @@ struct CheckInView: View {
 
     private func say(_ text: String) { post(ChatMessage(role: .coach, text: text)) }
 
-    private func answer(_ text: String) { post(ChatMessage(role: .user, text: text)) }
+    private func answer(_ text: String, typed: Bool = false) { post(ChatMessage(role: .user, text: text, typed: typed)) }
 
     /// After the answers are saved, messages go straight onto the session (G11, H10), so a reply that
     /// arrives after the sheet was closed is there next time, and a reopened sheet shows it as it comes.
@@ -288,7 +293,7 @@ struct CheckInView: View {
         typedAnswer = ""
         typing = false
         typedAnswers.append(TypedAnswer(question: messages.last(where: { $0.role == .coach })?.text ?? "", text: text))
-        answer(text)
+        answer(text, typed: true)
         switch step {
         case .comfort: choose(comfortable: true, typed: true)
         case .whole: choose(whole: nil, typed: true)
@@ -413,7 +418,7 @@ struct CheckInView: View {
 
     /// H9: nothing to choose; OK locks the next session in, closes the check-in and goes back to Today.
     private func confirmNext() {
-        model.settleChoice()
+        if let choice { model.confirm(choice, suggestion: currentSuggestion()) }
         dismiss()
     }
 
@@ -422,17 +427,26 @@ struct CheckInView: View {
         guard !text.isEmpty, let coachContext else { return }
         let previous = transcript.last(where: { $0.role == .coach })?.text
         draft = ""
-        answer(text)
+        // DR3: part of the Q&A; a report that was final waits for the close again, and for the reply and notes.
+        model.reports.chatsOn(session.id)
+        answer(text, typed: true)
         if var checkIn = session.checkIn {
             checkIn.note = [checkIn.note, text].compactMap { $0 }.joined(separator: " ")
             session.checkIn = checkIn
             try? context.save()
         }
-        Task { await coachReply(coachContext) }
+        let reports = model.reports, id = session.id
+        reports.began(id)
+        Task {
+            await coachReply(coachContext)
+            reports.ended(id)
+        }
         // A second, separate call: what's worth remembering from this message.
+        reports.began(id)
         Task {
             await extractNotes(from: text, previous: previous)
             refreshSuggestion()
+            reports.ended(id)
         }
     }
 

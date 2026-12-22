@@ -46,12 +46,12 @@ public enum SessionRole: String, Codable, Sendable, CaseIterable {
     public var isStep: Bool { self == .stretch || self == .test || self == .goal || self == .halfStep }
 }
 
-public struct PlanSession: Hashable, Sendable {
+public struct PlanSession: Codable, Hashable, Sendable {
     public let role: SessionRole
     public let schedule: Schedule
 }
 
-public struct Stage: Hashable, Sendable {
+public struct Stage: Codable, Hashable, Sendable {
     public let week: Int
     public let focus: String
     /// In order: Settle, Stretch (or test), Easy; week 10: Stretch, Easy, Goal.
@@ -69,7 +69,7 @@ public struct Stage: Hashable, Sendable {
 }
 
 /// A place on the plan: week (0-based) and session slot (1-based).
-public struct Position: Hashable, Sendable {
+public struct Position: Codable, Hashable, Sendable {
     public var stage: Int
     public var slot: Int
 
@@ -82,6 +82,21 @@ public struct Position: Hashable, Sendable {
 
     /// "Week 5 · Settle"
     public var title: String { "Week \(stage + 1) · \(session.role.title)" }
+}
+
+/// A whole plan as data: every week with every session's schedule. Reports carry it (DR9), since in Phase CI the
+/// coach may change a runner's plan (length, goal, warm-up) and the plan in code then no longer says what it was.
+public struct TrainingPlan: Codable, Hashable, Sendable {
+    public var version: Int
+    public var weeks: [Stage]
+
+    public init(version: Int, weeks: [Stage]) {
+        self.version = version
+        self.weeks = weeks
+    }
+
+    /// The plan everyone follows now.
+    public static let standard = TrainingPlan(version: ProgressionPlan.version, weeks: ProgressionPlan.weeks)
 }
 
 /// The default 10-week plan to 30 minutes non-stop (≈ 5K at an easy pace), Phase T. Minutes; warm-up and
@@ -458,7 +473,7 @@ public enum Decision: String, Codable, Sendable {
     }
 }
 
-public struct Suggestion: Hashable, Sendable {
+public struct Suggestion: Codable, Hashable, Sendable {
     public var stageIndex: Int
     public var sessionInStage: Int
     public var decision: Decision
@@ -469,6 +484,11 @@ public struct Suggestion: Hashable, Sendable {
     /// "Keep mine" / "Stay steady" applies, and what ignoring the card means. Stored in an array so the
     /// struct can hold one of its own kind.
     private var fallbackStorage: [Suggestion] = []
+
+    /// For the diagnostics reports (Phase DR).
+    private enum CodingKeys: String, CodingKey {
+        case stageIndex, sessionInStage, decision, reason, optionalEasy, fallbackStorage = "fallback"
+    }
 
     public init(stageIndex: Int, sessionInStage: Int, decision: Decision, reason: String,
                 optionalEasy: OptionalEasy? = nil) {
@@ -512,6 +532,9 @@ public struct Suggestion: Hashable, Sendable {
     /// What applies when the card is ignored: the fallback of an offer, else this. The watch on its own (T4)
     /// can't offer anything, so it runs this.
     public var whenIgnored: Suggestion { fallback ?? self }
+
+    /// Stable key used to remember "keep mine" decisions.
+    public var key: String { "\(stageIndex)-\(sessionInStage)-\(decision.rawValue)" }
 }
 
 /// Tunable thresholds for the rule layer.

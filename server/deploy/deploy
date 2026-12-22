@@ -23,6 +23,8 @@ NAME=runsteady-$ENV_NAME
 CRON_SCHEDULE_MARKERS="*/5 * * * *"
 CRON_SCHEDULE_FALLBACK="0 * * * *"
 DUE_BUCKET=runsteady-$ENV_NAME-due  # bucket names are global across Scaleway
+# Diagnostics reports (DR4): one bucket for both environments, so give both the same REPORTS_KEY.
+REPORTS_BUCKET=runsteady-reports
 
 scw() { command scw -p "$PROFILE" "$@" region="$REGION"; }
 scwj() { scw -o json "$@"; }
@@ -80,6 +82,17 @@ if ! scwj object bucket get "$DUE_BUCKET" project-id="$PROJECT_ID" > /dev/null 2
   scwj object bucket create "$DUE_BUCKET" project-id="$PROJECT_ID" > /dev/null
 fi
 
+# --- Object Storage: diagnostics reports --------------------------------------
+# Private, 180-day expiry (a lifecycle rule, no CRON). The functions encrypt before storing (REPORTS_KEY).
+if [[ -n ${REPORTS_KEY:-} ]]; then
+  if ! scwj object bucket get "$REPORTS_BUCKET" project-id="$PROJECT_ID" > /dev/null 2>&1; then
+    log "create bucket $REPORTS_BUCKET"
+    scwj object bucket create "$REPORTS_BUCKET" project-id="$PROJECT_ID" acl=private > /dev/null
+  fi
+  log "$(S3_ACCESS_KEY=$(command scw -p "$PROFILE" config get access-key) S3_SECRET_KEY="$ADMIN_SECRET" \
+    uv run scripts/reports_lifecycle.py "$REPORTS_BUCKET")"
+fi
+
 # --- Secrets for the namespace -------------------------------------------------
 SECRETS=(
   "secret-environment-variables.0.key=APNS_KEY_P8"
@@ -114,6 +127,18 @@ if [[ -n ${DB_APP_ACCESS_KEY:-} && -n ${DB_APP_SECRET:-} ]]; then
 else
   log "no DB_APP_ACCESS_KEY in deploy/$ENV_NAME.env: no due markers, CRON hourly"
   CRON_SCHEDULE=$CRON_SCHEDULE_FALLBACK
+fi
+
+# Diagnostics reports: the same S3 key. Without REPORTS_KEY the routes answer 503 and phones keep their reports.
+if [[ -n ${REPORTS_KEY:-} && -n ${DB_APP_ACCESS_KEY:-} && -n ${DB_APP_SECRET:-} ]]; then
+  n=$(( ${#SECRETS[@]} / 2 ))
+  SECRETS+=(
+    "secret-environment-variables.$n.key=REPORTS_KEY"
+    "secret-environment-variables.$n.value=$REPORTS_KEY"
+  )
+  ENV_VARS+=("environment-variables.REPORTS_BUCKET=$REPORTS_BUCKET")
+else
+  log "no REPORTS_KEY (or DB_APP_ACCESS_KEY) in deploy/$ENV_NAME.env: /reports answers 503"
 fi
 
 # --- Function namespace --------------------------------------------------------

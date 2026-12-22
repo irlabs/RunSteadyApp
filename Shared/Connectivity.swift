@@ -55,6 +55,9 @@ final class Connectivity: NSObject, WCSessionDelegate {
     /// This binary's own version, from its Info.plist.
     static let ownVersion = AppVersion(infoDictionary: Bundle.main.infoDictionary)
     private var lastWatchVersion: AppVersion?
+    private var lastWatchDevice: DeviceInfo?
+    /// Phone: what the watch app last reported about itself (diagnostics reports).
+    var watchReport: (version: AppVersion?, device: DeviceInfo?) { lock.withLock { (lastWatchVersion, lastWatchDevice) } }
 
     /// Safe to call more than once (app delegate and app model both do).
     func activate() {
@@ -294,6 +297,7 @@ final class Connectivity: NSObject, WCSessionDelegate {
         guard WCSession.default.activationState == .activated,
               let data = try? JSONEncoder().encode(Self.ownVersion) else { return }
         var context: [String: Any] = ["appVersion": data]
+        context["device"] = try? JSONEncoder().encode(DeviceInfo.current)
         if let receipt = UserDefaults.standard.data(forKey: receiptKey) { context["planReceipt"] = receipt }
         do {
             try WCSession.default.updateApplicationContext(context)
@@ -355,7 +359,9 @@ final class Connectivity: NSObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
         if message["request"] as? String == "appVersion", let data = try? JSONEncoder().encode(Self.ownVersion) {
-            replyHandler(["appVersion": data])
+            var reply: [String: Any] = ["appVersion": data]
+            reply["device"] = try? JSONEncoder().encode(DeviceInfo.current)
+            replyHandler(reply)
             return
         }
         handle(message, path: "message")
@@ -452,6 +458,9 @@ final class Connectivity: NSObject, WCSessionDelegate {
             Diag.log("WC", "Watch version via \(path): \(version.label)")
             lock.withLock { lastWatchVersion = version }
             reportWatchState(.default)
+        }
+        if let data = message["device"] as? Data, let device = try? JSONDecoder().decode(DeviceInfo.self, from: data) {
+            lock.withLock { lastWatchDevice = device }
         }
         if let data = message["planReceipt"] as? Data, let receipt = try? JSONDecoder().decode(PlanReceipt.self, from: data) {
             Diag.log("WC", "Watch holds \(receipt.plan.title) via \(path)")

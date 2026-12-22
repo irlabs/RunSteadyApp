@@ -1,0 +1,6 @@
+#!/bin/bash
+# Diagnostics reports (DR7): `scripts/reports pull [--env dev|prod|local] [--out dir] [--prune]`.
+# Then, from RunSteadyKit/: REPORTS_DIR=$PWD/../reports swift test --filter ReportReplayFiles
+set -euo pipefail
+cd "$(dirname "$0")/.."
+exec uv run --quiet python -m runsteady_server.reports.pull "$@"

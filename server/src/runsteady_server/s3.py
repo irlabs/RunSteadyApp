@@ -1,12 +1,14 @@
-"""A minimal S3 client for Scaleway Object Storage: put, delete, list. Signature V4 by hand, over
-the httpx already in the zip (boto3 would add megabytes for three calls).
+"""A minimal S3 client for Scaleway Object Storage: put, get, delete, list, expiration. Signature V4
+by hand, over the httpx already in the zip (boto3 would add megabytes for a few calls).
 
 Signing: https://docs.aws.amazon.com/AmazonS3/latest/API/sig-v4-header-based-auth.html
 """
 
+import base64
 import hashlib
 import hmac
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import quote
@@ -77,10 +79,10 @@ class S3Client:
         self._http = httpx.Client(transport=transport, timeout=10)
 
     def _request(self, method: str, key: str = "", query: dict[str, str] | None = None,
-                 body: bytes = b"") -> httpx.Response:
+                 body: bytes = b"", headers: dict[str, str] | None = None) -> httpx.Response:
         query = query or {}
         path = "/" + key
-        headers = sign(method, self.config.host, path, query, {},
+        headers = sign(method, self.config.host, path, query, headers or {},
                        hashlib.sha256(body).hexdigest(), access_key=self.config.access_key,
                        secret_key=self.config.secret_key, region=self.config.region,
                        at=datetime.now(UTC))
@@ -95,6 +97,9 @@ class S3Client:
     def put(self, key: str, body: bytes = b"") -> None:
         self._request("PUT", key, body=body)
 
+    def get(self, key: str) -> bytes:
+        return self._request("GET", key).content
+
     def delete(self, key: str) -> None:
         self._request("DELETE", key)  # 204 also when the key isn't there
 
@@ -104,3 +109,25 @@ class S3Client:
                                                "max-keys": str(max_keys)})
         root = ET.fromstring(response.content)
         return [k.text or "" for k in root.iter(f"{_NS}Key")]
+
+    def objects(self, prefix: str) -> Iterator[tuple[str, str]]:
+        """Every (key, etag) under `prefix`, across pages, in key order."""
+        query = {"list-type": "2", "prefix": prefix}
+        while True:
+            root = ET.fromstring(self._request("GET", query=query).content)
+            for item in root.iter(f"{_NS}Contents"):
+                yield (item.findtext(f"{_NS}Key") or "",
+                       (item.findtext(f"{_NS}ETag") or "").strip('"'))
+            token = root.findtext(f"{_NS}NextContinuationToken")
+            if not token:
+                return
+            query["continuation-token"] = token
+
+    def put_expiration(self, prefix: str, days: int) -> None:
+        """One lifecycle rule: objects under `prefix` are deleted after `days`. Replaces all rules."""
+        body = (f'<LifecycleConfiguration xmlns="{_NS[1:-1]}"><Rule><ID>expire</ID>'
+                f"<Filter><Prefix>{prefix}</Prefix></Filter><Status>Enabled</Status>"
+                f"<Expiration><Days>{days}</Days></Expiration></Rule>"
+                "</LifecycleConfiguration>").encode()
+        md5 = base64.b64encode(hashlib.md5(body, usedforsecurity=False).digest()).decode()
+        self._request("PUT", query={"lifecycle": ""}, body=body, headers={"content-md5": md5})

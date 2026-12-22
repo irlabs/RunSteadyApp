@@ -8,6 +8,7 @@ from .coach_proxy.handler import ROUTES as COACH_ROUTES
 from .http import Event, Response, Route, dispatch, json_response
 from .push_relay.handler import ROUTES as RELAY_ROUTES
 from .push_relay.handler import handle_cron  # noqa: F401  (re-exported for the CRON function)
+from .reports.handler import ROUTES as REPORT_ROUTES
 
 Routes = dict[tuple[str, str], Route]
 
@@ -27,7 +28,8 @@ def _health(_event: Event) -> Response:
     return json_response(200, {"ok": True, "service": "api"})
 
 
-ROUTES: Routes = merge_routes({("GET", "/health"): _health}, COACH_ROUTES, RELAY_ROUTES)
+ROUTES: Routes = merge_routes({("GET", "/health"): _health}, COACH_ROUTES, RELAY_ROUTES,
+                              REPORT_ROUTES)
 
 
 def handle(event: Event, _context: dict) -> Response:

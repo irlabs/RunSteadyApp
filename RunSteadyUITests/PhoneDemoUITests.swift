@@ -463,6 +463,7 @@ final class PhoneDemoUITests: XCTestCase {
         XCTAssertLessThanOrEqual(named.count, 1)
         pause(1.5)
         use.tap()
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5)) // the sheet is gone, so the tab bar takes the tap
         app.tabBars.buttons["History"].tap()
         XCTAssertTrue(app.buttons["coachNotesButton"].waitForExistence(timeout: 5))
         app.buttons["coachNotesButton"].tap()

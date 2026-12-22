@@ -28,3 +28,12 @@ def test_base64_body_is_decoded():
     raw = base64.b64encode(json.dumps({"a": 1}).encode()).decode()
     event = {**make_event("POST", "/"), "body": raw, "isBase64Encoded": True}
     assert json_body(event) == {"a": 1}
+
+
+def test_a_named_segment_matches_one_segment():
+    routes = {("PUT", "/reports/{session}"): lambda e: json_response(200, e["params"]),
+              ("DELETE", "/reports"): lambda _e: json_response(200, {})}
+    assert json.loads(dispatch(make_event("PUT", "/reports/abc"), routes)["body"]) == {"session": "abc"}
+    assert dispatch(make_event("PUT", "/reports"), routes)["statusCode"] == 405
+    assert dispatch(make_event("GET", "/reports/abc"), routes)["statusCode"] == 405
+    assert dispatch(make_event("PUT", "/reports/abc/more"), routes)["statusCode"] == 404

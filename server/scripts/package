@@ -11,11 +11,16 @@ rm -rf dist && mkdir -p dist/build/package
 
 uv export --no-dev --no-hashes --no-emit-project --format requirements-txt > dist/requirements.txt
 if grep -qv '^#' dist/requirements.txt; then
+  # The Functions runtime is Alpine (musl, not glibc): a manylinux wheel there means every route answers 500
+  # "Function Handler does not exist" (2026-12-22).
   uv pip install -r dist/requirements.txt --target dist/build/package \
-    --python-platform x86_64-manylinux_2_28 --python-version "$PY" --quiet
+    --python-platform x86_64-unknown-linux-musl --python-version "$PY" --only-binary :all: --quiet
 fi
 cp -R src/runsteady_server dist/build/package/
 cp entrypoints/*.py dist/build/
+if GLIBC=$(find dist/build -name '*.so*' -type f -exec grep -lE 'libc\.so\.6|ld-linux' {} +) && [[ -n $GLIBC ]]; then
+  echo "built for glibc, can't load on Alpine:" >&2; echo "$GLIBC" >&2; exit 1
+fi
 find dist/build -name __pycache__ -type d -prune -exec rm -rf {} +
 
 (cd dist/build && zip -qr ../functions.zip .)
