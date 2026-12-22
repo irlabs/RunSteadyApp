@@ -1,9 +1,10 @@
 import Foundation
+import RunSteadyKit
 import Security
 
 /// The check-in push relay (K3, server/README.md "Relay API"). The phone makes the install
 /// credentials and registers; the watch gets them from the phone (application context) and
-/// reports the end of a run. Both send them with every request.
+/// reports the end of a run. Both send them with every request, and their app version (DA2).
 enum Relay {
     static let defaultAPI = URL(string: "https://api.runsteady.irlabs.nl")!
 
@@ -16,6 +17,8 @@ enum Relay {
               let api = URL(string: string) else { return defaultAPI }
         return api
     }()
+
+    private static let appVersion = AppVersion(infoDictionary: Bundle.main.infoDictionary).header
 
     /// A JSON POST to `path` with the install credentials.
     static func request(_ path: String, json: [String: Any], credentials: InstallCredentials) throws -> URLRequest {
@@ -31,6 +34,7 @@ enum Relay {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(credentials.installID.uuidString, forHTTPHeaderField: "X-Install-Id")
         request.setValue("Bearer \(credentials.secret)", forHTTPHeaderField: "Authorization")
+        request.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
         request.httpBody = body
         return request
     }

@@ -10,7 +10,8 @@ src/runsteady_server/
   http.py            event/response helpers, routing on (method, path)
   auth.py            deny by default: install id + secret (K3b); App Attest later (A1)
   ratelimit.py       per install + global caps, counted in the database
-  store.py           installs, runs, rate limit counters (Postgres; memory for tests/local)
+  store.py           installs, runs, rate limit and usage counters (Postgres; memory for tests/local)
+  usage.py           usage counts per hour, app version and event (DA3), no ids
   coach_proxy/       LLM proxy, key only on the server
   push_relay/        APNs "check-in waiting" push + reminder (CRON); apns.py (ES256 JWT, HTTP/2);
                      due.py (markers in Object Storage so the CRON skips an idle database)
@@ -41,16 +42,20 @@ scripts/package                           # dist/functions.zip
 
 ## Relay API (K3)
 
-Every request: `X-Install-Id: <uuid>` and `Authorization: Bearer <install secret>` (the phone makes both, the watch gets them from the phone). JSON bodies, times ISO 8601 with a zone.
+Every request: `X-Install-Id: <uuid>` and `Authorization: Bearer <install secret>` (the phone makes both, the watch gets them from the phone). JSON bodies, times ISO 8601 with a zone. `X-App-Version: <version>+<build>` (DA2) is optional: without it, or malformed, the request counts as `unknown`.
 
 | Route | Caller | Body | Effect |
 |---|---|---|---|
 | `POST /register` | phone | `device_token`, `environment` (`sandbox`/`production`) | creates the install on first use (trust on first use), stores the token |
 | `POST /run-ended` | watch | `run_id`, `ended_at`, `remind_at`? | push right away (collapse id = run id) unless the phone already has the run; reminder at `remind_at` |
 | `POST /run-received` | phone | `run_id` | no push for it any more, reminder dropped |
-| CRON `push-cron` | every 5 min | | due reminders (collapse id `reminder-<run id>`), purge: runs after 24 h, installs idle 90 days. Opens the database only when a due marker in Object Storage says so, and daily at 03:00 UTC (cost, `push_relay/due.py`) |
+| CRON `push-cron` | every 5 min | | due reminders (collapse id `reminder-<run id>`), purge: runs after 24 h, installs idle 90 days, usage counts after 400 days. Opens the database only when a due marker in Object Storage says so, and daily at 03:00 UTC (cost, `push_relay/due.py`) |
 
 401: unknown install or wrong secret. 429: rate limit (`ratelimit.py`). Local runs (`scripts/serve.py`) use the memory store: the app registers itself as usual.
+
+## Usage counts (DA3)
+
+Table `usage_counts`: hour, app version, event, count. For the dashboard (`../dashboard`, DA5), which keeps them for good. Events and when they count: [usage.py](src/runsteady_server/usage.py).
 
 ## Diagnostics reports API (DR4)
 

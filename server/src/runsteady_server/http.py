@@ -71,16 +71,17 @@ def _match(pattern: str, path: str) -> dict[str, str] | None:
 
 def dispatch(event: Event, routes: dict[tuple[str, str], Route]) -> Response:
     """Route on (method, path). One function can serve several endpoints. A `{name}` segment in a
-    route's path matches any one segment; the route finds it in `event["params"]`."""
+    route's path matches any one segment; the route finds it in `event["params"]`. `event["route"]`
+    is the path as in `routes`: without ids, so fit for the log."""
     method = (event.get("httpMethod") or "GET").upper()
     path = "/" + (event.get("path") or "/").strip("/")
-    matches = [(m, params, route) for (m, pattern), route in routes.items()
+    matches = [(m, pattern, params, route) for (m, pattern), route in routes.items()
                if (params := _match(pattern, path)) is not None]
-    found = next(((params, route) for m, params, route in matches if m == method), None)
+    found = next((rest for m, *rest in matches if m == method), None)
     if found is None:
         return error_response(405 if matches else 404, f"no route for {method} {path}")
-    params, route = found
+    pattern, params, route = found
     try:
-        return route({**event, "params": params})
+        return route({**event, "route": pattern, "params": params})
     except HTTPError as e:
         return error_response(e.status, e.message)

@@ -1,0 +1,92 @@
+[
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/faas/requests/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "46a05efd-48a6-412c-ad0a-1e169bf0674b",
+    "resource_name": "runsteady-dev/api",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 0
+    },
+    "start_date": "2026-12-01T00:00:00Z",
+    "end_date": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/faas/consumption/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "46a05efd-48a6-412c-ad0a-1e169bf0674b",
+    "resource_name": "runsteady-dev/api",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 0
+    },
+    "start_date": "2026-12-01T00:00:00Z",
+    "end_date": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/cpu_consumption/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 0
+    },
+    "start_date": "2026-12-01T00:00:00Z",
+    "end_date": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/faas/requests/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "f6a1cbc0-c88b-4397-85fe-011ee9e5925a",
+    "resource_name": "runsteady-dev/push-cron",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 0
+    },
+    "start_date": "2026-12-01T00:00:00Z",
+    "end_date": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/faas/consumption/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "f6a1cbc0-c88b-4397-85fe-011ee9e5925a",
+    "resource_name": "runsteady-dev/push-cron",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 0
+    },
+    "start_date": "2026-12-01T00:00:00Z",
+    "end_date": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  }
+]

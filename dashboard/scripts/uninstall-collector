@@ -1,0 +1,8 @@
+#!/bin/bash
+# Stop the hourly `dashboard collect`. Keeps the data (dashboard/data/).
+set -euo pipefail
+
+LABEL=nl.irlabs.runsteady.usage-collector
+launchctl bootout "gui/$UID/$LABEL" 2> /dev/null || true
+rm -f "$HOME/Library/LaunchAgents/$LABEL.plist"
+echo "▸ $LABEL removed"

@@ -1,0 +1,308 @@
+[
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/faas/requests/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "46a05efd-48a6-412c-ad0a-1e169bf0674b",
+    "resource_name": "runsteady-dev/api",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 213988
+    },
+    "start_date": "2026-12-01T00:00:00Z",
+    "end_date": "2026-12-31T23:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/faas/consumption/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "46a05efd-48a6-412c-ad0a-1e169bf0674b",
+    "resource_name": "runsteady-dev/api",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 470738
+    },
+    "start_date": "2026-12-01T00:00:00Z",
+    "end_date": "2026-12-31T23:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/cpu_consumption/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 3,
+      "nanos": 479676200
+    },
+    "start_date": "2026-12-01T00:00:00Z",
+    "end_date": "2026-12-31T23:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/faas/requests/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "f6a1cbc0-c88b-4397-85fe-011ee9e5925a",
+    "resource_name": "runsteady-dev/push-cron",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 416012
+    },
+    "start_date": "2026-12-01T00:00:00Z",
+    "end_date": "2026-12-31T23:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/faas/consumption/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "f6a1cbc0-c88b-4397-85fe-011ee9e5925a",
+    "resource_name": "runsteady-dev/push-cron",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 6176262
+    },
+    "start_date": "2026-12-01T00:00:00Z",
+    "end_date": "2026-12-31T23:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/data_storage/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 271715
+    },
+    "start_date": "2026-12-13T03:00:00Z",
+    "end_date": "2026-12-13T03:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/data_storage/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 1895582
+    },
+    "start_date": "2026-12-13T04:00:00Z",
+    "end_date": "2026-12-13T10:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/data_storage/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 1084842
+    },
+    "start_date": "2026-12-13T11:00:00Z",
+    "end_date": "2026-12-13T14:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/data_storage/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 9785056
+    },
+    "start_date": "2026-12-13T15:00:00Z",
+    "end_date": "2026-12-15T02:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/data_storage/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 1903292
+    },
+    "start_date": "2026-12-15T03:00:00Z",
+    "end_date": "2026-12-15T09:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/data_storage/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 4623842
+    },
+    "start_date": "2026-12-15T10:00:00Z",
+    "end_date": "2026-12-16T02:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/data_storage/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 6257897
+    },
+    "start_date": "2026-12-16T03:00:00Z",
+    "end_date": "2026-12-17T01:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/data_storage/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 1087963
+    },
+    "start_date": "2026-12-17T02:00:00Z",
+    "end_date": "2026-12-17T05:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/data_storage/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 25307941
+    },
+    "start_date": "2026-12-17T06:00:00Z",
+    "end_date": "2026-12-21T02:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/data_storage/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 2177762
+    },
+    "start_date": "2026-12-21T03:00:00Z",
+    "end_date": "2026-12-21T10:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/paas/serverless_sqldb/data_storage/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "5651bcf0-629d-42e8-83af-7d44e7d21b08",
+    "resource_name": "runsteady-dev",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 8708109
+    },
+    "start_date": "2026-12-21T11:00:00Z",
+    "end_date": "2026-12-22T18:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  },
+  {
+    "organization_id": "00000000-0000-4000-8000-000000000001",
+    "organization_name": "Example",
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "project_name": "runsteady",
+    "sku": "/storage/obj/usage-new-gen-bucket-standard/fr-par",
+    "invoice_id": "00000000-0000-4000-8000-000000000002",
+    "resource_id": "09c8906f-5ce4-5a37-a59b-3ef1badfc387",
+    "resource_name": "runsteady-reports",
+    "price": {
+      "currency_code": "EUR",
+      "units": 0,
+      "nanos": 418000
+    },
+    "start_date": "2026-12-22T00:00:00Z",
+    "end_date": "2026-12-22T18:59:59.999999Z",
+    "updated_at": "2026-12-22T18:14:07.200798Z"
+  }
+]

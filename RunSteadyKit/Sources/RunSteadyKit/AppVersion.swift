@@ -21,6 +21,9 @@ public struct AppVersion: Codable, Hashable, Sendable {
 
     /// "v1.0 (261116.1530)"
     public var label: String { "v\(version) (\(build))" }
+
+    /// "1.0+261116.1530", for the server's usage counts (header `X-App-Version`).
+    public var header: String { "\(version)+\(build)" }
 }
 
 /// Version of the messages phone and watch exchange (`SessionRecord`, `ActivePlan` payloads and

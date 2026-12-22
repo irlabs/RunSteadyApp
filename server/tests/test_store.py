@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from runsteady_server.store import DueReminder, MemoryStore, PostgresStore, connect
+from runsteady_server.store import DueReminder, MemoryStore, PostgresStore, Received, connect
 
 URL = os.environ.get("TEST_DATABASE_URL", "")
 SERVER = Path(__file__).parent.parent
@@ -19,14 +19,16 @@ NOW = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
 A, B = str(uuid.uuid4()), str(uuid.uuid4())
 RUN = str(uuid.uuid4())
 TOKEN = "ab" * 32
+V = "0.9+261222.181500"
 
 
 def fresh_postgres():
     conn = connect(URL)
     try:
-        conn.run("DROP TABLE IF EXISTS runs, installs, rate_limits, spike_devices, schema_migrations")
+        conn.run("DROP TABLE IF EXISTS runs, installs, rate_limits, usage_counts, "
+                 "spike_devices, schema_migrations")
         migrate = runpy.run_path(str(SERVER / "scripts" / "migrate.py"))["migrate"]
-        assert migrate(conn) == ["001_installs_runs.sql"]
+        assert migrate(conn) == ["001_installs_runs.sql", "002_usage_counts.sql"]
         assert migrate(conn) == []  # each file once
     finally:
         conn.close()
@@ -39,6 +41,13 @@ def db(request):
     store = MemoryStore() if request.param == "memory" else fresh_postgres()
     yield store
     store.close()
+
+
+def usage_counts(db):
+    if isinstance(db, MemoryStore):
+        return db.usage
+    return {tuple(key): n for *key, n in
+            db._run("SELECT hour, app_version, event, count FROM usage_counts")}
 
 
 def with_installs(db):
@@ -63,34 +72,36 @@ def test_installs(db):
 
 def test_run_ended_then_received(db):
     with_installs(db)
-    assert db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW)
-    assert not db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW)  # repeated
-    assert db.due_reminders(NOW + timedelta(hours=2)) == [DueReminder(RUN, A, TOKEN, "sandbox")]
-    assert db.run_received(RUN, A, NOW) == NOW + timedelta(hours=2)  # its due marker can go
-    assert db.run_received(RUN, A, NOW) is None  # already received
+    assert db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW, V)
+    assert not db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW, V)  # repeated
+    assert db.due_reminders(NOW + timedelta(hours=2)) == [
+        DueReminder(RUN, A, TOKEN, "sandbox", V)]
+    # its due marker can go
+    assert db.run_received(RUN, A, NOW) == Received(False, NOW + timedelta(hours=2))
+    assert db.run_received(RUN, A, NOW) == Received(False, None)  # already received
     assert db.due_reminders(NOW + timedelta(hours=3)) == []
 
 
 def test_received_first_means_no_push(db):
     with_installs(db)
-    assert db.run_received(RUN, A, NOW) is None  # no reminder known yet
-    assert not db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW)
+    assert db.run_received(RUN, A, NOW) == Received(True, None)  # no reminder known yet
+    assert not db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW, V)
     assert db.due_reminders(NOW + timedelta(hours=3)) == []
 
 
 def test_another_install_cant_touch_a_run(db):
     with_installs(db)
-    db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW)
-    assert not db.run_ended(RUN, B, NOW, NOW, NOW)
-    assert db.run_received(RUN, B, NOW) is None
+    db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW, V)
+    assert not db.run_ended(RUN, B, NOW, NOW, NOW, V)
+    assert db.run_received(RUN, B, NOW) == Received(False, None)
     assert len(db.due_reminders(NOW + timedelta(hours=2))) == 1
 
 
 def test_reminders_due_once_and_only_with_a_token(db):
     with_installs(db)
-    db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW)
-    db.run_ended(str(uuid.uuid4()), B, NOW, NOW + timedelta(hours=2), NOW)  # B has no token
-    db.run_ended(str(uuid.uuid4()), A, NOW, None, NOW)  # no reminder asked
+    db.run_ended(RUN, A, NOW, NOW + timedelta(hours=2), NOW, V)
+    db.run_ended(str(uuid.uuid4()), B, NOW, NOW + timedelta(hours=2), NOW, V)  # B has no token
+    db.run_ended(str(uuid.uuid4()), A, NOW, None, NOW, V)  # no reminder asked
     assert db.due_reminders(NOW + timedelta(hours=1)) == []
     assert [d.run_id for d in db.due_reminders(NOW + timedelta(hours=2))] == [RUN]
     db.mark_reminded(RUN, NOW + timedelta(hours=2))
@@ -99,16 +110,37 @@ def test_reminders_due_once_and_only_with_a_token(db):
 
 def test_purge(db):
     with_installs(db)
-    db.run_ended(RUN, A, NOW, None, NOW)
+    db.run_ended(RUN, A, NOW, None, NOW, V)
     db.run_received(str(uuid.uuid4()), A, NOW + timedelta(hours=12))
     db.hit("x", NOW)
-    assert db.purge(NOW + timedelta(hours=23)) == {"runs": 0, "installs": 0, "rate_limits": 0}
-    assert db.purge(NOW + timedelta(hours=25)) == {"runs": 1, "installs": 0, "rate_limits": 1}
+    assert db.purge(NOW + timedelta(hours=23)) == {"runs": 0, "installs": 0, "rate_limits": 0,
+                                                      "usage_counts": 0}
+    assert db.purge(NOW + timedelta(hours=25)) == {"runs": 1, "installs": 0, "rate_limits": 1,
+                                                      "usage_counts": 0}
     db.touch(A, NOW + timedelta(days=10))
-    assert db.purge(NOW + timedelta(days=91)) == {"runs": 1, "installs": 1, "rate_limits": 0}
+    assert db.purge(NOW + timedelta(days=91)) == {"runs": 1, "installs": 1, "rate_limits": 0,
+                                                      "usage_counts": 0}
     assert db.install(B) is None and db.install(A) is not None
 
 
 def test_hits_count_per_bucket_and_window(db):
     assert [db.hit("a", NOW), db.hit("a", NOW), db.hit("b", NOW)] == [1, 2, 1]
     assert db.hit("a", NOW + timedelta(hours=1)) == 1
+
+
+def test_a_reminder_knows_the_app_version_that_asked_for_it(db):
+    with_installs(db)
+    db.run_ended(RUN, A, NOW, NOW, NOW, "1.0+1")
+    assert [d.app_version for d in db.due_reminders(NOW)] == ["1.0+1"]
+
+
+def test_usage_counts(db):
+    for event in ("run-ended", "run-ended", "push-sent"):
+        db.count(NOW, V, event)
+    db.count(NOW, "unknown", "run-ended")
+    db.count(NOW + timedelta(hours=1), V, "run-ended")
+    assert usage_counts(db) == {
+        (NOW, V, "run-ended"): 2, (NOW, V, "push-sent"): 1, (NOW, "unknown", "run-ended"): 1,
+        (NOW + timedelta(hours=1), V, "run-ended"): 1}
+    assert db.purge(NOW + timedelta(days=400))["usage_counts"] == 0
+    assert db.purge(NOW + timedelta(days=400, minutes=1))["usage_counts"] == 3

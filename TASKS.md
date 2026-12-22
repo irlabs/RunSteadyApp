@@ -200,24 +200,18 @@ Goal: see what the coach and the server really cost, per hour or day, per runner
 
 ### Facts (2026-12-22)
 
-- **Scaleway FinOps API** (`billing/v2beta1/charges`, CLI `billing charge list`) works with the profile `runsteady-dashboard` (`BillingReadOnly` + `ProjectReadOnly`): `scw -p runsteady-dashboard billing charge list start-date-after=… end-date-before=… clamp-to-time-range=true page-size=100 -o json`. Database CPU (€3.48 so far in December, ~98% of the bill) and Functions are **one charge for the whole month**: asking for one day returns the month total ÷ 31 (€0.112248 for four different days). Never graph clamped values. How often the total is refreshed is unknown.
+- **Scaleway FinOps API** (`billing/v2beta1/charges`, CLI `billing charge list`) works with the profile `runsteady-dashboard` (`BillingReadOnly` + `ProjectReadOnly`): `scw -p runsteady-dashboard billing charge list start-date-after=… end-date-before=… clamp-to-time-range=true page-size=100 -o json`. Database CPU (€3.48 so far in December, ~98% of the bill) and Functions are **one charge for the whole month**: asking for one day returns the month total ÷ 31 (€0.112248 for four different days). Never graph clamped values. It's refreshed now and then, not per request: `updated_at` stands still in between (seen 2026-12-22). A month without charges answers with the current month's, clamped to €0.
 - **Claude Usage and Cost Analytics API** (beta): cost and tokens per minute, hour or day, per API key and model, 365 days back; data usually within 4 h, at most 24 h. Needs an Admin key, so an organization: Dirk's account is still an individual one ([docs](https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api)).
 - **Cockpit:** Prometheus and Loki query endpoints with a query token; metrics 31 days, logs 7 days. Has database CPU, requests, status codes; no function duration metric in the docs.
 - **TestFlight:** [`betaBuildUsages`](https://developer.apple.com/documentation/appstoreconnectapi/get-v1-builds-_id_-metrics-betabuildusages) per build: installs, sessions, crashes, invites, feedback. Apple's example shows one total over a period, so daily numbers come from our own snapshots.
 - **App Store:** [analytics reports](https://developer.apple.com/help/app-store-connect-analytics/overview/analytics-reports-api/) and sales reports, daily; complete after two days, some rows with fewer than five users left out, and collection starts when first requested.
-- The server stores no app version, and deletes runs 24 h after they end: without DA2 and DA3 there's no usage history.
+- The server deletes runs 24 h after they end; the usage history is `usage_counts` (DA3, `server/src/runsteady_server/usage.py`), on dev since 2026-12-22. Requests from builds before DA2 count as version `unknown`.
 
 ### Steps
 
-Now, before RF (this history can't be recovered later):
+DA1–DA3 are done (archive). After PX:
 
-- [ ] DA1. **Scaleway cost snapshots:** set up `dashboard/` (uv project, `data/` gitignored), a `collect` command that saves the month-to-date charge per resource with the time and `updated_at`, and an hourly `launchd` job with install/uninstall scripts. Cost per hour = difference between snapshots; a new month starts at zero. After a gap the difference belongs to the whole gap, not to its last hour. TDD on recorded answers. After a few days: note from `updated_at` how often Scaleway refreshes the total.
-- [ ] DA2. **App version with every request:** one header in `Relay.request` (`Shared/Relay.swift`: phone and watch both go through it), marketing version + build. The dashboard groups by marketing version, since every dev build has its own number.
-- [ ] DA3. **Usage counts on the server** (TDD): a table with counts per hour, per app version and event: run ended (once per run, not per retry), push sent or failed, reminder, limit reached, server error. No ids. Written while the request has the database open anyway. Kept 400 days *(proposed)*. Add to LAUNCH L1/L6.
-
-After PX:
-
-- [ ] DA4. **The real page:** the prototype on real data from SQLite, starting with DA1. Shows per source when it was last synced. No source yet = an empty section, never mock numbers.
+- [ ] DA4. **The real page:** the prototype on real data from SQLite, starting with DA1 (`scaleway.costs`: cost per interval between two counts by Scaleway). First note from `dashboard costs` how often Scaleway counts (left from DA1). Shows per source when it was last synced. No source yet = an empty section, never mock numbers.
 - [ ] DA5. **Coach log and usage counts:** fetch `coach_calls` (PX3) and DA3's counts once a day, plus a Refresh button (~€0.01 per database wake-up, so not hourly). Own read-only database key. Rows are kept for good on the laptop. Fills cost per check-in, calls per check-in, split by purpose, version table, usage charts and filters.
   - **What can't be split:** a push or a run has no prompt version. With a prompt filter on, count check-ins (from `coach_calls`) and grey out runs and pushes; the prototype still filters them all. Check-ins without AI never reach the server, so "check-ins" means check-ins with AI.
   - Database cost per version is an estimate, by share of the requests; other Scaleway costs are left out under a filter. The page says so.
@@ -481,3 +475,6 @@ Full entries in TASKS-ARCHIVE.md, same IDs. Dates: when the task was marked done
 - [x] DR7. **Pull and replay** `server/scripts/reports pull`, `ReportReplay`. Done 2026-12-21
 - [x] DR9. **Complete plan in the report** before, offered and after; `AppModel.trainingPlan`. Done 2026-12-22
 - [x] DR10. **End to end against the real server** three simulated runs, PDF. Done 2026-12-22
+- [x] DA1. **Scaleway cost snapshots** `dashboard collect`, hourly by launchd. Done 2026-12-22
+- [x] DA2. **App version with every request** header `X-App-Version`, version+build. Done 2026-12-22
+- [x] DA3. **Usage counts on the server** `usage_counts` per hour, version and event. Done 2026-12-22

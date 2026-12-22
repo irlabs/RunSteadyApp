@@ -11,8 +11,9 @@
                       (collapse id `reminder-<run id>`), then purges old rows. Opens the database
                       only when a due marker says there's work (due.py), and once a day.
 
-APNs auth key (.p8) only on the server. Stores ids and times only, no health data, deleted a day
-after the run (K5). Logs: shortened ids and times only.
+APNs auth key (.p8) only on the server. Stores ids, times and app versions only, no health data,
+deleted a day after the run (K5). Usage counts without ids stay longer (usage.py).
+Logs: shortened ids and times only.
 """
 
 import time
@@ -20,7 +21,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from .. import ratelimit
+from .. import ratelimit, usage
 from ..auth import register_install, require_install
 from ..http import Event, HTTPError, Response, Route, json_body, json_response
 from ..store import Install, RelayStore, store_from_env
@@ -114,9 +115,10 @@ def short(an_id: str) -> str:
 _warm = False
 
 
-def _with_store(route: Callable[[Event, RelayStore], Response]) -> Route:
-    """One store (one database connection) per request, closed afterwards. Logs how long the
-    request took and how much of it went to opening the database (Serverless SQL wakes first)."""
+def with_store(route: Callable[[Event, RelayStore], Response]) -> Route:
+    """One store (one database connection) per request, closed afterwards. Counts limits and server
+    errors (usage.py). Logs how long the request took and how much of it went to opening the
+    database (Serverless SQL wakes first)."""
     def wrapped(event: Event) -> Response:
         global _warm
         cold, _warm = not _warm, True
@@ -124,17 +126,22 @@ def _with_store(route: Callable[[Event, RelayStore], Response]) -> Route:
         store = get_store()
         try:
             return route(event, store)
+        except Exception as e:
+            usage.count_failure(store, e, now(), usage.app_version(event))
+            raise
         finally:
             store.close()
             connect_ms = getattr(store, "connect_ms", None)
-            log("timing", route=event.get("path"), cold="yes" if cold else "no",
+            log("timing", route=event.get("route"), cold="yes" if cold else "no",
                 ms=round((time.monotonic() - start) * 1000),
                 db_connect_ms="-" if connect_ms is None else connect_ms)
     return wrapped
 
 
-def _push(store: RelayStore, install: Install, run_id: str, *, reminder: bool) -> ApnsResult | None:
-    """Sends the check-in push (or its reminder) to the install's phone. None: nothing to send to."""
+def _push(store: RelayStore, install: Install, run_id: str, t: datetime, version: str,
+          *, reminder: bool) -> ApnsResult | None:
+    """Sends the check-in push (or its reminder) to the install's phone and counts it under the app
+    `version` that asked for it. None: nothing to send to."""
     if not install.device_token:
         log("push", run=short(run_id), install=short(install.install_id), skipped="no device token")
         return None
@@ -142,13 +149,20 @@ def _push(store: RelayStore, install: Install, run_id: str, *, reminder: bool) -
     if apns is None:
         log("push", run=short(run_id), skipped="APNs not configured")
         return None
-    if reminder:
-        result = apns.send_alert(install.device_token, install.environment,
-                                 alert_payload(run_id, REMINDER_KEYS), reminder_collapse_id(run_id))
-    else:
-        result = apns.send_alert(install.device_token, install.environment,
-                                 alert_payload(run_id, PROMPT_KEYS), run_id, apns_id=run_id)
-    log("reminder" if reminder else "push", run=short(run_id), install=short(install.install_id),
+    kind = "reminder" if reminder else "push"
+    try:
+        if reminder:
+            result = apns.send_alert(install.device_token, install.environment,
+                                     alert_payload(run_id, REMINDER_KEYS),
+                                     reminder_collapse_id(run_id))
+        else:
+            result = apns.send_alert(install.device_token, install.environment,
+                                     alert_payload(run_id, PROMPT_KEYS), run_id, apns_id=run_id)
+    except Exception:
+        usage.count(store, f"{kind}-failed", t, version)
+        raise
+    usage.count(store, f"{kind}-sent" if result.ok else f"{kind}-failed", t, version)
+    log(kind, run=short(run_id), install=short(install.install_id),
         env=install.environment, status=result.status, reason=result.reason or "-")
     if should_forget(result):
         store.forget_device(install.install_id)
@@ -173,7 +187,7 @@ def _time(body: dict, field: str) -> datetime:
     return parsed
 
 
-@_with_store
+@with_store
 def _register(event: Event, store: RelayStore) -> Response:
     t = now()
     install, created = register_install(event, store, t)
@@ -190,9 +204,10 @@ def _register(event: Event, store: RelayStore) -> Response:
     return json_response(200, {"ok": True, "new": created})
 
 
-@_with_store
+@with_store
 def _run_ended(event: Event, store: RelayStore) -> Response:
     t = now()
+    version = usage.app_version(event)
     install = require_install(event, store, t)
     body = json_body(event)
     run_id = _run_id(body)
@@ -205,7 +220,9 @@ def _run_ended(event: Event, store: RelayStore) -> Response:
     ratelimit.run_push(store, t)
 
     delay = (t - ended_at).total_seconds()
-    fresh = store.run_ended(run_id, install.install_id, ended_at, remind_at, t)
+    fresh = store.run_ended(run_id, install.install_id, ended_at, remind_at, t, version)
+    if fresh:  # else the phone reported it first, or the watch before
+        usage.count(store, usage.RUN_ENDED, t, version)
     log("run-ended", run=short(run_id), install=short(install.install_id), delay_s=f"{delay:.1f}",
         remind_at=remind_at.isoformat() if remind_at else "-",
         state="new" if fresh else "received or repeated")
@@ -213,7 +230,7 @@ def _run_ended(event: Event, store: RelayStore) -> Response:
     if fresh and remind_at:
         _mark(markers, "put", due.reminder_key(remind_at, run_id))
     _mark(markers, "put", due.purge_key(t))
-    result = _push(store, install, run_id, reminder=False) if fresh else None
+    result = _push(store, install, run_id, t, version, reminder=False) if fresh else None
     return json_response(200, {
         "delay_s": round(delay, 1),
         "pushed": bool(result and result.ok),
@@ -222,15 +239,17 @@ def _run_ended(event: Event, store: RelayStore) -> Response:
     })
 
 
-@_with_store
+@with_store
 def _run_received(event: Event, store: RelayStore) -> Response:
     t = now()
     install = require_install(event, store, t)
     run_id = _run_id(json_body(event))
-    remind_at = store.run_received(run_id, install.install_id, t)
+    received = store.run_received(run_id, install.install_id, t)
+    if received.first:
+        usage.count(store, usage.RUN_ENDED, t, usage.app_version(event))
     markers = get_markers()
-    if remind_at:
-        _mark(markers, "delete", due.reminder_key(remind_at, run_id))
+    if received.remind_at:
+        _mark(markers, "delete", due.reminder_key(received.remind_at, run_id))
     _mark(markers, "put", due.purge_key(t))  # a row the phone made first, before run-ended
     log("run-received", run=short(run_id), install=short(install.install_id))
     return json_response(200, {"ok": True})
@@ -284,7 +303,8 @@ def handle_cron(_event: Event, _context: dict) -> Response:
         for due_reminder in reminders:
             install = Install(due_reminder.install_id, "", due_reminder.device_token,
                               due_reminder.environment)
-            result = _push(store, install, due_reminder.run_id, reminder=True)
+            result = _push(store, install, due_reminder.run_id, t,
+                           due_reminder.app_version or usage.UNKNOWN, reminder=True)
             if result is None or not (result.status == 429 or result.status >= 500):
                 store.mark_reminded(due_reminder.run_id, t)
             else:
@@ -298,5 +318,8 @@ def handle_cron(_event: Event, _context: dict) -> Response:
         log("cron", reminders=sent, markers=len(keys),
             **{f"purged_{k}": v for k, v in purged.items()})
         return json_response(200, {"sent": sent, "purged": purged, "database": True})
+    except Exception as e:
+        usage.count_failure(store, e, t, usage.UNKNOWN)
+        raise
     finally:
         store.close()

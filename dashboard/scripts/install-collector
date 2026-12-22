@@ -1,0 +1,50 @@
+#!/bin/bash
+# Run `dashboard collect` every hour with launchd, for this user. Safe to rerun (after moving the
+# repo: rerun). Log: dashboard/data/collect.log. Remove: scripts/uninstall-collector.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+LABEL=nl.irlabs.runsteady.usage-collector
+LAUNCHER="$PWD/build/runsteady-usage-collector"  # the name in Activity Monitor
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+UV=$(command -v uv) || { echo "uv not found" >&2; exit 1; }
+SCW=$(command -v scw) || { echo "scw not found (brew install scw)" >&2; exit 1; }
+
+uv sync --frozen --quiet
+mkdir -p data build "$HOME/Library/LaunchAgents"
+cc -O2 -Wall -o "$LAUNCHER" scripts/launcher.c
+# StartCalendarInterval, not StartInterval: it catches up once when the Mac wakes.
+# launchd's own PATH has no Homebrew.
+cat > "$PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$LAUNCHER</string>
+    <string>$UV</string><string>run</string><string>--frozen</string>
+    <string>--project</string><string>$PWD</string>
+    <string>dashboard</string><string>collect</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>$(dirname "$UV"):$(dirname "$SCW"):/usr/bin:/bin</string></dict>
+  <key>StartCalendarInterval</key>
+  <dict><key>Minute</key><integer>5</integer></dict>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>$PWD/data/collect.log</string>
+  <key>StandardErrorPath</key><string>$PWD/data/collect.log</string>
+</dict>
+</plist>
+PLIST
+plutil -lint -s "$PLIST"
+
+launchctl bootout "gui/$UID/$LABEL" 2> /dev/null || true
+# bootout returns before the job is gone; bootstrap then fails with "Input/output error".
+for _ in 1 2 3 4 5; do
+  launchctl bootstrap "gui/$UID" "$PLIST" 2> /dev/null && { echo "▸ $LABEL runs now and every hour at :05"; exit 0; }
+  sleep 1
+done
+launchctl bootstrap "gui/$UID" "$PLIST"

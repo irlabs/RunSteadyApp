@@ -21,6 +21,14 @@ NEW_INSTALLS = 200
 RUN_PUSHES = 1000
 
 
+class LimitReached(HTTPError):
+    """`first`: the request that crossed the limit, not a later one in the same window."""
+
+    def __init__(self, first: bool) -> None:
+        super().__init__(429, "too many requests")
+        self.first = first
+
+
 def window_start(now: datetime, window: timedelta = WINDOW) -> datetime:
     seconds = int(window.total_seconds())
     return datetime.fromtimestamp(int(now.timestamp()) // seconds * seconds, tz=now.tzinfo)
@@ -30,7 +38,7 @@ def check(store: RelayStore, bucket: str, limit: int, now: datetime) -> None:
     hits = store.hit(bucket, window_start(now))
     if hits > limit:
         print("rate-limit", f"bucket={bucket}", f"hits={hits}", flush=True)
-        raise HTTPError(429, "too many requests")
+        raise LimitReached(first=hits == limit + 1)
 
 
 def per_install(store: RelayStore, install_id: str, now: datetime) -> None:

@@ -41,3 +41,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.p8
+
+# Dashboard (Python): collected costs and usage
+dashboard/data/
+dashboard/.venv/

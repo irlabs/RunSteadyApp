@@ -17,8 +17,8 @@ import uuid
 
 from ..auth import require_install
 from ..http import Event, HTTPError, Response, Route, header, json_body, json_response
-from ..push_relay.handler import log, now, short
-from ..store import store_from_env
+from ..push_relay.handler import log, now, short, with_store
+from ..store import RelayStore
 from . import crypto
 from .bucket import PREFIX, Bucket, bucket_from_env
 
@@ -41,14 +41,6 @@ def _match(pattern: re.Pattern, value: object, name: str) -> str:
     if not isinstance(value, str) or not pattern.fullmatch(value):
         raise HTTPError(422, f"{name} is malformed")
     return value
-
-
-def _authenticate(event: Event) -> None:
-    store = store_from_env()
-    try:
-        require_install(event, store, now())
-    finally:
-        store.close()
 
 
 def _storage() -> tuple[Bucket, bytes]:
@@ -83,8 +75,9 @@ def _envelope(event: Event) -> tuple[dict, str, str, bytes]:
     return body, reporter, session, content
 
 
-def put_report(event: Event) -> Response:
-    _authenticate(event)
+@with_store
+def put_report(event: Event, store: RelayStore) -> Response:
+    require_install(event, store, now())
     body, reporter, session, content = _envelope(event)
     day = _match(_DAY, body.get("day"), "day")
     bucket, key = _storage()
@@ -94,8 +87,9 @@ def put_report(event: Event) -> Response:
     return json_response(200, {"ok": True})
 
 
-def put_feedback(event: Event) -> Response:
-    _authenticate(event)
+@with_store
+def put_feedback(event: Event, store: RelayStore) -> Response:
+    require_install(event, store, now())
     body, reporter, session, content = _envelope(event)
     stamp = _match(_STAMP, body.get("created_at"), "created_at")
     bucket, key = _storage()
@@ -106,8 +100,9 @@ def put_feedback(event: Event) -> Response:
     return json_response(200, {"ok": True})
 
 
-def delete_reports(event: Event) -> Response:
-    _authenticate(event)
+@with_store
+def delete_reports(event: Event, store: RelayStore) -> Response:
+    require_install(event, store, now())
     reporter = _uuid(header(event, REPORTER_HEADER), REPORTER_HEADER)
     bucket, _ = _storage()
     names = [name for name, _ in bucket.objects(f"{PREFIX}{reporter}/")]

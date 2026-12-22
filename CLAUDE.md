@@ -14,6 +14,7 @@ Run Steady: iPhone + standalone Apple Watch app for run-walk progression. Produc
 - Shared local Swift package for models and the schedule rule layer (no UI, no platform APIs) — used by both apps
 - Watch app must work fully without the phone
 - `server/`: Python 3.12 backend on Scaleway Functions (EU): coach proxy (LAUNCH C1) and check-in push relay (K3). Not part of the Xcode project. One public HTTP function `api` at https://api.runsteady.irlabs.nl (all routes), plus `push-cron`. Endpoints deny by default until auth (K3/A1) exists. See [server/README.md](server/README.md).
+- `dashboard/`: costs and usage on Dirk's laptop only (TASKS Phase DA): Python (`uv`) + SQLite, hourly `launchd` job `nl.irlabs.runsteady.usage-collector`. `data/` is gitignored and has no other copy. See [dashboard/README.md](dashboard/README.md).
 - `site/`: static website https://runsteady.irlabs.nl (landing, privacy, terms, support; waitlist posts to the API). Plain HTML/CSS, no build step. Hosted on the irlabs.nl Intention server; `.htaccess` maps `/privacy` to `privacy.html`.
 
 ## Rules

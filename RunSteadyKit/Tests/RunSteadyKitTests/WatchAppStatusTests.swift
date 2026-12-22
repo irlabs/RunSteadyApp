@@ -34,6 +34,11 @@ import Testing
         let watch = AppVersion(version: "0.9", build: "261101.0900", syncProtocol: SyncProtocol.minimumWatch - 1)
         #expect(WatchAppStatus.evaluate(phone: phone, watch: watch, watchAppInstalled: true) == .tooOld(watch: watch))
     }
+
+    /// The server files anything else under "unknown" (server/…/usage.py).
+    @Test func headerNamesVersionAndBuild() {
+        #expect(AppVersion(version: "0.8.9", build: "261222.181500").header == "0.8.9+261222.181500")
+    }
 }
 
 /// M5: blocks changed the plan and run payloads.

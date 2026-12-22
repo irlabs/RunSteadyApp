@@ -284,7 +284,8 @@ def test_purge_after_a_day_and_idle_installs_after_90_days(app, store, clock, ap
     assert cron()["purged"]["runs"] == 0
     clock[0] = NOW + timedelta(hours=25)
     # three counters: new installs, this install, run pushes
-    assert cron()["purged"] == {"runs": 1, "installs": 0, "rate_limits": 3}
+    assert cron()["purged"] == {"runs": 1, "installs": 0, "rate_limits": 3,
+                                "usage_counts": 0}
     clock[0] = NOW + timedelta(days=91)
     assert cron()["purged"]["installs"] == 1
     assert store.installs == {}
