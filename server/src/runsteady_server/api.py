@@ -9,6 +9,7 @@ from .http import Event, Response, Route, dispatch, json_response
 from .push_relay.apns import check_signing
 from .push_relay.handler import ROUTES as RELAY_ROUTES
 from .push_relay.handler import handle_cron, log  # noqa: F401  (handle_cron: for the CRON function)
+from .reports.crypto import check_encryption
 from .reports.handler import ROUTES as REPORT_ROUTES
 
 Routes = dict[tuple[str, str], Route]
@@ -26,14 +27,16 @@ def merge_routes(*tables: Routes) -> Routes:
 
 
 def _health(_event: Event) -> Response:
-    """503 when `cryptography` can't load: the other routes still answer, but pushes and reports fail.
-    deploy/deploy stops on it."""
-    try:
-        check_signing()
-    except Exception as e:  # noqa: BLE001  (whatever stops it from loading)
-        log("health", signing="failed", error=type(e).__name__, detail=e)
-        return json_response(503, {"ok": False, "service": "api"})
-    return json_response(200, {"ok": True, "service": "api"})
+    """503 when `cryptography` can't load, or can't do what we need: the other routes still answer,
+    but pushes or reports fail. deploy/deploy stops on it."""
+    ok = True
+    for what, check in (("signing", check_signing), ("encryption", check_encryption)):
+        try:
+            check()
+        except Exception as e:  # noqa: BLE001  (whatever stops it from loading)
+            log("health", **{what: "failed"}, error=type(e).__name__, detail=e)
+            ok = False
+    return json_response(200 if ok else 503, {"ok": ok, "service": "api"})
 
 
 ROUTES: Routes = merge_routes({("GET", "/health"): _health}, COACH_ROUTES, RELAY_ROUTES,

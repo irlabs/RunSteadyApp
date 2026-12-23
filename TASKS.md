@@ -83,7 +83,7 @@ Goal: enough real cases to judge whether `ProgressionPlan.position(of:)`, the ru
 - **Always recorded locally, kept 3 weeks** (by finalize time, sent or not). Turning the switch on sends every unsent report in that window, also those from while it was off. Why: someone who just saw something strange turns it on, and only the earlier data shows what happened. The consent text says so: "Turning this on also sends your reports from the last 3 weeks."
 - **Reporter id:** a random id the phone makes the first time the switch goes on, kept across off and on again, separate from the K3 install id (requests authenticate with the install credentials; the bucket holds only the reporter id, so reports and push data share no key).
 - **Off = deleted:** turning the switch off deletes everything stored under the reporter id on the server and drops unsent local reports from the upload queue (GDPR consent text, ST9).
-- **Server storage:** its own private bucket `runsteady-reports`; the `api` function encrypts each report with AES-GCM (key as a function secret, outside the repo) before storing, whatever Scaleway's own encryption does. Kept 180 days (bucket lifecycle rule, no CRON work). Rewritten cases with no ids, dates or personal details may become test fixtures without limit (ST9's rule).
+- **Server storage:** its own private bucket `runsteady-reports`; the `api` function encrypts each report with a public key (HPKE, DR12; the private key only on the laptop) before storing, whatever Scaleway's own encryption does. Kept 180 days (bucket lifecycle rule, no CRON work). Rewritten cases with no ids, dates or personal details may become test fixtures without limit (ST9's rule).
 - **Upload one report at a time** (idempotent `PUT` per report: progress survives, no body-size limits, no 90 s cold-start timeout on a batch): after finalize, on app launch/foreground, and when the switch turns on (backlog oldest first). Network error or 5xx: stop, retry on the next foreground. 4xx on one report (too big, schema rejected): mark it `rejected`, keep it locally, log it in diagnostics, go on with the next. No background URLSession. The watch sends nothing; its runs reach reports through the phone's history.
 - **Runner's feedback only from History, never in the chat:** "Report a problem to the developer" on a session that still has a local report. Why: feedback in the check-in would look like it steers the coach, which it can't (only a later fix for everyone can). Text under the field: "This doesn't change your plan or the coach. It helps us fix the app." Stored as its own object next to the report (the report stays as finalized; several per session allowed). With the switch off, tapping it asks "Feedback is sent with this run's diagnostics report. Turn on diagnostics reports?" [Turn on and send] / [Cancel].
 
@@ -103,13 +103,6 @@ Goal: enough real cases to judge whether `ProgressionPlan.position(of:)`, the ru
   - hard limits: each check, pass or fail, and whether it fell back to the rules' session;
   - watch: which entry of its table it used (e.g. "after 12 days"), reported with the run.
   New fields optional (`DiagnosticReport` schema rule in CLAUDE.md); `ReportReplay` checks each step.
-- [ ] DR12. **Server can encrypt reports, not decrypt them** (Dirk, 2026-12-23; TDD; before external testers *(proposed)*, LAUNCH B1). Why: today the `api` function holds both `REPORTS_KEY` and the bucket login, so a hacked server exposes the whole archive of health data. Afterwards it exposes only what arrives during the hack. Encrypting on the phone would cover that too, but was dropped: the coach proxy (PX) sees chats in the clear anyway. No app change.
-  - **Technique:** HPKE with the hybrid ML-KEM-768 + X25519, HKDF-SHA256, AES-256-GCM: `cryptography.hazmat.primitives.hpke` in the 51.0.1 we already ship (`KEM.MLKEM768_X25519`). Not plain X25519: stored reports would become quantum-vulnerable. Tried 2026-12-23 on the Mac: round trip works, a wrong object name (as `info`) is refused, ~1.1 KB extra per report. Not yet tried on Scaleway.
-  - **Key pair:** a script makes it on the laptop. Private key in the password manager and a local file outside `server/deploy/*.env` and the repo, so a deploy can't upload it. Lose it and the reports are gone. The server gets only the public key.
-  - **Server** (`reports/crypto.py`): new format `RSR2` + key id + HPKE output, object name still bound. The key id makes later key changes possible (SECURITY.md S3).
-  - **`scripts/reports pull`:** decrypts `RSR2` with the private key, still reads `RSR1` with the old key.
-  - **Existing reports:** deploy first, then re-encrypt the `RSR1` objects from the laptop (rewriting probably restarts their 180 days, check; few are left after DR8's switch-off), then remove `REPORTS_KEY` from the functions and the env files. Check in the Scaleway console that it's gone: until then the old reports aren't protected.
-  - **Docs:** SECURITY.md (C1, S3, key table, section 5), `server/deploy/README.md`, `env.example`, "Server storage" above.
 
 ## Phase RF: simpler rules, one place that decides (before Phase CI)
 
@@ -499,6 +492,7 @@ Full entries in TASKS-ARCHIVE.md, same IDs. Dates: when the task was marked done
 - [x] DR7. **Pull and replay** `server/scripts/reports pull`, `ReportReplay`. Done 2026-12-21
 - [x] DR9. **Complete plan in the report** before, offered and after; `AppModel.trainingPlan`. Done 2026-12-22
 - [x] DR10. **End to end against the real server** three simulated runs, PDF. Done 2026-12-22
+- [x] DR12. **Server can encrypt reports, not decrypt them** HPKE, private key only on the laptop, old reports re-encrypted. Done 2026-12-23
 - [x] DA1. **Scaleway cost snapshots** `dashboard collect`, hourly by launchd. Done 2026-12-22
 - [x] DA2. **App version with every request** header `X-App-Version`, version+build. Done 2026-12-22
 - [x] DA3. **Usage counts on the server** `usage_counts` per hour, version and event. Done 2026-12-22

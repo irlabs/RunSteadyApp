@@ -8,7 +8,7 @@ cp deploy/env.example deploy/dev.env     # once; fill in, gitignored
 deploy/deploy dev                        # from server/; --no-package to skip the zip build
 ```
 
-Run it in your own terminal (Claude's sandboxed shell can't read `~/.config/scw`). It finds everything by name, creates what's missing and updates the rest, so a rerun is safe. A full run takes a few minutes (mostly the function builds). At the end it prints the api URL and calls `/health` (also on `API_HOSTNAME`, if set). If `/health` isn't OK it stops with an error (503: `cryptography` doesn't load, so no pushes and no reports), but the new version is live by then: fix it or deploy the last good commit.
+Run it in your own terminal (Claude's sandboxed shell can't read `~/.config/scw`). It finds everything by name, creates what's missing and updates the rest, so a rerun is safe. A full run takes a few minutes (mostly the function builds). At the end it prints the api URL and calls `/health` (also on `API_HOSTNAME`, if set). If `/health` isn't OK it stops with an error (503: `cryptography` doesn't load or can't encrypt, so no pushes or no reports), but the new version is live by then: fix it or deploy the last good commit.
 
 Per environment (`runsteady-<env>`):
 
@@ -16,14 +16,14 @@ Per environment (`runsteady-<env>`):
 |---|---|
 | Serverless SQL Database `runsteady-<env>` | CPU 0–1 (idle costs storage only) |
 | Bucket `runsteady-<env>-due` | due markers (`push_relay/due.py`), empty objects, private |
-| Bucket `runsteady-reports` (both environments) | diagnostics reports (`reports/`), private, objects expire after 180 days (lifecycle rule, set at every deploy); only with `REPORTS_KEY` set |
-| Namespace `runsteady-<env>` | env: `RUNSTEADY_ENV`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`, `DUE_BUCKET`; secret env: `APNS_KEY_P8` (base64 of the .p8), `DATABASE_URL` (once `DB_APP_*` is set), `S3_ACCESS_KEY`/`S3_SECRET_KEY` (once `DB_APP_ACCESS_KEY` is set), `REPORTS_KEY` |
+| Bucket `runsteady-reports` (both environments) | diagnostics reports (`reports/`), private, objects expire after 180 days (lifecycle rule, set at every deploy); only when `reports/public_key.txt` exists |
+| Namespace `runsteady-<env>` | env: `RUNSTEADY_ENV`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`, `DUE_BUCKET`; secret env: `APNS_KEY_P8` (base64 of the .p8), `DATABASE_URL` (once `DB_APP_*` is set), `S3_ACCESS_KEY`/`S3_SECRET_KEY` (once `DB_APP_ACCESS_KEY` is set) |
 | Function `api` | `api.handle`, public, scale 0–1, 256 MB, 90 s (cold calls passed 30 s: 504); all HTTP routes (coach proxy + push relay); custom domain `API_HOSTNAME` |
 | Function `push-cron` | `api.handle_cron`, private, same limits; cron `reminders` every 5 min with due markers, hourly without |
 
 All functions come from one `dist/functions.zip` (`scripts/package`), runtime `python312`. One HTTP function because Scaleway binds a custom domain to a single function; services only export `ROUTES`, merged in `runsteady_server/api.py`. The script deletes the old `push-relay` function (before O5) if it still exists.
 
-Secrets: Scaleway's secret environment variables on the namespace (encrypted, set by the script), not Secret Manager. Locally they come from `server/.env` (APNs) and `deploy/<env>.env` (DB key, hostname), both gitignored. The K2 spike token is gone (K3b); a namespace deployed before still carries `RUNSTEADY_SPIKE_TOKEN`, which nothing reads (remove it in the console if you like).
+Secrets: Scaleway's secret environment variables on the namespace (encrypted, set by the script), not Secret Manager. Locally they come from `server/.env` (APNs) and `deploy/<env>.env` (DB key, hostname), both gitignored. The deploy script doesn't delete a secret it no longer sends: remove that in the console (as done with `RUNSTEADY_SPIKE_TOKEN` and `REPORTS_KEY`, 2026-12-23).
 
 **Schema**: every run applies the migrations in `migrations/` that haven't run yet (`scripts/migrate.py`, recorded in `schema_migrations`) with the deploy key, before the functions. A schema change is a new `NNN_name.sql`, never an edit of one that ran.
 
@@ -31,7 +31,7 @@ Secrets: Scaleway's secret environment variables on the namespace (encrypted, se
 
 **Cost: due markers** (2026-12-14). Serverless SQL bills ~€0.12/h per vCPU while awake, and it stays awake 5 min after each query. A CRON querying it every 5 min kept it awake all day (€2.58 the first day, ~€85/month). Now the CRON lists the bucket first (Object Storage requests are free) and opens the database only when a marker is due, plus once a day at 03:00 UTC (`DAILY_HOUR`). Setup, once by hand: give `runsteady-db` Object Storage rights on project `runsteady` (read, write, delete objects), set its API key's preferred Object Storage project to `runsteady` (S3 requests go to that project), put the key's access key (SCW…) in `DB_APP_ACCESS_KEY`. The deploy key needs Object Storage rights too, to create the bucket. Without `DB_APP_ACCESS_KEY` the functions get no markers and the CRON runs hourly.
 
-**Diagnostics reports** (DR4): once, `openssl rand -base64 32` into `REPORTS_KEY` in `deploy/dev.env` (later the same value in `prod.env`), a copy in the password manager, then deploy. The `runsteady-db` key needs read, write and delete on objects (it has that for the due markers). The function encrypts every report itself (AES-256-GCM), because Scaleway doesn't by default: its docs list both SSE-ONE (Scaleway's keys) and SSE-C (your key with every request) as off unless you turn them on, and neither covers objects stored before that ([FAQ](https://www.scaleway.com/en/docs/object-storage/faq/), [SSE-C](https://www.scaleway.com/en/docs/object-storage/api-cli/enable-sse-c/), read 2026-12-21). SSE-ONE could go on top; nothing depends on it.
+**Diagnostics reports** (DR4, DR12): the server has only a public key. Once, from `server/`: `scripts/reports new-key`. It writes the private key to `~/.config/runsteady/reports-<key id>.key` (copy it to the password manager; never into an env file) and the public one to `src/runsteady_server/reports/public_key.txt` (commit it; dev and prod share it). Then deploy. The `runsteady-db` key needs read, write and delete on objects (it has that for the due markers). The function encrypts every report itself, because Scaleway doesn't by default: its docs list both SSE-ONE (Scaleway's keys) and SSE-C (your key with every request) as off unless you turn them on, and neither covers objects stored before that ([FAQ](https://www.scaleway.com/en/docs/object-storage/faq/), [SSE-C](https://www.scaleway.com/en/docs/object-storage/api-cli/enable-sse-c/), read 2026-12-21). SSE-ONE could go on top; nothing depends on it.
 
 **Custom domain** (O5): `api.runsteady.irlabs.nl`, for now on dev (`API_HOSTNAME` in `deploy/dev.env`), moves to prod with K3f. The function then carries exactly that hostname; bindings for other names are removed.
 1. Deploy once: the script prints the CNAME target (the api function's `…functions.fnc.fr-par.scw.cloud` name).

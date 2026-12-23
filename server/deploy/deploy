@@ -23,8 +23,10 @@ NAME=runsteady-$ENV_NAME
 CRON_SCHEDULE_MARKERS="*/5 * * * *"
 CRON_SCHEDULE_FALLBACK="0 * * * *"
 DUE_BUCKET=runsteady-$ENV_NAME-due  # bucket names are global across Scaleway
-# Diagnostics reports (DR4): one bucket for both environments, so give both the same REPORTS_KEY.
+# Diagnostics reports (DR4): one bucket for both environments. The key to encrypt them is public and in the
+# zip (reports/public_key.txt, `scripts/reports new-key`); the key to read them must never get here (DR12).
 REPORTS_BUCKET=runsteady-reports
+REPORTS_PUBLIC_KEY=src/runsteady_server/reports/public_key.txt
 
 scw() { command scw -p "$PROFILE" "$@" region="$REGION"; }
 scwj() { scw -o json "$@"; }
@@ -83,8 +85,8 @@ if ! scwj object bucket get "$DUE_BUCKET" project-id="$PROJECT_ID" > /dev/null 2
 fi
 
 # --- Object Storage: diagnostics reports --------------------------------------
-# Private, 180-day expiry (a lifecycle rule, no CRON). The functions encrypt before storing (REPORTS_KEY).
-if [[ -n ${REPORTS_KEY:-} ]]; then
+# Private, 180-day expiry (a lifecycle rule, no CRON). The functions encrypt before storing.
+if [[ -f $REPORTS_PUBLIC_KEY ]]; then
   if ! scwj object bucket get "$REPORTS_BUCKET" project-id="$PROJECT_ID" > /dev/null 2>&1; then
     log "create bucket $REPORTS_BUCKET"
     scwj object bucket create "$REPORTS_BUCKET" project-id="$PROJECT_ID" acl=private > /dev/null
@@ -129,16 +131,12 @@ else
   CRON_SCHEDULE=$CRON_SCHEDULE_FALLBACK
 fi
 
-# Diagnostics reports: the same S3 key. Without REPORTS_KEY the routes answer 503 and phones keep their reports.
-if [[ -n ${REPORTS_KEY:-} && -n ${DB_APP_ACCESS_KEY:-} && -n ${DB_APP_SECRET:-} ]]; then
-  n=$(( ${#SECRETS[@]} / 2 ))
-  SECRETS+=(
-    "secret-environment-variables.$n.key=REPORTS_KEY"
-    "secret-environment-variables.$n.value=$REPORTS_KEY"
-  )
+# Diagnostics reports: the same S3 key. Without the public key the routes answer 503 and phones keep their
+# reports. A REPORTS_KEY from before DR12 is not sent, but this doesn't remove it either: do that in the console.
+if [[ -f $REPORTS_PUBLIC_KEY && -n ${DB_APP_ACCESS_KEY:-} && -n ${DB_APP_SECRET:-} ]]; then
   ENV_VARS+=("environment-variables.REPORTS_BUCKET=$REPORTS_BUCKET")
 else
-  log "no REPORTS_KEY (or DB_APP_ACCESS_KEY) in deploy/$ENV_NAME.env: /reports answers 503"
+  log "no $REPORTS_PUBLIC_KEY (or DB_APP_ACCESS_KEY in deploy/$ENV_NAME.env): /reports answers 503"
 fi
 
 # --- Function namespace --------------------------------------------------------
@@ -220,11 +218,11 @@ fi
 
 # --- Check ---------------------------------------------------------------------
 log "api: https://$API_DOMAIN"
-# 90 s: a cold start. 503: `cryptography` doesn't load, so no pushes and no reports (api.py `_health`).
+# 90 s: a cold start. 503: `cryptography` doesn't load or can't encrypt: no pushes or no reports (api.py `_health`).
 if ! curl -fsS --max-time 90 "https://$API_DOMAIN/health"; then
   echo >&2
   echo "FAILED: https://$API_DOMAIN/health is not OK, and this version is live now." >&2
-  echo "503: pushes can't be signed (cryptography doesn't load; Cockpit: \"health signing=failed\")." >&2
+  echo "503: pushes can't be signed or reports can't be encrypted (scripts/logs 'health': which, and why)." >&2
   echo "Fix scripts/package, or check out the last good commit, then deploy again." >&2
   exit 1
 fi

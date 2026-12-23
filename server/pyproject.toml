@@ -5,7 +5,7 @@ description = "Run Steady serverless backend (Scaleway Functions): coach proxy a
 requires-python = ">=3.12,<3.14"
 # Runtime deps go here; `scripts/package` vendors them into the deploy zip.
 dependencies = [
-    "cryptography>=45",
+    "cryptography>=51.0.1",  # HPKE with ML-KEM-768 + X25519
     "httpx[http2]>=0.29.0",
     "pg8000>=1.31.8",
 ]

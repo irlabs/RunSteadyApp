@@ -1,5 +1,6 @@
 #!/bin/bash
 # Diagnostics reports (DR7): `scripts/reports pull [--env dev|prod|local] [--out dir] [--prune]`.
+# Key pair (DR12): `scripts/reports new-key`; `scripts/reports reencrypt [--env …]` for older reports.
 # Then, from RunSteadyKit/: REPORTS_DIR=$PWD/../reports swift test --filter ReportReplayFiles
 set -euo pipefail
 cd "$(dirname "$0")/.."

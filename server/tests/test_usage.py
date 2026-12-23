@@ -169,7 +169,7 @@ def test_other_services_count_limits_too(app, store, monkeypatch, path):
 
 
 def test_a_5xx_answer_is_a_server_error(app, store, clock, monkeypatch):  # noqa: F811
-    for name in ("REPORTS_BUCKET", "REPORTS_DIR", "REPORTS_KEY"):
+    for name in ("REPORTS_BUCKET", "REPORTS_DIR"):
         monkeypatch.delenv(name, raising=False)
     register(app)
     headers = app.headers | {"X-Reporter-Id": OTHER_RUN}

@@ -7,7 +7,8 @@ only, and no log line has both.
 - DELETE /reports                        opt-out: everything under X-Reporter-Id
 
 `gzip` is the base64 of the gzipped JSON. Only the envelope is checked; the content is encrypted and
-stored as is. Sending one again overwrites it. Nothing here opens the content.
+stored as is. Sending one again overwrites it. Nothing here opens the content, and once stored
+nothing here can (crypto.py).
 """
 
 import base64
@@ -43,12 +44,17 @@ def _match(pattern: re.Pattern, value: object, name: str) -> str:
     return value
 
 
-def _storage() -> tuple[Bucket, bytes]:
-    bucket, key = bucket_from_env(), crypto.key_from_env()
-    if bucket is None or key is None:
+def _bucket() -> Bucket:
+    if (bucket := bucket_from_env()) is None:
         # 5xx: the phone keeps its reports and tries again later.
         raise HTTPError(503, "reports are not configured")
-    return bucket, key
+    return bucket
+
+
+def _store(name: str, content: bytes) -> None:
+    if (key := crypto.public_key()) is None:
+        raise HTTPError(503, "reports are not configured")
+    _bucket().put(name, crypto.encrypt(key, name, content))
 
 
 def _envelope(event: Event) -> tuple[dict, str, str, bytes]:
@@ -80,9 +86,7 @@ def put_report(event: Event, store: RelayStore) -> Response:
     require_install(event, store, now())
     body, reporter, session, content = _envelope(event)
     day = _match(_DAY, body.get("day"), "day")
-    bucket, key = _storage()
-    name = f"{PREFIX}{reporter}/{day}-{session}.json"
-    bucket.put(name, crypto.encrypt(key, name, content))
+    _store(f"{PREFIX}{reporter}/{day}-{session}.json", content)
     log("report", reporter=short(reporter), session=short(session), bytes=len(content))
     return json_response(200, {"ok": True})
 
@@ -92,9 +96,7 @@ def put_feedback(event: Event, store: RelayStore) -> Response:
     require_install(event, store, now())
     body, reporter, session, content = _envelope(event)
     stamp = _match(_STAMP, body.get("created_at"), "created_at")
-    bucket, key = _storage()
-    name = f"{PREFIX}{reporter}/feedback/{session}-{stamp}.json"
-    bucket.put(name, crypto.encrypt(key, name, content))
+    _store(f"{PREFIX}{reporter}/feedback/{session}-{stamp}.json", content)
     # K0g watches for this line: someone wrote something.
     log("feedback", reporter=short(reporter), session=short(session))
     return json_response(200, {"ok": True})
@@ -104,7 +106,7 @@ def put_feedback(event: Event, store: RelayStore) -> Response:
 def delete_reports(event: Event, store: RelayStore) -> Response:
     require_install(event, store, now())
     reporter = _uuid(header(event, REPORTER_HEADER), REPORTER_HEADER)
-    bucket, _ = _storage()
+    bucket = _bucket()
     names = [name for name, _ in bucket.objects(f"{PREFIX}{reporter}/")]
     for name in names:
         bucket.delete(name)

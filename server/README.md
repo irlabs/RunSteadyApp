@@ -68,7 +68,7 @@ Opt-in from the phone (Phase DR), same install credentials. The reporter id is a
 | `PUT /reports/<session-id>/feedback` | the same plus `created_at` (`yyyymmddThhmmssZ`) | stores `reports/<reporter-id>/feedback/<session-id>-<created_at>.json`, log line `feedback reporter=… session=…` |
 | `DELETE /reports` | header `X-Reporter-Id` | deletes everything under that id |
 
-Only the envelope is checked; the content is encrypted (AES-256-GCM, `REPORTS_KEY`) and stored as is. 413: over 1 MB gzipped. 422: bad envelope. 503: no bucket or key configured. The phone marks a report refused with 4xx as rejected, except 401/403/404/405/408/429, which it retries like a 5xx.
+Only the envelope is checked; the content is encrypted with a public key (HPKE, [crypto.py](src/runsteady_server/reports/crypto.py)) and stored as is; the server can't read it back. 413: over 1 MB gzipped. 422: bad envelope. 503: no bucket or no `public_key.txt`. The phone marks a report refused with 4xx as rejected, except 401/403/404/405/408/429, which it retries like a 5xx.
 
 Reading them:
 
@@ -77,6 +77,6 @@ scripts/reports pull                      # --env prod | local; into ../reports,
 cd ../RunSteadyKit && REPORTS_DIR=$PWD/../reports swift test --filter ReportReplayFiles
 ```
 
-`pull` names files that are gone on the server (opt-out, 180 days); `--prune` deletes them here too. Do that: the runner was told that opting out deletes everything.
+`pull` needs the private key, `~/.config/runsteady/reports-<key id>.key` (on another Mac: from the password manager). It names files that are gone on the server (opt-out, 180 days); `--prune` deletes them here too. Do that: the runner was told that opting out deletes everything.
 
-Locally: `REPORTS_DIR` and `REPORTS_KEY` in `.env` (see `.env.example`), `scripts/serve.py`, then `scripts/reports pull --env local`. The memory store forgets installs when `serve.py` restarts: the phone's uploads then get 401 and wait until it registers again.
+Locally: `REPORTS_DIR` in `.env` (see `.env.example`), `scripts/serve.py`, then `scripts/reports pull --env local`. The memory store forgets installs when `serve.py` restarts: the phone's uploads then get 401 and wait until it registers again.
