@@ -1,0 +1,6 @@
+#!/bin/bash
+# The server's log lines from Cockpit (DA6): `scripts/logs [text] [--since 6h] [--function api|push-cron]
+# [--env dev|prod] [--all]`. Read only; the token is in the Keychain (deploy/README.md, "Logs").
+set -euo pipefail
+cd "$(dirname "$0")/.."
+exec uv run --quiet python -m runsteady_server.logs "$@"

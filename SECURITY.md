@@ -95,6 +95,7 @@ Fine as they are. Never build security on them.
 | APNs key (`.p8`) | P-256 private key | `~/.config/runsteady/`, function secret, password manager | Pushes in our name, for whoever also has device tokens | Revoke in Apple's developer portal, make a new one, deploy |
 | `runsteady-db` API key | Scaleway secret | Function secrets, `server/deploy/*.env` | Database and buckets open; reports stay encrypted | New key in Scaleway IAM, deploy |
 | `runsteady-deploy` API key | Scaleway secret | `~/.config/scw/`, password manager | Control of the whole backend, including the function secrets | New key in Scaleway IAM |
+| Cockpit token `runsteady-cockpit-read` | Scaleway token, query logs and metrics only | Laptop Keychain | The last 7 days of logs (shortened ids, times) and 31 days of metrics readable; nothing can be changed | Delete it in Cockpit → Tokens, make a new one |
 | Anthropic API key | API key | `Secrets.plist`, **inside the app bundle** | Extractable from any build that has it; costs | Must be gone before external TestFlight (LAUNCH C1) |
 
 All secret files are gitignored, and git history has no `Secrets.plist`, `.p8` or `.env`.

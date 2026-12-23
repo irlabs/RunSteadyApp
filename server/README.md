@@ -22,6 +22,7 @@ entrypoints/         zip-root modules Scaleway points its handlers at
 tests/               pytest
 scripts/serve.py     run one function locally (Scaleway runtime emulation)
 scripts/reports      `pull`: download and decrypt diagnostics reports into ../reports (gitignored)
+scripts/logs         the functions' log lines from Cockpit, e.g. `scripts/logs 'push|reminder' --since 6h`
 scripts/migrate.py   apply new migrations (deploy/deploy runs it with the deploy key)
 migrations/          Postgres schema, NNN_name.sql, each applied once (table schema_migrations)
 scripts/package      build dist/functions.zip
