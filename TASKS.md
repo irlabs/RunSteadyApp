@@ -237,8 +237,8 @@ Goal: the paid AI coach uses what the plans teach (tips, complaint score, volume
 - [ ] CI3. **Complaint slider from the chat** (same table as T6): when the runner mentions a complaint anywhere in the chat (typed check-in answers, later messages), the model only detects it and the app shows the complaint-score slider card (T6); the runner's tap feeds the rule. A missed detection falls back to the check-in question. Evals: English and Dutch phrasings, mild vs. sharp, jokes and non-complaints.
 - [ ] CI4. **Hard limits** in RunSteadyKit (TDD; interview 2026-12-22). One validator for every coach proposal, with the rules' session as fallback. Comes just before CI5, the first step where the coach proposes; no longer needed for RF3 (Dirk, 2026-12-23). The plan's own next session always passes: the plan itself goes past the growth limits below (week 1 Stretch 1 → 2 min, week 5 Stretch 6 → 10, week 6 test 10 → 15). Scenarios 78–86 of the golden set become its tests.
   - **Measured against** (Dirk, 2026-12-23): the longest run and the busiest 7 days of the last 14 days. The week with the proposal in it has as many runs as that busiest week (two runs a week: the last run + the proposal), whatever day the next run is on. Why: after 28 and 28 minutes, 28 again is no ramp; counting three runs against two said +50 % (Dirk). Skip ahead then passes in all nine weeks, with or without the Easies (at most +33 %).
-  - **Fixed, at every slider setting:** Phase RF's complaint table, no step up with an open injury note, the step-back after a gap.
-  - **Set by the coach style slider:** 7 steps (Dirk, 2026-12-22), the only list of what it changes. Free tier = step 4. Steps 1, 4 and 7 are decided unless marked; steps 2, 3, 5 and 6 are filled in between *(proposed)*, except skip ahead at 6, plan length at 3 and 5, and the test week at 5 (Dirk). Estimates, not medical evidence: check in the beta.
+  - **Fixed, at every slider setting:** a complaint of 7+ = week 1, no step up with an open injury note, the step-back after a gap. Complaints of 3–6 follow the slider (two rows below): never milder than Phase RF's complaint table (= Middle), stricter at steps 1–3 (Dirk, 2026-12-23).
+  - **Set by the coach style slider:** 7 steps (Dirk, 2026-12-22), the only list of what it changes. Free tier = step 4. Steps 1, 4 and 7 are decided unless marked; steps 2, 3, 5 and 6 are filled in between *(proposed)*, except skip ahead at 6, plan length at 3 and 5, the test week at 5, and the two complaint rows (Dirk). Estimates, not medical evidence: check in the beta.
 
     | | 1 Cautious | 2 | 3 | 4 Middle | 5 | 6 | 7 Yolo |
     |---|---|---|---|---|---|---|---|
@@ -247,12 +247,16 @@ Goal: the paid AI coach uses what the plans teach (tips, complaint score, volume
     | Running minutes per week | +25 % | +30 % | +40 % | +45 % | +50 % | +55 % | +60 % |
     | Maximum running per session | 35 min | 35 min | 40 min | 45 min | 50 min | 60 min | none |
     | Skip ahead after (strong runs) | 3 | 3 | 2 | 2 | 2 | 1 | 1 |
+    | Weeks back after a complaint of 3 / 4 / 5 / 6 (Settle, Stretch, test, own run) | 2 / 3 / week 1 / week 1 | 1 / 2 / 4 / week 1 | 1 / 2 / 3 / 4 | 0 / 1 / 2 / 2 | 0 / 1 / 2 / 2 | 0 / 1 / 2 / 2 | 0 / 1 / 2 / 2 |
+    | The same after an Easy | 1 / 2 / week 1 / week 1 | 1 / 2 / 3 / week 1 | 0 / 1 / 2 / 3 | 0 / 0 / 1 / 1 | 0 / 0 / 1 / 1 | 0 / 0 / 1 / 1 | 0 / 0 / 1 / 1 |
     | Rest before a run counts toward a step up | 48 h | 48 h | 48 h | 48 h | 48 h | 48 h | 24 h *(proposed)* |
     | Knobs the coach may turn per check-in (next session) | 3 | 4 | 5 | 6 | 8 | 10 | all |
     | Variety for a steady runner (CI5) | never | never | never | never | every 6th run | every 5th run | every 3rd or 4th run |
     | Size of that variety (CI5) | – | – | – | – | light | light or medium | light or medium, sometimes big |
     | Plan length in weeks (CI6, about) | 14 | 12 | 10 | 10 | 10 | 9 | 8 |
     | Test in week (CI6) | 7 | 7 | 6 | 6 | 6 | 5 | 5 |
+
+    Weeks back: 0 = this week's Settle (after an Easy: the same Easy), 1 or more = the Easy of that many weeks earlier, never before week 1. Steps 1–3 need their own golden set scenarios.
 
     Rest has the usual 4 h grace. 48 h is a rule of thumb for runners over 40; younger runners, or those who feel younger, can take less, so only Yolo lowers it (Dirk).
   - **Yolo** *(proposed)*: confirmed once ("raises the injury risk", with an extra line on rest from age 40); at steps 5–7 an open injury note switches to Middle's limits until it closes.
