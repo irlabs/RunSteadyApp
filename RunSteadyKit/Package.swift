@@ -9,6 +9,6 @@ let package = Package(
     ],
     targets: [
         .target(name: "RunSteadyKit"),
-        .testTarget(name: "RunSteadyKitTests", dependencies: ["RunSteadyKit"]),
+        .testTarget(name: "RunSteadyKitTests", dependencies: ["RunSteadyKit"], resources: [.copy("golden-set.json")]),
     ]
 )

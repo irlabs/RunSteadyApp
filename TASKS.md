@@ -115,12 +115,15 @@ check-in → proposer (basic rules, or the coach) → hard limits (CI4) → card
 
 - **Saved plan state** instead of replaying the whole history (the fold): the plan as data (`TrainingPlan`), the position in it, the counts and the runner's choices; one step per check-in. Why: the fold reads the fixed 10-week table and guesses choices from what was run (H13), so it can't follow a plan the coach changed. Cost: later rule changes don't correct past progress.
 - **Free rules, in this order**, for plan runs and own runs alike, measured on running minutes and longest run (extra rounds count; warm-up, walks, cool-down and exercise don't) against the session the plan had:
-  1. Complaints (T6 table) and gaps come first. Tough or uncomfortable = repeat.
-  2. **Done:** at least 90 % of both → move on. Tests and the goal run: only when run whole.
+  1. Complaints (table below) and gaps come first. Tough or uncomfortable = repeat (a test is done however it felt).
+  2. **Done:** at least 90 % of both, in week 1 87.5 % (7 of 8 minutes) → move on. The test too, unless the watch saw a pause and the runner doesn't confirm; the goal run only when run whole (Dirk, 2026-12-23: "you ran 30 minutes" must be 30). Strong (rule 4) always counts as done. An Easy that was cut short or tough comes again, not optional.
   3. **A week back:** under two thirds of both, twice in a row → offer last week's Settle; week 1 just repeats. Tests too (under 10 of 15 min, 20 of 30). The reason for stopping doesn't matter.
-  4. **Skip ahead:** as much as next week's Stretch (100 % of both), twice in a row → offer the session after it: week 1 → week 3 Settle, 2 → 4, 3 → 5, 4 → 6, 5 → week 6 **test** (milestone and benchmark), 6 → 8, 7 → 9, 8 → week 10 Stretch, 9 → goal run. Each run is compared with the week after its own session. Counts only when comfortable, not Tough, complaints 2 or less and rested (44 h); not with an open injury note; passes CI4 like a coach proposal, else the normal next session.
-  5. **Anything else:** repeat (after a Stretch: an Easy, then the Stretch again).
-- **Counts** *(proposed)*: a run that isn't under two thirds of both resets "back"; one that doesn't reach next week's Stretch resets "ahead". Easies neither add nor reset. Complaint and gap step-backs and either choice on the card reset. Keep mine on "a week back" = repeat.
+  4. **Skip ahead:** as much as next week's Stretch (100 % of both), twice in a row → offer the session after it: week 1 → week 3 Settle, 2 → 4, 3 → 5, 4 → 6, 5 → week 6 **test** (milestone and benchmark), 6 → 8, 7 → 9, 8 → week 10 Stretch, 9 → goal run. Each run is compared with the week after its own session. Counts only when comfortable, not Tough, complaints 2 or less and rested (44 h); not with an open injury note; passes CI4 like a coach proposal, else the normal next session. **One strong Stretch** goes straight to next week's Settle, without the Easy and without a card.
+  5. **Anything else:** repeat (after a Stretch: an optional Easy, then the Stretch again). A good run after too little rest (44 h) too.
+- **Own runs** (Dirk, 2026-12-23): a good one counts like a plan run; one that isn't done changes nothing (no repeat, no count toward a week back). Complaints count on every run.
+- **Complaints** (Dirk, 2026-12-23; replaces T6's table): on a Settle, Stretch, test or own run 3 = this week's Settle, 4 = the Easy of a week earlier, 5–6 = of two weeks earlier, 7+ = week 1. On an Easy: 3–4 the same Easy, 5–6 a week earlier, 7+ week 1. Never optional. Week 10 has no Settle: a 3 on its Stretch gives week 9's Stretch, on the goal run week 10's Stretch.
+- **Injury note** (Dirk, 2026-12-23; replaces T17's 3 good runs): opened by a score of 4+ (a 3 no longer opens one) or the runner's words. While open: a 1 closes it at once and the plan goes on, a 2 repeats once, and the second run in a row of 2 or less closes it. A note from a 4+ closes the same way.
+- **Counts** *(proposed)*: a run that isn't under two thirds of both resets "back"; one that doesn't count as strong (also: strong but tough, Dirk) resets "ahead". Easies neither add nor reset. Complaint and gap step-backs and either choice on the card reset. Keep mine on "a week back" = repeat.
 - **Accepted:** someone who always stops early after full-length runs keeps repeating; the coach may spot it.
 - **Out of the free tier, to the coach:** early step-up, long walks (structural walking), half step. Skip ahead replaces the early step-up and T14's 2-of-3 catch-up with its limit of one week.
 - **No check-in, no move:** phone and watch keep offering the same run until the check-in, however late; Today says "Check in to move on". Only gaps change it. Replaces "counts as good after 3 days" and the watch's own fold (T4).
@@ -131,16 +134,16 @@ check-in → proposer (basic rules, or the coach) → hard limits (CI4) → card
 
 ### Steps
 
-Order: CI10 (golden set) first, on today's code; CI4's validator (Middle column only) before RF3, since skip ahead uses it. Its scenarios are whole journeys (runs, check-ins, taps, dates → expected session after each), since old code takes a history and new code a state. Each step below: `swift test` with the golden set, and only the differences named here.
+Order: CI10 (golden set, done) first, on today's code; CI4's validator (Middle column only) before RF3, since skip ahead uses it. Its scenarios are whole journeys (runs, check-ins, taps, dates → expected session after each), since old code takes a history and new code a state. Each step below: `swift test` with the golden set, and only the differences named here. In `golden-set.json` those are the `today` values (48 of 86 scenarios); a step that changes the rules makes them disappear, and after RF4 none are left. Change scenarios in `docs/golden-set/scenarios.py`, then run `python3 docs/golden-set/check.py`.
 
 - [ ] RF1. **Remove what goes to the coach** from the fold: early step-up, structural walking, half step, their offers, cards, demo arguments and prompt lines. Keep the facts they used (`RunAnalysis`, `position(of:)`) for CI1. Old stored decisions must still decode.
 - [ ] RF2. **Saved plan state** (TDD, RunSteadyKit): `PlanState` and one step function (state + run + check-in + now → proposal with the rule that fired and its facts; then state + choice → new state). Phone stores it; Today and the check-in read it. The state holds the session to run *and* the plan session it stands in for *(proposed)*: the same for the free rules, different for a coach variant (CI5). Migration: run the old fold once for the first state, then remove the fold.
-- [ ] RF3. **The free rules** (TDD): done / back / ahead / repeat as above, own runs included. Fixes that walking early in every run counts as completed today (`completedPlannedRounds` only counts rounds).
+- [ ] RF3. **The free rules** (TDD): done / back / ahead / repeat as above, own runs included. Fixes that walking early in every run counts as completed today (`completedPlannedRounds` only counts rounds). Includes the new complaint table, the injury note's closing rule (`CoachNotes`, `Store.noteComplaint`) and the texts that go with them (test question: 90 % is enough).
 - [ ] RF4. **Gaps and no check-in** (TDD): one week per 12 days, unchecked runs wait, "Check in to move on" on Today, the 3-month card (its "Find my level" button comes with N3).
 - [ ] RF5. **Watch without rules:** the table instead of `GapRule.adjust` and `ownSuggestion`; drop `WatchPlanSource`, `Decision.wire` and "picked on the watch". Bump `SyncProtocol.current` and `minimumWatch`.
 - [ ] RF6. **DR11** (trace in the reports), with RF2 and RF5.
 - [ ] RF7. **Docs:** Active decisions, PLAN.md, CLAUDE.md (rules, launch arguments), site/faq.md, docs/runner-rules.md ("the watch applies them on its own" no longer holds), LAUNCH C5, N3, N5.
-- [ ] RF8. **Verify:** `swift test`, both `xcodebuild test` schemes, a device run with a late check-in and a gap.
+- [ ] RF8. **Verify:** `swift test`, both `xcodebuild test` schemes, a device run with a late check-in and a gap. Add scenarios from real reports to the golden set, without ids, dates or personal details (left from CI10).
 
 ## Phase PX: coach proxy (after RF, before CI; LAUNCH C1, A3, P4)
 
@@ -228,19 +231,19 @@ Goal: the paid AI coach uses what the plans teach (tips, complaint score, volume
 
 ### Steps
 
-- [ ] CI10. **Golden set for rules and limits** (Dirk, 2026-12-22): first step of the rules refactor, before any rule changes. Scenarios (plan state or history + run + check-in → exact expected session) in `swift test`. Dirk judges the expected answers; recorded output only shows what the app did, not that it was right. Run on the old and the new code: the only differences may be the ones chosen (e.g. smart rules removed from the free tier). Sources: hand-written first (LAUNCH C2's list), then real reports, rewritten with no ids, dates or personal details (Phase DR). The coach's golden set is separate (CI7 / LAUNCH C2): run on every prompt or model change, passes on limits plus an acceptable range ("holds or eases", "never steps up", "mentions rest").
 - [ ] CI11. **Eval runner** (first step of CI after PX and DA; the first version of LAUNCH C2, CI7 adds scenarios): a fixed set of check-ins and chats (facts + what the runner says), run on the Mac with the proxy's own code, so the same instructions, settings and prices, never through the live proxy. Own Claude key, so evals can't use up the daily cap or lock out a tester. Per version: score (part checked in code, part by a model), cost per check-in, wait time. Results go to the dashboard's SQLite as "eval": that's its version table and score/cost chart. Every change to instructions, model or effort runs here before it goes live.
 - [ ] CI1. **Progress facts for the coach** (code, TDD): per recent week: sessions run, Easy taken or skipped, Stretch outcome, repeats and step-backs, complaint scores and effort (trend), hours between runs (J4), extended or shortened runs and walks. One compact block in the prompt; the model never computes them.
 - [ ] CI2. **Tips from the beginner plans:** [docs/coach-tips.md](docs/coach-tips.md) as a compact prompt section (or bundled resource). When the runner reports experiences (heavy legs, out of breath, shins, missed week, wants to run daily, losing motivation), Steady picks a fitting tip and words it in its own voice; never diagnoses, names no brands or shops. Keep the file the single source; refresh it when sources change.
 - [ ] CI3. **Complaint slider from the chat** (same table as T6): when the runner mentions a complaint anywhere in the chat (typed check-in answers, later messages), the model only detects it and the app shows the complaint-score slider card (T6); the runner's tap feeds the rule. A missed detection falls back to the check-in question. Evals: English and Dutch phrasings, mild vs. sharp, jokes and non-complaints.
-- [ ] CI4. **Hard limits** in RunSteadyKit (TDD; interview 2026-12-22). One validator for every coach proposal and for skip ahead (RF3), with the rules' session as fallback. The plan's own next session always passes: the plan itself goes past the growth limits below (week 1 Stretch 1 → 2 min, week 5 Stretch 6 → 10, week 6 test 10 → 15).
-  - **Fixed, at every slider setting:** the complaint table (3 repeat, 4+ back, 7+ week 1), no step up with an open injury note, the step-back after a gap.
+- [ ] CI4. **Hard limits** in RunSteadyKit (TDD; interview 2026-12-22). One validator for every coach proposal and for skip ahead (RF3), with the rules' session as fallback. The plan's own next session always passes: the plan itself goes past the growth limits below (week 1 Stretch 1 → 2 min, week 5 Stretch 6 → 10, week 6 test 10 → 15). Scenarios 78–86 of the golden set become its tests.
+  - **Measured against** (Dirk, 2026-12-23): the longest run and the busiest 7 days of the last 14 days. **Open:** which 7 days the proposal falls in. Counted as "the next run is 2 days from now", skip ahead in weeks 3, 4, 6, 7, 8 and 9 fails +45 % for a runner who skips every Easy (+47 to +60 %), so they'd never get the card; with the Easies every week passes.
+  - **Fixed, at every slider setting:** Phase RF's complaint table, no step up with an open injury note, the step-back after a gap.
   - **Set by the coach style slider:** 7 steps (Dirk, 2026-12-22), the only list of what it changes. Free tier = step 4. Steps 1, 4 and 7 are decided unless marked; steps 2, 3, 5 and 6 are filled in between *(proposed)*, except skip ahead at 6, plan length at 3 and 5, and the test week at 5 (Dirk). Estimates, not medical evidence: check in the beta.
 
     | | 1 Cautious | 2 | 3 | 4 Middle | 5 | 6 | 7 Yolo |
     |---|---|---|---|---|---|---|---|
     | Longest run, under 10 min | +25 % | +35 % | +40 % | +50 % | +60 % | +65 % | +75 % |
-    | Longest run, from 10 min | +20 % | +25 % | +30 % | +33 % | +40 % | +45 % | +50 % |
+    | Longest run, from 10 min | +20 % | +25 % | +30 % | +33.5 % | +40 % | +45 % | +50 % |
     | Running minutes per week | +25 % | +30 % | +40 % | +45 % | +50 % | +55 % | +60 % |
     | Maximum running per session | 35 min | 35 min | 40 min | 45 min | 50 min | 60 min | none |
     | Skip ahead after (strong runs) | 3 | 3 | 2 | 2 | 2 | 1 | 1 |
@@ -478,3 +481,6 @@ Full entries in TASKS-ARCHIVE.md, same IDs. Dates: when the task was marked done
 - [x] DA1. **Scaleway cost snapshots** `dashboard collect`, hourly by launchd. Done 2026-12-22
 - [x] DA2. **App version with every request** header `X-App-Version`, version+build. Done 2026-12-22
 - [x] DA3. **Usage counts on the server** `usage_counts` per hour, version and event. Done 2026-12-22
+
+**Phase CI: coach insight on the new plan**
+- [x] CI10. **Golden set for rules and limits** 86 judged scenarios in `swift test` (`GoldenSetTests`), PDF in docs/golden-set. Done 2026-12-23
