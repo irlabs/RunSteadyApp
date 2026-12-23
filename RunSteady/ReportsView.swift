@@ -14,13 +14,12 @@ struct ReportsConsentSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(forFeedback
-                         ? "Feedback is sent with this run's diagnostics report. Turn on diagnostics reports?"
-                         : "Help fix the plan and the coach by sending a report after every check-in.")
+                         ? "A diagnostics report is sent with this run's feedback. Turn on coach feedback?"
+                         : "Help improve the coach and its suggestions by sending diagnostics after every check-in.")
                         .font(.headline)
-                    point("doc.text.fill", "A report holds your runs and check-ins of the last 4 weeks (times, distance, average heart rate, the conversations with Steady), your injury notes, your plan and settings, your age, and your phone and watch model. No name, no location or route.")
-                    point("clock.arrow.circlepath", "Turning this on also sends your reports from the last 3 weeks.")
-                    point("lock.fill", "Stored encrypted on a server in France under a random number, and deleted after 180 days.")
-                    point("trash.fill", "Turning it off deletes everything you sent.")
+                    point("doc.text.fill", "A diagnostics report contains your runs and check-ins of the last 4 weeks (your exercises and the conversations with Steady, the coach), your notes, the plan, the settings, some basic health data (your age and average heart rate during the runs) and your phone and watch model. It is stored under a random number. No name, no locations or route. Turning this on also sends your reports from the last 3 weeks.")
+                    point("lock.fill", "This data will be safely stored, encrypted on a European server. It will be automatically deleted after 180 days.")
+                    point("trash.fill", "Turning it off will delete everything you sent.")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(20)
@@ -41,7 +40,7 @@ struct ReportsConsentSheet: View {
                 .background(Color.pageBackground)
             }
             .background(Color.pageBackground)
-            .navigationTitle("Diagnostics reports")
+            .navigationTitle("Coach feedback")
             .navigationBarTitleDisplayMode(.inline)
         }
         .fontDesign(.rounded)

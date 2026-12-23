@@ -47,7 +47,8 @@ final class ReportsUITests: XCTestCase {
         XCTAssertEqual(text("reportsDemoLog"), "nothing sent")
 
         flip()
-        XCTAssertTrue(app.staticTexts["Turning this on also sends your reports from the last 3 weeks."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@",
+            "Turning this on also sends your reports from the last 3 weeks.")).firstMatch.waitForExistence(timeout: 5))
         app.buttons["reportsCancel"].tap()
         XCTAssertEqual(text("reportsDemoLog"), "nothing sent")
 
@@ -105,7 +106,7 @@ final class ReportsUITests: XCTestCase {
         field.typeText("Expected week 3 already")
 
         app.buttons["problemSend"].tap()
-        XCTAssertTrue(app.staticTexts["Feedback is sent with this run's diagnostics report. Turn on diagnostics reports?"]
+        XCTAssertTrue(app.staticTexts["A diagnostics report is sent with this run's feedback. Turn on coach feedback?"]
             .waitForExistence(timeout: 5))
         app.buttons["reportsCancel"].tap() // keeps the text
         XCTAssertTrue(app.buttons["problemSend"].waitForExistence(timeout: 5))
