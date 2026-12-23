@@ -1,5 +1,5 @@
 import pytest
-from conftest import make_event
+from conftest import break_cryptography, make_event
 
 from runsteady_server.api import ROUTES, handle, merge_routes
 
@@ -8,6 +8,14 @@ def test_health():
     response = handle(make_event("GET", "/health"), {})
     assert response["statusCode"] == 200
     assert '"service": "api"' in response["body"]
+
+
+def test_health_fails_when_pushes_cant_be_signed(monkeypatch):
+    """deploy/deploy stops on it."""
+    break_cryptography(monkeypatch)
+    response = handle(make_event("GET", "/health"), {})
+    assert response["statusCode"] == 503
+    assert '"ok": false' in response["body"]
 
 
 @pytest.mark.parametrize("path", ["/coach", "/register", "/run-ended", "/run-received"])

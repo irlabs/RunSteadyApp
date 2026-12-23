@@ -6,8 +6,9 @@ routes are served from here. Each service only exports its ROUTES.
 
 from .coach_proxy.handler import ROUTES as COACH_ROUTES
 from .http import Event, Response, Route, dispatch, json_response
+from .push_relay.apns import check_signing
 from .push_relay.handler import ROUTES as RELAY_ROUTES
-from .push_relay.handler import handle_cron  # noqa: F401  (re-exported for the CRON function)
+from .push_relay.handler import handle_cron, log  # noqa: F401  (handle_cron: for the CRON function)
 from .reports.handler import ROUTES as REPORT_ROUTES
 
 Routes = dict[tuple[str, str], Route]
@@ -25,6 +26,13 @@ def merge_routes(*tables: Routes) -> Routes:
 
 
 def _health(_event: Event) -> Response:
+    """503 when `cryptography` can't load: the other routes still answer, but pushes and reports fail.
+    deploy/deploy stops on it."""
+    try:
+        check_signing()
+    except Exception as e:  # noqa: BLE001  (whatever stops it from loading)
+        log("health", signing="failed", error=type(e).__name__, detail=e)
+        return json_response(503, {"ok": False, "service": "api"})
     return json_response(200, {"ok": True, "service": "api"})
 
 

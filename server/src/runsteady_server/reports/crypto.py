@@ -6,7 +6,8 @@ REPORTS_KEY: 32 bytes as base64 (`openssl rand -base64 32`), a function secret, 
 Lose it and the stored reports are gone.
 
 `cryptography` is the only compiled dependency, so it's imported when a report needs it: if it can't load
-in the runtime, /reports answers 500 (the phone retries) and push and the coach keep working.
+in the runtime, /reports answers 500 (the phone retries) and the coach keeps working. Pushes need it too
+(push_relay/apns.py); /health answers 503.
 """
 
 import base64

@@ -7,7 +7,7 @@ Last full review: **2026-12-23** (code at `c26211b`, live TLS checks the same da
 ## Verdict
 
 - **No broken algorithm** protects anything. Every technique has at least 128-bit classical strength, except the RSA-2048 certificates of our two hosts (112-bit, still accepted).
-- **One weak implementation:** the `ecdsa` library that signs our APNs tokens has a known timing leak that won't be fixed (S1).
+- **No known weak implementation** (section 7, step 2).
 - **One transport gap:** the API also answers over plain HTTP (S2). The apps only use HTTPS.
 - **Quantum:** no stored data depends on a quantum-vulnerable algorithm. Signatures (ES256) and part of the TLS connections do.
 
@@ -17,7 +17,7 @@ Last full review: **2026-12-23** (code at `c26211b`, live TLS checks the same da
 |---|---|---|---|---|---|---|---|---|
 | C1 | **AES-256-GCM** (authenticated encryption) | 256-bit key, random 96-bit nonce, 128-bit tag, object name as associated data | Diagnostics reports and feedback, before storage | `server/src/runsteady_server/reports/crypto.py` | `cryptography` 51.0.1 | 256-bit | OK | Safe |
 | C2 | **SHA-256** as a one-way hash | Input: 256-bit random secret, no salt | Install secret in the database | `server/src/runsteady_server/auth.py` `secret_hash` | Python `hashlib` | 256-bit (preimage) | OK | Safe |
-| C3 | **ECDSA P-256 + SHA-256** (ES256, signed JWT) | Deterministic nonce (RFC 6979), raw r‖s signature | Proving to Apple that a push is ours | `server/src/runsteady_server/push_relay/apns.py` `provider_token` | `ecdsa` 0.19.2 | 128-bit | **Vulnerable** | Algorithm safe, **library weak (S1)** |
+| C3 | **ECDSA P-256 + SHA-256** (ES256, signed JWT) | Deterministic nonce (RFC 6979), raw r‖s signature | Proving to Apple that a push is ours | `server/src/runsteady_server/push_relay/apns.py` `provider_token` | `cryptography` 51.0.1 | 128-bit | **Vulnerable** | Safe |
 | C4 | **HMAC-SHA-256** (AWS Signature V4) | Key derived in 4 HMAC steps: day, region, service, `aws4_request` | Signing Object Storage requests | `server/src/runsteady_server/s3.py` `sign` | Python `hmac` | Up to 256-bit, limited by Scaleway's secret key | OK | Safe |
 | C5 | **SHA-256** as a checksum | – | Request body and canonical request inside C4 | `s3.py` | Python `hashlib` | 128-bit (collision) | OK | Safe |
 | C6 | **Secure random** (CSPRNG) | 32 bytes, iOS `SecRandomCopyBytes` | Install secret | `Shared/Relay.swift` `InstallCredentials.generate` | Apple Security | 256-bit | OK | Safe |
@@ -35,7 +35,7 @@ Last full review: **2026-12-23** (code at `c26211b`, live TLS checks the same da
 
 **C2, secret hash.** No salt and no slow hash (bcrypt, Argon2) is correct **only** because the secret is 256 random bits, which can't be guessed. If a user-chosen password ever comes in, this must become Argon2id.
 
-**C3, APNs token.** Apple prescribes ES256. A token is reused for 40 minutes and sent only to Apple.
+**C3, APNs token.** Apple prescribes ES256. A token is reused for 40 minutes and sent only to Apple. `cryptography` is compiled: if it can't load on the server, pushes and reports fail, the other routes keep working, and `/health` answers 503, which makes `deploy/deploy` fail. Until 2026-12-23 the `ecdsa` library signed the tokens. It leaks timing (CVE-2024-23342, "Minerva"): measuring many signatures can reveal the private key, and no fix is planned [6][7]. Don't bring it back.
 
 **C4, storage signing.** Scaleway prescribes it (S3-compatible). Written by hand; a test compares it with a value from AWS's own `botocore`.
 
@@ -110,9 +110,10 @@ All secret files are gitignored, and git history has no `Secrets.plist`, `.p8` o
 
 ## 6. Open points
 
+S1 (`ecdsa` leaks timing) was closed on 2026-12-23: see C3 in section 1.
+
 | # | Point | Risk now | Fix |
 |---|---|---|---|
-| S1 | **`ecdsa` leaks timing** (CVE-2024-23342, also PYSEC-2026-1325, "Minerva"): measuring many signatures can reveal the private key. All versions affected, no fix planned; its authors advise against it for real protection [6][7] | Low: one signature per 40 min per running instance, and outsiders can't time it precisely | Sign with `cryptography`, already in the deploy zip for C1. The reason for `ecdsa` (no compiled dependencies) has mostly lapsed. Trade-off: if `cryptography` fails to load, push fails too |
 | S2 | **API answers over plain HTTP** (`http://…/health` gives 200) and sends no HSTS header | Low: the apps use `https://`, and iOS blocks plain HTTP by default. A mistyped script would send its secret readable | `http-option=redirected` in `deploy/deploy` (the `scw` CLI has the option; effect not tested) |
 | S3 | **No rotation path for `REPORTS_KEY`** | Low, until the key leaks | Section 4 |
 | S4 | **Quantum:** ES256, RSA certificates and classical TLS key exchange. NIST deprecates these after 2030 and disallows them after 2035, at every key size [8] | None today | Not ours to choose: Apple (APNs), Let's Encrypt and Scaleway must move first. Check yearly. AES-256, SHA-256 and HMAC can stay |
@@ -131,7 +132,7 @@ Coming up: StoreKit signature checks (LAUNCH A2), App Attest (A1) and the coach 
    ```bash
    uv export --no-dev --no-hashes --no-emit-project | uvx pip-audit --no-deps --disable-pip -r /dev/stdin
    ```
-   On 2026-12-23 this found only S1.
+   On 2026-12-23, after K3i: no known vulnerabilities.
 3. TLS of our API (needs OpenSSL 3.5 or newer to offer the hybrid exchange):
    ```bash
    echo | /opt/homebrew/bin/openssl s_client -connect api.runsteady.irlabs.nl:443 -servername api.runsteady.irlabs.nl 2>/dev/null | grep -E 'Cipher is|group|Temp Key'

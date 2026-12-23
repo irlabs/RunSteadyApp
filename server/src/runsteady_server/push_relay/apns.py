@@ -1,7 +1,7 @@
 """APNs client: token-based auth (ES256 JWT), HTTP/2.
 
-Pure Python on purpose (ecdsa, httpx + h2): no native wheels, so the deploy zip
-doesn't depend on the libc of Scaleway's runtime.
+`cryptography` is compiled, so it's imported when a push needs a signature: if it can't load in the
+runtime, only the pushes fail. /health reports it (`check_signing`).
 https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns
 """
 
@@ -10,12 +10,13 @@ import json
 import os
 import time
 from dataclasses import dataclass
-from hashlib import sha256
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import httpx
-from ecdsa import SigningKey
-from ecdsa.util import sigencode_string
+
+if TYPE_CHECKING:
+    from cryptography.hazmat.primitives.asymmetric.ec import ECDSA, EllipticCurvePrivateKey
 
 HOSTS = {
     "sandbox": "https://api.sandbox.push.apple.com",
@@ -55,12 +56,36 @@ def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def provider_token(key_id: str, team_id: str, key: SigningKey, issued_at: int) -> str:
+def _es256() -> "ECDSA":
+    """ECDSA with SHA-256 and a deterministic nonce (RFC 6979). Raises when `cryptography` can't load,
+    or its OpenSSL can't do that."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    return ec.ECDSA(hashes.SHA256(), deterministic_signing=True)
+
+
+def check_signing() -> None:
+    """For /health: raises when no push could be signed. Doesn't look at the APNs key."""
+    _es256()
+
+
+def _load_key(pem: str) -> "EllipticCurvePrivateKey":
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+    return load_pem_private_key(pem.encode("ascii"), password=None)
+
+
+def provider_token(key_id: str, team_id: str, key: "EllipticCurvePrivateKey",
+                   issued_at: int) -> str:
     """ES256 JWT: header {alg, kid}, claims {iss, iat}, signature raw r||s (JWS, RFC 7518)."""
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+
     header = _b64url(json.dumps({"alg": "ES256", "kid": key_id}, separators=(",", ":")).encode())
     claims = _b64url(json.dumps({"iss": team_id, "iat": issued_at}, separators=(",", ":")).encode())
     signing_input = f"{header}.{claims}".encode("ascii")
-    signature = key.sign_deterministic(signing_input, hashfunc=sha256, sigencode=sigencode_string)
+    r, s = decode_dss_signature(key.sign(signing_input, _es256()))  # DER → two 32-byte numbers
+    signature = r.to_bytes(32) + s.to_bytes(32)
     return f"{header}.{claims}.{_b64url(signature)}"
 
 
@@ -79,7 +104,7 @@ class ApnsClient:
     def __init__(self, config: ApnsConfig, transport: httpx.BaseTransport | None = None,
                  clock=time.time) -> None:
         self.config = config
-        self._key = SigningKey.from_pem(config.key_pem)
+        self._key: EllipticCurvePrivateKey | None = None  # read at the first push
         self._clock = clock
         self._token: tuple[str, float] | None = None
         # One connection per host, kept between warm invocations (Apple prefers long-lived ones).
@@ -88,6 +113,8 @@ class ApnsClient:
     def _bearer(self, *, fresh: bool = False) -> str:
         now = self._clock()
         if fresh or self._token is None or now - self._token[1] > TOKEN_LIFETIME:
+            if self._key is None:
+                self._key = _load_key(self.config.key_pem)
             token = provider_token(self.config.key_id, self.config.team_id, self._key, int(now))
             self._token = (token, now)
         return self._token[0]

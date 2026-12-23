@@ -220,7 +220,15 @@ fi
 
 # --- Check ---------------------------------------------------------------------
 log "api: https://$API_DOMAIN"
-curl -fsS "https://$API_DOMAIN/health" && echo
+# 90 s: a cold start. 503: `cryptography` doesn't load, so no pushes and no reports (api.py `_health`).
+if ! curl -fsS --max-time 90 "https://$API_DOMAIN/health"; then
+  echo >&2
+  echo "FAILED: https://$API_DOMAIN/health is not OK, and this version is live now." >&2
+  echo "503: pushes can't be signed (cryptography doesn't load; Cockpit: \"health signing=failed\")." >&2
+  echo "Fix scripts/package, or check out the last good commit, then deploy again." >&2
+  exit 1
+fi
+echo
 if [[ -n ${API_HOSTNAME:-} ]]; then
   curl -fsS --max-time 10 "https://$API_HOSTNAME/health" && echo \
     || log "https://$API_HOSTNAME not answering yet (DNS or certificate still pending?)"

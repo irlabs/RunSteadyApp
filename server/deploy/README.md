@@ -8,7 +8,7 @@ cp deploy/env.example deploy/dev.env     # once; fill in, gitignored
 deploy/deploy dev                        # from server/; --no-package to skip the zip build
 ```
 
-Run it in your own terminal (Claude's sandboxed shell can't read `~/.config/scw`). It finds everything by name, creates what's missing and updates the rest, so a rerun is safe. A full run takes a few minutes (mostly the function builds). At the end it prints the api URL and calls `/health` (also on `API_HOSTNAME`, if set).
+Run it in your own terminal (Claude's sandboxed shell can't read `~/.config/scw`). It finds everything by name, creates what's missing and updates the rest, so a rerun is safe. A full run takes a few minutes (mostly the function builds). At the end it prints the api URL and calls `/health` (also on `API_HOSTNAME`, if set). If `/health` isn't OK it stops with an error (503: `cryptography` doesn't load, so no pushes and no reports), but the new version is live by then: fix it or deploy the last good commit.
 
 Per environment (`runsteady-<env>`):
 

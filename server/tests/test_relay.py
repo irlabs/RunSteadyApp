@@ -3,8 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from conftest import App, call
-from ecdsa import NIST256p, SigningKey
+from conftest import App, break_cryptography, call
 
 from runsteady_server import ratelimit
 from runsteady_server.api import handle_cron
@@ -39,10 +38,9 @@ def clock(monkeypatch):
 
 
 @pytest.fixture
-def apns(monkeypatch, clock):
+def apns(monkeypatch, clock, apns_key_pem):
     fake = FakeApns()
-    key = SigningKey.generate(curve=NIST256p).to_pem(format="pkcs8").decode()
-    config = ApnsConfig(key_id="K", team_id="T", topic="nl.irlabs.runsteady", key_pem=key)
+    config = ApnsConfig(key_id="K", team_id="T", topic="nl.irlabs.runsteady", key_pem=apns_key_pem)
     client = ApnsClient(config, transport=httpx.MockTransport(fake))
     monkeypatch.setattr(handler, "get_apns", lambda: client)
     return fake
@@ -374,6 +372,21 @@ def test_a_failed_marker_write_still_pushes(app, store, clock, apns, markers, mo
     monkeypatch.setattr(markers, "put", broken)
     register(app)
     assert run_ended(app)[1]["pushed"] is True
+
+
+def test_a_run_survives_a_push_that_cant_be_signed(app, store, clock, apns, markers, monkeypatch):
+    """`cryptography` doesn't load: no push, but the reminder goes out once a good build is there."""
+    register(app)
+    with monkeypatch.context() as broken:
+        break_cryptography(broken)
+        with pytest.raises(ImportError):
+            run_ended(app)
+    assert apns.requests == []
+    assert RUN in store.runs and any(RUN in key for key in markers.keys)
+    assert [event for _hour, _version, event in store.usage] == [
+        "run-ended", "push-failed", "server-error"]
+    clock[0] = NOW + timedelta(hours=2)
+    assert cron()["sent"] == 1
 
 
 # --- timing (cold calls ran into the 30 s gateway timeout, 2026-12-17) --------

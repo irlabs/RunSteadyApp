@@ -1,9 +1,12 @@
 import json
 import secrets
+import sys
 import uuid
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 
 def make_event(method: str, path: str, body: Any = None, headers: dict | None = None) -> dict:
@@ -35,6 +38,26 @@ class App:
 @pytest.fixture
 def app() -> App:
     return App()
+
+
+@pytest.fixture
+def apns_key() -> ec.EllipticCurvePrivateKey:
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+@pytest.fixture
+def apns_key_pem(apns_key) -> str:
+    """As in Apple's .p8 file."""
+    return apns_key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                  serialization.NoEncryption()).decode()
+
+
+def break_cryptography(monkeypatch) -> None:
+    """`cryptography` can't load, as in a runtime it wasn't built for. Every submodule too: Python
+    finds those that are loaded already without looking at the package."""
+    names = [n for n in sys.modules if n.split(".")[0] == "cryptography"]
+    for name in {"cryptography", *names}:
+        monkeypatch.setitem(sys.modules, name, None)
 
 
 @pytest.fixture(autouse=True)

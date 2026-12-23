@@ -194,6 +194,9 @@ def test_a_broken_cryptography_leaves_the_other_routes_alone():
     """It's compiled: in a runtime it wasn't built for it can't load (all routes were down, 2026-12-22)."""
     code = ("import sys; sys.modules['cryptography'] = None\n"
             "from runsteady_server.api import handle\n"
-            "print(handle({'httpMethod': 'GET', 'path': '/health', 'headers': {}}, {})['statusCode'])")
+            "for path in ('/register', '/run-ended', '/run-received', '/coach'):\n"
+            "    event = {'httpMethod': 'POST', 'path': path, 'headers': {}, 'body': '{}'}\n"
+            "    print(handle(event, {})['statusCode'])")
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
-    assert run.stdout.strip() == "200", run.stderr
+    answers = [line for line in run.stdout.splitlines() if line.isdigit()]
+    assert answers == ["401"] * 4, run.stderr  # they ran, and refused: no credentials
