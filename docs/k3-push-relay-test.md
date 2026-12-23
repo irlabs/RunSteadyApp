@@ -48,3 +48,11 @@ Phone locked, watch app suspended, note the time back in reach and when the push
 ## Results
 
 _(date, devices, per trial: what sounded and when, relevant log lines, go / fix)_
+
+### 2026-12-23, trial 2b: go
+
+Series 11 and iPhone 14 Pro Max, v0.8.9 (261222.192749), real run of 43 min, phone at home, locked. From the phone's log only; watch log and Cockpit not checked.
+
+- 07:50:08 run ended. 07:53:05 push delivered, phone still locked.
+- 07:53:59 phone unlocked, the run arrived (WC). `Check-in prompt … skipped: the relay's push is already there`; `/run-received` 200.
+- Check-in finished at 07:59, local reminder removed. At 10:30 still one notification in Notification Center: no server reminder.

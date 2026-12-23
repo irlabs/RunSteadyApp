@@ -32,7 +32,7 @@ Run Steady: iPhone + standalone Apple Watch app for run-walk progression. Produc
 ## Build & test
 - Claude builds and runs tests via `xcodebuild` CLI.
 - Shared package: `swift test` from the package directory.
-- Golden set (CI10): the scenarios Dirk judged are in `docs/golden-set/scenarios.py`. Never change an expected answer without asking him. After a change to them or to the rules: `python3 docs/golden-set/check.py` rewrites `golden-set.json` (`today` = where the app's rules still differ), `build.py` also makes the PDF.
+- Golden set (CI10): the scenarios Dirk judged are in `docs/golden-set/scenarios.py`. Only modify the golden set (add, change or remove a scenario or an expected answer) with Dirk's explicit consent, given for that change. It is the spec: the rules get built to match it, so a change there changes the app's behaviour later, when the context is gone. A question or "maybe" from Dirk about the rules isn't consent: first answer it from the current rules; if a change would help, propose it, name the scenarios, limits and decisions it conflicts with, and wait for a yes. After a change to them or to the rules: `python3 docs/golden-set/check.py` rewrites `golden-set.json` (`today` = where the app's rules still differ), `build.py` also makes the PDF.
 - Server (from `server/`, uv): `uv run pytest`, `uv run ruff check .`, local run `uv run scripts/serve.py [--port n]` (the one `api` function) (reads gitignored `server/.env`), deploy zip `scripts/package`. Don't add a `.python-version` (breaks the pyenv shim).
 - App targets (each scheme also runs its XCUITest demo walkthrough):
   - `xcodebuild test -project RunSteady.xcodeproj -scheme RunSteady -derivedDataPath build/dd -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.3.1'`
