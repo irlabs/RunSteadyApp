@@ -17,9 +17,11 @@ Logs: shortened ids and times only.
 """
 
 import time
+import traceback
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from .. import ratelimit, usage
 from ..auth import register_install, require_install
@@ -47,6 +49,18 @@ _TOKEN_CHARS = frozenset("0123456789abcdef")
 def log(what: str, **fields) -> None:
     """One line per event to stdout (Scaleway Cockpit)."""
     print(what, *(f"{k}={v}" for k, v in fields.items()), flush=True)
+
+
+_PACKAGE = Path(__file__).resolve().parents[1]
+
+
+def log_crash(route: str | None, error: Exception) -> None:
+    """The runtime answers 500 and logs nothing. Types and place only: a message can hold ids."""
+    ours = [frame for frame in traceback.extract_tb(error.__traceback__)
+            if Path(frame.filename).is_relative_to(_PACKAGE)]
+    log("error", route=route, type=type(error).__name__,
+        cause=type(error.__cause__).__name__ if error.__cause__ else "-",
+        at=f"{Path(ours[-1].filename).name}:{ours[-1].lineno}" if ours else "-")
 
 
 def now() -> datetime:
@@ -127,6 +141,8 @@ def with_store(route: Callable[[Event, RelayStore], Response]) -> Route:
         try:
             return route(event, store)
         except Exception as e:
+            if not isinstance(e, HTTPError):
+                log_crash(event.get("route"), e)
             usage.count_failure(store, e, now(), usage.app_version(event))
             raise
         finally:
@@ -319,6 +335,7 @@ def handle_cron(_event: Event, _context: dict) -> Response:
             **{f"purged_{k}": v for k, v in purged.items()})
         return json_response(200, {"sent": sent, "purged": purged, "database": True})
     except Exception as e:
+        log_crash("cron", e)
         usage.count_failure(store, e, t, usage.UNKNOWN)
         raise
     finally:

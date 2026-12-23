@@ -48,7 +48,7 @@ Same script, `deploy/deploy prod`. Checklist, in your own terminal:
 2. `deploy/deploy prod`: creates database, namespace (`RUNSTEADY_ENV=prod`), functions and the CRON. Note the api function's own `…functions.fnc.fr-par.scw.cloud` name it prints; `/health` must answer there.
 3. Move the hostname: in `dev.env` empty `API_HOSTNAME`, run `deploy/deploy dev --no-package` (unbinds it). Intention panel → DNS: `api.runsteady` CNAME → the prod name from step 2. In `prod.env` set `API_HOSTNAME=api.runsteady.irlabs.nl`, rerun `deploy/deploy prod --no-package` (binds it; the certificate takes a few minutes). The apps keep the same URL; dev stays reachable on its own Scaleway name (`Shared/RelayConfig.plist` to point a build at it).
 4. Check: `curl https://api.runsteady.irlabs.nl/health`; `POST /run-ended` without credentials → `401`.
-5. Logs: Cockpit → Logs, the `runsteady-prod` functions (lines `register`, `run-ended`, `push`, `reminder`, `cron`, `rate-limit`). They hold shortened ids and times only.
+5. Logs: Cockpit → Logs, the `runsteady-prod` functions (lines `register`, `run-ended`, `push`, `reminder`, `cron`, `rate-limit`, and `error` for a crash). They hold shortened ids and times only.
 6. Cost: the billing alert (K0a, €10/month, 50% and 100%) covers prod too. Expected: idle ≈ storage only; each run wakes the database a few times (≥5 min each, ~€0.03–0.04 per run), capped at ~€85/month when it never sleeps. Check `DB_APP_ACCESS_KEY` is in `prod.env` (due markers), or the CRON falls back to hourly.
 
 Both APNs environments go through prod: each install says `sandbox` (Xcode / `scripts/deploy` builds) or `production` (TestFlight, App Store) when it registers.

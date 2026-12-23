@@ -35,6 +35,16 @@ def fresh_postgres():
     return PostgresStore(URL)
 
 
+def test_connecting_waits_for_a_slow_wake_within_the_function_timeout(monkeypatch):
+    """A wake took ~31 s on 2026-12-23. deploy/deploy lets a function run 90 s."""
+    import pg8000.native
+
+    seen = {}
+    monkeypatch.setattr(pg8000.native, "Connection", lambda **kwargs: seen.update(kwargs))
+    connect("postgres://u:p@db.test:5432/x?sslmode=require")
+    assert 45 <= seen["timeout"] <= 90 - 20
+
+
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.skipif(
     not URL, reason="TEST_DATABASE_URL not set"))])
 def db(request):

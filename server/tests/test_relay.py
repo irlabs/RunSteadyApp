@@ -411,3 +411,50 @@ def test_timing_is_logged_when_the_route_fails(app, clock, capsys):
     status, _ = call("/run-received", {"run_id": RUN_ID}, {"X-Install-Id": app.install_id})
     assert status == 401
     assert timing_lines(capsys.readouterr().out)[0].startswith("timing route=/run-received ")
+
+
+# --- Crashes: the runtime answers 500 and logs nothing itself (CRON, 2026-12-23) --------------
+
+
+class NoDatabase:
+    """As a Serverless SQL that doesn't wake in time."""
+
+    is_open = False
+    connect_ms = None
+
+    def __getattr__(self, _name):
+        def query(*_a, **_k):
+            try:
+                raise TimeoutError("timed out")
+            except TimeoutError as e:
+                raise RuntimeError("no connection to host secret-host") from e
+        return query
+
+    def close(self):
+        pass
+
+
+def error_lines(out):
+    return [line for line in out.splitlines() if line.startswith("error ")]
+
+
+def test_a_crashed_request_is_logged(app, clock, capsys, monkeypatch):
+    monkeypatch.setattr(handler, "get_store", NoDatabase)
+    with pytest.raises(RuntimeError):
+        run_ended(app)
+    (line,) = error_lines(capsys.readouterr().out)
+    assert line.startswith("error route=/run-ended type=RuntimeError cause=TimeoutError at=auth.py:")
+    assert "secret-host" not in line  # a message can hold ids or addresses
+
+
+def test_a_crashed_cron_tick_is_logged(clock, capsys, monkeypatch):
+    monkeypatch.setattr(handler, "get_store", NoDatabase)
+    with pytest.raises(RuntimeError):
+        handle_cron({}, {})
+    (line,) = error_lines(capsys.readouterr().out)
+    assert line.startswith("error route=cron type=RuntimeError cause=TimeoutError at=handler.py:")
+
+
+def test_a_refused_request_is_no_error(app, clock, capsys):
+    assert received(app)[0] == 401
+    assert error_lines(capsys.readouterr().out) == []

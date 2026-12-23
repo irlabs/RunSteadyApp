@@ -450,6 +450,7 @@ Full entries in TASKS-ARCHIVE.md, same IDs. Dates: when the task was marked done
 - [x] K0h. **Costs per day** replaced by DA1. 2026-12-22
 - [x] K3h. **Cold calls answered 504:** function timeout 90 s, timing log. Done 2026-12-17
 - [x] K3i. **Sign APNs tokens with `cryptography`** instead of `ecdsa` (timing leak); `/health` 503 if it can't load, `deploy/deploy` stops on it. Done 2026-12-23
+- [x] K3j. **Slow database wake answered 500:** wait 60 s instead of 20, crashes logged. Done 2026-12-23
 
 **Phase 1d: mixed sessions and "Taste of next week"**
 - [x] M1. **Blocks model**. Done 2026-12-15

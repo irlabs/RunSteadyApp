@@ -179,6 +179,11 @@ class MemoryStore:
         pass
 
 
+# Serverless SQL wakes from zero CPU first: usually 2 to 8 s, but on 2026-12-23 about 31 s. Below the
+# functions' 90 s (deploy/deploy), with room for a cold start and the push.
+CONNECT_TIMEOUT = 60
+
+
 def connect(url: str):
     """A pg8000 connection from postgres://user:password@host:port/db. TLS (verified) unless the
     URL says sslmode=disable (a local test database)."""
@@ -193,7 +198,7 @@ def connect(url: str):
         port=parts.port or 5432,
         database=parts.path.lstrip("/") or None,
         ssl_context=None if plain else ssl.create_default_context(),
-        timeout=20,  # Serverless SQL wakes from zero CPU first
+        timeout=CONNECT_TIMEOUT,
     )
 
 
