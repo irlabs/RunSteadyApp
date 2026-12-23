@@ -11,7 +11,7 @@ public struct TestResult: Hashable, Sendable {
 
     /// nil unless `record` ran a test or the goal run.
     public init?(_ record: SessionRecord, checkIn: CheckIn?) {
-        guard let role = ProgressionPlan.role(of: record.schedule, stage: record.stageIndex, slot: record.sessionInStage),
+        guard let role = ProgressionPlan.role(stage: record.stageIndex, slot: record.sessionInStage),
               role.isTest else { return nil }
         self.role = role
         date = record.startedAt
@@ -19,7 +19,7 @@ public struct TestResult: Hashable, Sendable {
         // Older watches don't record the run distance: the run's share of the whole, by time.
         meters = record.runDistanceMeters
             ?? (record.duration > 0 ? record.distanceMeters * Double(record.runSeconds) / Double(record.duration) : 0)
-        passed = checkIn?.testPassed ?? record.ranWhole
+        passed = checkIn?.testPassed == true || (checkIn?.testPassed == nil || role == .test) && record.testDoneOnWatch
     }
 
     public var paceSecondsPerKm: Double? { meters > 10 ? Double(seconds) / (meters / 1000) : nil }
@@ -59,7 +59,7 @@ public enum PlanFacts {
               let previous = earlier.filter({ $0.startedAt < record.startedAt && $0.stageIndex != nil })
                   .max(by: { $0.startedAt < $1.startedAt }),
               previous.stageIndex == stage - 1,
-              let role = ProgressionPlan.role(of: previous.schedule, stage: previous.stageIndex, slot: previous.sessionInStage)
+              let role = ProgressionPlan.role(stage: previous.stageIndex, slot: previous.sessionInStage)
         else { return nil }
         switch role {
         case .easy: return true

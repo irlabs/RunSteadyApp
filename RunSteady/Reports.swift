@@ -137,23 +137,24 @@ final class DiagnosticsReports: ObservableObject {
         try? context.save()
     }
 
-    /// The runner chose their next session. `offered` was taken before the choice was applied.
-    func record(_ session: StoredSession, offered: PlanSnapshot, proposed: ReportedCard, choice: ReportChoice,
-                accepted: ActivePlan) {
+    /// The next session is settled. `offered` was taken before the choice was applied.
+    /// - Parameter choice: nil when the next run came first.
+    func record(_ session: StoredSession, offered: PlanSnapshot, proposed: ReportedCard, trace: RuleTrace,
+                choice: ReportChoice?, accepted: ActivePlan) {
         guard let run = session.record else { return }
         var report = DiagnosticReport(run: run, checkIn: session.checkIn, chat: session.reportMessages, sessions: allSessions(),
                                       settings: settings(), before: session.before, startedAt: session.before?.takenAt)
         report.settings.manualSchedule = offered.plan.isManual ? offered.plan.schedule : nil
         report.settings.dismissedSuggestion = offered.dismissedSuggestion
-        report.settings.structuralDeclinedAt = offered.structuralDeclinedAt
         report.offered = offered
         report.proposed = proposed
+        report.trace = trace
         report.choice = choice
         report.accepted = accepted
         stored(session.id).map(context.delete)
         context.insert(StoredReport(report, createdAt: .now))
         try? context.save()
-        Diag.log("Reports", "Report for \(run.shortID): \(choice.rawValue)")
+        Diag.log("Reports", "Report for \(run.shortID): \(choice?.rawValue ?? "no choice")")
         finalizeIfDone(session.id)
     }
 
@@ -358,20 +359,21 @@ extension ReportNote {
 // MARK: What the app model puts in a report
 
 extension AppModel {
-    /// Plan, progress and injury notes now.
-    /// - Parameter before: DR2, the start of this run's check-in: progress as the run began, without the run itself.
     /// The complete plan this runner follows. The same for everyone until Phase CI, where it becomes their own.
-    var trainingPlan: TrainingPlan { .standard }
+    var trainingPlan: TrainingPlan { state.plan }
 
-    func planSnapshot(before run: SessionRecord? = nil) -> PlanSnapshot {
-        let stored = storedPlan
+    /// Plan, progress and injury notes now. With `proposal`: at the choice after a check-in.
+    func planSnapshot(_ proposal: Proposal? = nil) -> PlanSnapshot { snapshot(state, proposal, rulesNow: nil) }
+
+    /// DR2, the start of this run's check-in: progress as the run began, without the run itself.
+    func planSnapshot(before run: SessionRecord) -> PlanSnapshot {
+        state.isTooLate(run.id) ? planSnapshot() : snapshot(state.before(run.id), nil, rulesNow: run.startedAt)
+    }
+
+    private func snapshot(_ state: PlanState, _ proposal: Proposal?, rulesNow: Date?) -> PlanSnapshot {
         let notes = (try? container.mainContext.fetch(FetchDescriptor<CoachNote>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
-        var sessions = reports.allSessions()
-        if let run { sessions = sessions.filter { $0.record.id != run.id && $0.record.startedAt < run.startedAt } }
-        return PlanSnapshot(takenAt: .now, rulesNow: run?.startedAt, plan: stored.plan, completePlan: trainingPlan,
-                            sessions: sessions, info: planInfo,
-                            structuralDeclinedAt: stored.structuralDeclinedAt, dismissedSuggestion: stored.dismissedSuggestion,
-                            notes: notes.map(ReportNote.init))
+        return PlanSnapshot(takenAt: .now, rulesNow: rulesNow, state: state, proposal: proposal, info: planInfo,
+                            dismissedSuggestion: storedPlan.dismissedSuggestion, notes: notes.map(ReportNote.init))
     }
 
     var reportSettings: ReportSettings {

@@ -10,12 +10,6 @@ import Testing
         #expect(CoachNotes.isStale(lastMentioned: t0, now: t0.addingTimeInterval(21 * 86_400)))
     }
 
-    @Test func soreOrPainfulKneeOpensAnInjuryNote() {
-        #expect(CoachNotes.injuryText(for: .none) == nil)
-        #expect(CoachNotes.injuryText(for: .mild) != nil)
-        #expect(CoachNotes.injuryText(for: .painful) != nil)
-    }
-
     @Test func decodesTheExtractorJSON() throws {
         let json = #"{"new_notes":[{"text":"Left knee stiff on stairs","kind":"injury"}],"resolve_ids":["a"],"mentioned_ids":[]}"#
         let e = try JSONDecoder().decode(NoteExtraction.self, from: Data(json.utf8))
@@ -45,25 +39,32 @@ import Testing
         #expect(r.mention == ["knee"])
     }
 
-    /// T17: 2 or less counts up (1 like 2), 3 or more starts over; three in a row close the note.
-    @Test func threeGoodRunsInARowCloseAnInjuryNote() {
+    /// A 4 opens a note; a 3 only follows the complaint table.
+    @Test func aFourOpensAnInjuryNote() {
+        #expect((1...3).allSatisfy { CoachNotes.injuryText(complaint: $0) == nil })
+        #expect((4...10).allSatisfy { CoachNotes.injuryText(complaint: $0) != nil })
+    }
+
+    /// A 1 closes at once, a 2 the second time in a row, 3 or more starts over.
+    @Test func aOneOrTwoGoodRunsInARowCloseAnInjuryNote() {
         func closes(_ scores: [Int]) -> Bool {
             CoachNotes.isOver(goodRuns: scores.reduce(0) { CoachNotes.goodRuns($0, afterComplaint: $1) })
         }
         #expect(!closes([]))
-        #expect(!closes([1, 2]))
-        #expect(closes([1, 2, 1]))
-        #expect(closes([2, 2, 2]))
-        #expect(!closes([1, 1, 3]))
-        #expect(!closes([1, 1, 3, 1, 1]))
-        #expect(closes([1, 1, 3, 1, 1, 2]))
+        #expect(closes([1]))
+        #expect(!closes([2]))
+        #expect(closes([2, 2]))
+        #expect(closes([2, 1]))
+        #expect(!closes([2, 3, 2]))
+        #expect(closes([5, 1]))
+        #expect(!closes([1, 4]))
     }
 
     @Test func onlyTheSlidersOwnNoteReadsAsAScore() throws {
-        let text = try #require(CoachNotes.injuryText(complaint: 3))
+        let text = try #require(CoachNotes.injuryText(complaint: 4))
         #expect(CoachNotes.isSliderText(text))
         #expect(!CoachNotes.isSliderText("Tendons sore"))
-        #expect(CoachNotes.short(text) == "3 out of 10")
+        #expect(CoachNotes.short(text) == "4 out of 10")
         #expect(CoachNotes.short(try #require(CoachNotes.injuryText(complaint: 10))) == "10 out of 10")
     }
 

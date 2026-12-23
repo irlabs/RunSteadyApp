@@ -4,13 +4,10 @@ import SwiftUI
 
 /// The default ten-week progression, each week with its three sessions, and the user's position on it.
 struct PlanView: View {
-    @Query(sort: \StoredSession.startedAt, order: .reverse) private var sessions: [StoredSession]
     @Query private var plans: [StoredPlan]
-    @Query(filter: #Predicate<CoachNote> { $0.isOpen }) private var openNotes: [CoachNote]
 
     var body: some View {
-        let position = sessions.suggestion(structuralDeclinedAt: plans.first?.structuralDeclinedAt,
-                                           hasOpenInjury: openNotes.contains { $0.kind == .injury }).position
+        let position = (plans.first?.state ?? PlanState()).next(at: .now)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -34,22 +31,6 @@ struct PlanView: View {
                             .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     }
                     .accessibilityIdentifier("manualScheduleCard")
-                    .padding(.bottom, 18)
-                }
-
-                if let half = plans.first?.plan, half.role == .halfStep, let stage = half.stageIndex {
-                    Card(color: Color.brand.opacity(0.13)) {
-                        HStack {
-                            Eyebrow(text: "Next: a half step to week \(stage + 2)", color: .brand)
-                            Spacer()
-                            Chip(text: Decision.halfStep.title, symbol: Decision.halfStep.symbol)
-                        }
-                        ScheduleSummary(schedule: half.schedule)
-                        Text("Week \(stage + 2)'s Stretch, with shorter long runs. The plan stays at week \(stage + 1) "
-                             + "until it goes well.")
-                            .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-                    }
-                    .accessibilityIdentifier("halfStepCard")
                     .padding(.bottom, 18)
                 }
 

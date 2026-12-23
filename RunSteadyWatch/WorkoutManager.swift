@@ -15,8 +15,10 @@ final class WorkoutManager: ObservableObject {
     @Published private(set) var pace: Double?
     @Published private(set) var lastRecord: SessionRecord?
     @Published private(set) var savedToHealth = false
-    /// The plan was adjusted on the watch after a break (F15); shown on the start screen.
-    @Published private(set) var welcomeBack: GapAdjustment?
+    /// Days without a run that changed the session (F15); shown on the start screen.
+    @Published private(set) var daysOff: Int?
+    /// Where the session came from, for the record (DR11).
+    private var planSource: String?
     /// F9: from the phone, or from the watch's own date of birth.
     @Published var zones: HeartRateZones?
 
@@ -28,7 +30,7 @@ final class WorkoutManager: ObservableObject {
     var onFinish: ((SessionRecord) -> Void)?
     /// Back on the start screen after a run: time to work out the next plan again.
     var onBackToStart: (() -> Void)?
-    private var queued: (plan: ActivePlan, welcomeBack: GapAdjustment?)?
+    private var queued: WatchPick?
 
     /// > 1 fast-forwards workout time (Simulator demos only).
     private let timeScale: Double
@@ -119,21 +121,20 @@ final class WorkoutManager: ObservableObject {
         engine = nil
         screen = .start
         // The run just finished, so any break is over.
-        welcomeBack = nil
-        if let queued { plan = queued.plan }
+        daysOff = nil
+        if let queued { (plan, planSource) = (queued.plan, queued.source) }
         queued = nil
         onBackToStart?()
     }
 
-    /// A new plan (from the phone, or the stored one after a break). Mid-run (or on the summary) the
+    /// The session to run, from what the phone sent. Mid-run (or on the summary) the
     /// current plan stays, since the session record still needs it; the new one takes over back on
     /// the start screen.
-    func receive(_ newPlan: ActivePlan, welcomeBack: GapAdjustment? = nil) {
+    func receive(_ pick: WatchPick) {
         if screen == .start {
-            plan = newPlan
-            self.welcomeBack = welcomeBack
+            (plan, planSource, daysOff) = (pick.plan, pick.source, pick.daysOff)
         } else {
-            queued = (newPlan, nil)
+            queued = pick
         }
     }
 
@@ -192,7 +193,7 @@ final class WorkoutManager: ObservableObject {
             // G7: the walk after the last run counts as cool-down.
             segments: plan.schedule.mergingClosingWalk(engine.completed), distanceMeters: distance,
             averageHeartRate: heartRateTime > 0 ? heartRateSum / heartRateTime : nil,
-            pausedInRun: pausedInRun, runDistanceMeters: runDistance)
+            pausedInRun: pausedInRun, runDistanceMeters: runDistance, planSource: planSource)
         lastRecord = record
         RunTrace.shared.finish(reason: "run ended") // a run shorter than the trace
         savedToHealth = sensor.savesToHealth

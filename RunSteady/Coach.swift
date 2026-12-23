@@ -50,7 +50,7 @@ struct CoachContext {
 /// The version of what the coach is told: the prompts below and `ScriptedCoach`'s texts. In every diagnostics report
 /// (DR1), so a strange answer can be matched to its prompt. Raise it with every change to them.
 enum CoachPrompt {
-    static let version = 1
+    static let version = 2
 }
 
 /// The coach only talks and explains. It never decides a schedule.
@@ -76,8 +76,8 @@ struct ScriptedCoach: Coach {
                 opening = "Thanks for being honest about the complaints. That matters more than any plan."
             } else if complaints == 3 {
                 opening = "Noted: a little something. Easy does it."
-            } else if let passed = context.checkIn.testPassed ?? (context.record.role?.isTest == true ? context.record.ranWhole : nil) {
-                opening = passed ? "You ran it all the way. That's a real milestone." : "Not yet, and that's fine. It's a big step."
+            } else if let test = TestResult(context.record, checkIn: context.checkIn) {
+                opening = test.passed ? "You ran it without stopping. That's a real milestone." : "Not yet, and that's fine. It's a big step."
             } else {
                 opening = context.checkIn.feeling == .tough ? "Tough ones count too. Well done for getting out." : "Lovely. That's all logged."
             }
@@ -91,8 +91,11 @@ struct ScriptedCoach: Coach {
             switch context.card {
             case .confirm(let plan) where plan.isManual:
                 reply += " Next up: your own \(plan.schedule.summary)."
-            case .confirm, .decide:
-                reply += " Next up: \(ActivePlan(suggestion).title), \(suggestion.schedule.summary)."
+            case .confirm(let plan):
+                reply += " Next up: \(plan.title), \(plan.schedule.summary)."
+            case .decide(let offer):
+                reply += " Next up: \(ActivePlan(offer).title), \(offer.schedule.summary)."
+                if let other = offer.alternative { reply += " Or keep yours: \(other.title)." }
             }
             reply += " Take a rest day first."
             return reply
@@ -158,7 +161,7 @@ struct ClaudeCoach: Coach {
         \(easyFact(context))
         Decision by the rules: \(suggestion.decision.title). Reason: \(suggestion.reason)
         \(nextSessionLine(context))
-        \(earlyStepUp(context)) \(halfStep(context))\(easier(context))
+        \(offer(context))\(easier(context))
 
         Recovery (computed by the app): \(context.recovery.prompt(sore: context.sore))
 
@@ -177,13 +180,17 @@ struct ClaudeCoach: Coach {
         """
     }
 
-    private func earlyStepUp(_ context: CoachContext) -> String {
-        guard context.suggestion.decision == .advanceEarly, let stay = context.suggestion.alternative else {
-            return "No early step-up is on offer; don't suggest one."
+    /// The two offers the rules can make next to the normal plan.
+    private func offer(_ context: CoachContext) -> String {
+        let suggestion = context.suggestion
+        guard let stay = suggestion.alternative else {
+            return "No skipping ahead, week back or smaller step is on offer; don't suggest one or describe a session yourself."
         }
-        return "The app offers an early step-up because recent runs went long and felt good. It's the runner's choice: "
-            + "Try it (\(ActivePlan(context.suggestion).title)) or Stay steady (\(stay.title)), and staying steady "
-            + "is the default. Don't push either way."
+        let why = suggestion.decision == .skipAhead
+            ? "The last two runs were as much as next week's Stretch and felt good, so the app offers to skip ahead"
+            : "The last two runs ended well short of the plan, so the app offers a week back, to build up from there again"
+        return why + ". It's the runner's choice: Use this (\(ActivePlan(suggestion).title)) or Keep mine (\(stay.title)). "
+            + "Both are fine; don't push either way."
     }
 
     /// T10: "week 3 of 10, the Stretch (this week's step)", or the runner's own schedule (T14: with the plan
@@ -200,11 +207,15 @@ struct ClaudeCoach: Coach {
     private func testAnswers(_ context: CoachContext) -> String {
         guard let role = context.record.role, role.isTest else { return "" }
         let minutes = context.record.schedule.longestRun / 60
-        let whole = context.checkIn.testPassed ?? context.record.ranWhole
-        var text = "Ran the whole \(minutes) minutes: \(whole ? "yes" : "not yet")"
-            + (context.checkIn.testPassed == nil ? " (as the watch saw it)" : "")
+        let result = TestResult(context.record, checkIn: context.checkIn)
+        var text = role == .goal ? "Goal run, the whole \(minutes) minutes: " : "Test, \(minutes) minutes non-stop (90% is enough): "
+        text += (result?.passed == true ? "passed" : "not yet") + (context.checkIn.testPassed == nil ? " (as the watch saw it)" : "")
+        // The check-in's question named this figure, so the coach has to know where it came from.
+        text += ". The watch counted \(Format.clock(context.record.runs.max() ?? 0)) of running"
+            + (context.record.pausedInRun == true ? ", with a pause" : " without a pause")
+            + "; the check-in's question told the runner so"
         if let talk = context.checkIn.talk { text += "; at the end: \(talk.title.lowercased())" }
-        if whole, let result = TestResult(context.record, checkIn: context.checkIn) {
+        if let result, result.passed {
             text += ". Benchmark: \(result.summary)"
         }
         return text + "."
@@ -265,16 +276,6 @@ struct ClaudeCoach: Coach {
 
     private func nextSession(_ suggestion: Suggestion) -> String {
         nextSession(ActivePlan(suggestion), optional: suggestion.optionalEasy != nil)
-    }
-
-    /// T7: a half step is only ever offered by the app; the coach never builds a session.
-    private func halfStep(_ context: CoachContext) -> String {
-        guard context.suggestion.decision == .halfStep, let stay = context.suggestion.alternative else {
-            return "No half step is on offer; don't promise one or describe a session yourself."
-        }
-        return "The runner kept the step up off twice, so the app offers a half step: next week's Stretch with shorter "
-            + "long runs. It's the runner's choice: Try it or Stay steady (\(stay.title)), and staying steady is the "
-            + "default. Don't push either way."
     }
 
     private func easier(_ context: CoachContext) -> String {

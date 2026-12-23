@@ -31,38 +31,17 @@ public struct PlanReceipt: Codable, Hashable, Sendable {
     public var decidedAt: Date?
     /// When the watch reported this (watch clock).
     public var reportedAt: Date
-    /// T4: the watch picked this session itself after a run, with the same rules, before the phone decided.
-    public var pickedOnWatch: Bool?
 
-    public init(plan: ActivePlan, decidedAt: Date?, reportedAt: Date, pickedOnWatch: Bool? = nil) {
+    public init(plan: ActivePlan, decidedAt: Date?, reportedAt: Date) {
         self.plan = plan
         self.decidedAt = decidedAt
         self.reportedAt = reportedAt
-        self.pickedOnWatch = pickedOnWatch
     }
 
     /// Same session and same decision. Dates within a second, as they travel through storage and JSON.
     public func matches(plan: ActivePlan, decidedAt: Date) -> Bool {
         guard plan == self.plan, let mine = self.decidedAt else { return false }
         return abs(mine.timeIntervalSince(decidedAt)) < 1
-    }
-}
-
-/// T4: whose plan the watch runs next: the phone's, or its own fold over its own runs.
-public enum WatchPlanSource {
-    /// The watch ran after the phone last decided: it folds its own runs with the same rules (no check-ins). The
-    /// phone's plan wins again once the phone decides after the watch's last run. A manual schedule always stays.
-    public static func watchDecides(plan: ActivePlan, lastRunEnd: Date?, phoneDecidedAt: Date?) -> Bool {
-        guard !plan.isManual, let lastRunEnd else { return false }
-        return (phoneDecidedAt ?? .distantPast) < lastRunEnd
-    }
-
-    /// A plan from the phone replaces another session the watch picked itself ("Updated from iPhone") when the
-    /// phone decided at or after the watch's last run.
-    public static func replacesPick(_ picked: ActivePlan?, with received: ActivePlan, decidedAt: Date?,
-                                    lastRunEnd: Date?, now: Date = .now) -> Bool {
-        guard let picked, picked != received else { return false }
-        return (decidedAt ?? .distantPast) >= (lastRunEnd ?? now)
     }
 }
 
@@ -79,11 +58,9 @@ public enum WatchPlanStatus: Equatable, Sendable {
     case whenOpened
     /// The watch reported after the send, still with another plan.
     case older(ActivePlan)
-    /// T4: after a run the watch moved on by itself, to another session than this phone's plan (the check-in
-    /// decides; the phone's plan wins once it's sent).
-    case pickedOnWatch(ActivePlan)
 
     /// - Parameters:
+    ///   - plan: what the phone sends (`PlanState.forWatch`), not what days off made of it since.
     ///   - decidedAt: when the phone set or kept `plan`.
     ///   - sentAt: when this phone app last sent it; nil when it hasn't since launch.
     public static func evaluate(plan: ActivePlan, decidedAt: Date, watch: PlanReceipt?, sentAt: Date?,
@@ -91,10 +68,7 @@ public enum WatchPlanStatus: Equatable, Sendable {
         guard let watch else { return .unknown }
         if watch.matches(plan: plan, decidedAt: decidedAt) { return .onWatch }
         let since = max(sentAt ?? decidedAt, decidedAt)
-        if watch.reportedAt > since {
-            if watch.pickedOnWatch == true { return watch.plan == plan ? .onWatch : .pickedOnWatch(watch.plan) }
-            return .older(watch.plan)
-        }
+        if watch.reportedAt > since { return .older(watch.plan) }
         return now.timeIntervalSince(since) >= patience ? .whenOpened : .sending
     }
 

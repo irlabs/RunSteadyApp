@@ -127,9 +127,12 @@ struct ScheduleSummary: View {
 extension Decision {
     var color: Color {
         switch self {
-        case .start, .proceed, .advance, .advanceEarly, .advanceFromManual, .maintain, .taste, .halfStep, .easySkipped: .brand
-        case .repeatSession, .repeatAfterGap, .holdForInjury, .restFirst: .warmColor
-        case .stepBack, .stepBackAfterGap, .stepBackStructural: .coolColor
+        case .start, .proceed, .advance, .skipAhead, .maintain, .easySkipped: .brand
+        case .repeatSession, .repeatAfterGap, .holdForInjury, .restFirst, .awaitingCheckIn: .warmColor
+        case .stepBack, .stepBackAfterGap, .weekBack: .coolColor
+        // Older data only.
+        case .advanceEarly, .advanceFromManual, .taste, .halfStep: .brand
+        case .stepBackStructural: .coolColor
         }
     }
 
@@ -138,16 +141,17 @@ extension Decision {
         case .start: "play.fill"
         case .proceed: "checkmark"
         case .advance: "arrow.up.right"
-        case .advanceEarly: "hare.fill"
+        case .skipAhead, .advanceEarly: "hare.fill"
         case .taste: "sparkles"
         case .halfStep: "stairs"
         case .easySkipped: "forward.fill"
         case .advanceFromManual: "arrow.up.right"
         case .maintain: "equal"
+        case .awaitingCheckIn: "bubble.left.fill"
         case .holdForInjury: "bandage.fill"
         case .restFirst: "moon.zzz.fill"
         case .repeatSession, .repeatAfterGap: "arrow.triangle.2.circlepath"
-        case .stepBack, .stepBackAfterGap, .stepBackStructural: "arrow.down.right"
+        case .stepBack, .stepBackAfterGap, .weekBack, .stepBackStructural: "arrow.down.right"
         }
     }
 }

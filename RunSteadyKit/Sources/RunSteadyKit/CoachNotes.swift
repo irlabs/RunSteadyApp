@@ -60,28 +60,21 @@ public enum CoachNotes {
         now.timeIntervalSince(lastMentioned) >= Double(resolveAfterDays) * 86_400
     }
 
-    /// T17: an injury note also closes after this many checked-in runs in a row with complaints of 2 or less.
-    public static let goodRunsToClose = 3
+    /// An injury note also closes after this many checked-in runs in a row with complaints of 2 or less.
+    public static let goodRunsToClose = 2
 
-    /// The good runs in a row on an injury note after a complaint score answered it: 3 or more starts over.
+    /// The good runs in a row on an injury note after a complaint score answered it: a 1 (nothing at all) closes it
+    /// at once, a 2 counts one, 3 or more starts over.
     public static func goodRuns(_ count: Int, afterComplaint score: Int) -> Int {
-        score > Complaint.goOn ? 0 : count + 1
+        score > Complaint.goOn ? 0 : score <= Complaint.range.lowerBound ? goodRunsToClose : count + 1
     }
 
     public static func isOver(goodRuns: Int) -> Bool { goodRuns >= goodRunsToClose }
 
-    /// The injury note a check-in knee answer opens, if any.
-    public static func injuryText(for knee: PainLevel) -> String? {
-        switch knee {
-        case .none: nil
-        case .mild: "A little sore in the knees or muscles after a run."
-        case .painful: "Pain in the knees or muscles after a run."
-        }
-    }
-
-    /// T6: the injury note a complaint score of 3 or more opens, as "A little sore" did.
+    /// The injury note a complaint score of 4 or more opens. A 3 only follows the complaint table.
+    public static let opensNote = 4
     public static func injuryText(complaint score: Int) -> String? {
-        score > Complaint.goOn ? "\(sliderPrefix)\(score) out of 10 (\(Complaint.label(score).lowercased()))." : nil
+        score >= opensNote ? "\(sliderPrefix)\(score) out of 10 (\(Complaint.label(score).lowercased()))." : nil
     }
 
     private static let sliderPrefix = "Complaints after a run: "

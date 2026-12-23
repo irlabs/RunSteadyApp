@@ -18,7 +18,7 @@ public enum DayCount {
 }
 
 /// J4: about 48 hours between runs, so tendons and muscles can recover. A run started earlier doesn't
-/// count toward stepping up (`ProgressionRules`), and Today and the watch show a rest line until then.
+/// count toward stepping up (`FreeRules`), and Today and the watch show a rest line until then.
 public enum RestRule {
     public static let days = 2
     /// Where a day starts for the rest line: before 05:00 still counts as the evening before.

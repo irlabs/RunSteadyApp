@@ -13,7 +13,7 @@ Run Steady is an iPhone and Apple Watch app for a slow, steady run-walk progress
 
 Schedule recommendations follow common run-walk practice for beginners: small, gradual steps up from short run intervals, three sessions a week with rest days, building towards 30 minutes of continuous running (about 5K) in ten weeks. Each session has a job: a Settle (last week's step as even repeats), a Stretch (this week's step) and a lighter, optional Easy. Week 6 has a 15-minute test instead of a Stretch; week 10 ends with the 30-minute goal run. The running part of a session stays at 35 minutes or less. A 10K would be a later phase.
 
-After a Stretch, a run started within 3 days is the Easy; a later run starts next week by itself (no skip button). After missed sessions or a longer break, the app repeats or steps back to an easier session (6, 12 and 24 days), again following common practice. After each run the check-in asks for a complaint score (1–10: pain, stiffness, tiredness, anything that holds you back): 3 repeats the session, 4 or more goes back to an easier week's Easy, 7 or more back to week 1. The watch follows the plan on its own, with the same rules; the phone's plan wins once it syncs, since it has the check-ins. Runs on the runner's own schedule count on the plan too, judged on what was run: one that matches or beats the next session counts as it, and when two of the last three reach further, the plan catches up, at most one week at a time.
+After a Stretch, a run started within 3 days is the Easy; a later run starts next week by itself (no skip button). The plan only moves on after the check-in. A session is done at 90 % of its running minutes and of its longest run; else it comes again. Twice in a row under two thirds of both, the app offers a week back; twice in a row as much as next week's Stretch, it offers to skip ahead. After 6 days without a run the last session comes again, from 12 days on the plan goes one week back per 12 days. After each run the check-in asks for a complaint score (1–10: pain, stiffness, tiredness, anything that holds you back): 3 goes back to this week's Settle, 4 to the Easy of a week earlier, 5–6 two weeks earlier, 7 or more back to week 1 (milder after an Easy). The rules run on the phone only; the watch gets the next session with what days off change about it, and stays on the session it ran until the phone has the check-in. Runs on the runner's own schedule count on the plan too: a good one like a plan run, a shorter one changes nothing. Exact rules: TASKS.md, Phase RF.
 
 ## Watch app (fully standalone, no phone needed)
 
@@ -47,6 +47,5 @@ After a Stretch, a run started within 3 days is the Easy; a later run starts nex
 ## Open items for later
 
 - 10K phase (the 5K table is in TASKS-ARCHIVE.md, Phase T).
-- Exact step-back rules by gap length and by reported discomfort.
 - Data sync design between watch and phone, and how schedules reach the watch.
 - Which language model and how its conversation data is handled.

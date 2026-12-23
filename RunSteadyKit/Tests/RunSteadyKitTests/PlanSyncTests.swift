@@ -109,17 +109,6 @@ private let week3 = ActivePlan(schedule: ProgressionPlan.weeks[2].sessions[0].sc
         #expect(WatchPlanStatus.evaluate(plan: week3, decidedAt: t0, watch: older, sentAt: t0, now: late) == .older(week2))
     }
 
-    /// T4: after a run the watch moved on by itself; Today says so instead of "older session".
-    @Test func aSessionPickedOnTheWatchIsShownAsSuch() {
-        let picked = PlanReceipt(plan: week3, decidedAt: nil, reportedAt: t0.addingTimeInterval(120), pickedOnWatch: true)
-        #expect(WatchPlanStatus.evaluate(plan: week2, decidedAt: t0, watch: picked, sentAt: t0) == .pickedOnWatch(week3))
-        // The same session the phone has: on the watch.
-        #expect(WatchPlanStatus.evaluate(plan: week3, decidedAt: t0, watch: picked, sentAt: t0) == .onWatch)
-        // The phone decided after the pick (the check-in): its plan is on its way and wins.
-        let later = t0.addingTimeInterval(600)
-        #expect(WatchPlanStatus.evaluate(plan: week2, decidedAt: later, watch: picked, sentAt: later, now: later) == .sending)
-    }
-
     @Test func receiptSurvivesTheTrip() throws {
         let original = receipt(week3, decidedAt: t0, reportedAt: t0.addingTimeInterval(9))
         let decoded = try JSONDecoder().decode(PlanReceipt.self, from: JSONEncoder().encode(original))

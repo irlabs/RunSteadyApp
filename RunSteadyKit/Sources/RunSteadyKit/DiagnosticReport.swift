@@ -2,7 +2,7 @@ import Foundation
 
 /// One check-in as a replayable case (Phase DR): what the runner stood at, what they ran, the whole Q&A, what the
 /// rules proposed and what the runner chose. With the full sessions, check-ins and chats of the weeks before, so
-/// the rules (also changed ones that look further back) can be run again on it (`ReportReplay` in the tests).
+/// the rules can be run again on it (`ReportReplay` in the tests).
 ///
 /// Decoding tolerates missing keys: only the run itself is required. A new field is optional or has a default; bump
 /// `currentSchema` when the meaning of an existing one changes.
@@ -35,13 +35,15 @@ public struct DiagnosticReport: Codable, Hashable, Sendable {
     public var after: PlanSnapshot?
     /// All other sessions from `historyDays` before this run on, oldest first, with check-ins and chats.
     public var history: [ReportedSession]
-    /// Sessions older than that, not in the report. The rules did see them, so a replay may differ when it isn't 0.
+    /// Sessions older than that, not in the report.
     public var olderSessions: Int
     /// The whole conversation, tapped and typed answers included.
     public var chat: [ReportMessage]
     /// The card the runner answered.
     public var proposed: ReportedCard?
     public var choice: ReportChoice?
+    /// DR11: who proposed it, which rule fired on which facts, and the rules' own answer. nil in reports from before.
+    public var trace: RuleTrace?
     /// The active plan after the choice.
     public var accepted: ActivePlan?
 
@@ -81,7 +83,7 @@ public struct DiagnosticReport: Codable, Hashable, Sendable {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
-    /// History and this run, as the rules saw them at the choice.
+    /// History and this run, oldest first.
     public var allSessions: [ReportedSession] {
         (history + [ReportedSession(record: run, checkIn: checkIn, chat: chat)])
             .sorted { $0.record.startedAt < $1.record.startedAt }
@@ -111,11 +113,12 @@ public struct DiagnosticReport: Codable, Hashable, Sendable {
         chat = try c.decodeIfPresent([ReportMessage].self, forKey: .chat) ?? []
         proposed = try c.decodeIfPresent(ReportedCard.self, forKey: .proposed)
         choice = try c.decodeIfPresent(ReportChoice.self, forKey: .choice)
+        trace = try c.decodeIfPresent(RuleTrace.self, forKey: .trace)
         accepted = try c.decodeIfPresent(ActivePlan.self, forKey: .accepted)
     }
 }
 
-/// How the next session was settled.
+/// How the next session was settled. A report with an accepted plan but no choice: the next run came first.
 public enum ReportChoice: String, Codable, Sendable {
     /// "Use this" / "Try it".
     case useThis
@@ -202,8 +205,8 @@ public struct ReportNote: Codable, Hashable, Sendable {
     }
 }
 
-/// The plan and the runner's progress in it at one moment, with everything the rules used, so the same call can be
-/// made again. Taken then and never rebuilt later: the coach may one day change progress or plan (Phase CI).
+/// The plan and the runner's progress in it at one moment. Taken then and never rebuilt later: the saved plan state
+/// can't be worked out from the history.
 public struct PlanSnapshot: Codable, Hashable, Sendable {
     public var takenAt: Date
     /// The `now` the rules got.
@@ -212,52 +215,53 @@ public struct PlanSnapshot: Codable, Hashable, Sendable {
     public var plan: ActivePlan
     /// The complete plan as it was then: every week and session (DR9). nil in reports from before that.
     public var completePlan: TrainingPlan?
+    /// DR11: the saved plan state: position, counts, choices. Its own copy of the plan is left out (`completePlan`);
+    /// `fullState` has it. nil in reports from before Phase RF.
+    public var state: PlanState?
     /// `ProgressionPlan.position(of:)` of the active schedule: what an own schedule counts as.
     public var planPosition: Position?
     /// What the rules said, and its session as it was in the plan then.
     public var suggestion: Suggestion
     public var next: ActivePlan
-    /// Where the runner stood in the plan (`Suggestion.position`).
+    /// Where the runner stood in the plan.
     public var position: Position
     /// As sent to the watch, without heart rate zones (the report only has the age).
     public var info: PlanInfo?
-    public var structuralDeclinedAt: Date?
     public var dismissedSuggestion: String?
     /// Injury notes, resolved ones too.
     public var notes: [ReportNote]
 
-    /// Runs the rules on `sessions`.
-    public init(takenAt: Date, rulesNow: Date? = nil, plan: ActivePlan, completePlan: TrainingPlan,
-                sessions: [ReportedSession], info: PlanInfo? = nil,
-                structuralDeclinedAt: Date? = nil, dismissedSuggestion: String? = nil, notes: [ReportNote]) {
+    /// - Parameter proposal: at the choice after a check-in; nil at any other moment.
+    public init(takenAt: Date, rulesNow: Date? = nil, state: PlanState, proposal: Proposal? = nil, info: PlanInfo? = nil,
+                dismissedSuggestion: String? = nil, notes: [ReportNote]) {
+        let now = rulesNow ?? takenAt
         self.takenAt = takenAt
-        self.rulesNow = rulesNow ?? takenAt
-        self.plan = plan
-        self.completePlan = completePlan
+        self.rulesNow = now
+        plan = state.active(at: now)
+        completePlan = state.plan
+        var stored = state
+        stored.plan.weeks = []
+        self.state = stored
         planPosition = ProgressionPlan.position(of: plan.schedule)
         self.info = info
         self.info?.zones = nil
-        self.structuralDeclinedAt = structuralDeclinedAt
         self.dismissedSuggestion = dismissedSuggestion
         self.notes = notes.filter { $0.kind == .injury }
-        suggestion = Self.rules(sessions, now: self.rulesNow, structuralDeclinedAt: structuralDeclinedAt,
-                                hasOpenInjury: self.notes.contains(where: \.isOpen))
+        suggestion = proposal?.suggestion(at: now) ?? state.next(at: now)
         next = ActivePlan(suggestion)
-        let stands = suggestion.position
-        position = Position(stage: stands.stageIndex, slot: stands.sessionInStage)
+        position = suggestion.whenIgnored.place
     }
 
-    public var hasOpenInjury: Bool { notes.contains { $0.kind == .injury && $0.isOpen } }
-
-    /// The rules on these sessions with this snapshot's inputs.
-    public func replay(_ sessions: [ReportedSession]) -> Suggestion {
-        Self.rules(sessions, now: rulesNow, structuralDeclinedAt: structuralDeclinedAt, hasOpenInjury: hasOpenInjury)
+    /// The saved state with its plan back in.
+    public var fullState: PlanState? {
+        guard var full = state, let completePlan else { return nil }
+        full.plan = completePlan
+        return full
     }
 
-    private static func rules(_ sessions: [ReportedSession], now: Date, structuralDeclinedAt: Date?,
-                              hasOpenInjury: Bool) -> Suggestion {
-        ProgressionRules.suggestion(history: sessions.map { SessionOutcome($0.record, checkIn: $0.checkIn) }, now: now,
-                                    structuralDeclinedAt: structuralDeclinedAt, hasOpenInjury: hasOpenInjury)
+    /// Notes with enough good runs behind them close with the check-in, so they no longer count.
+    public var hasOpenInjury: Bool {
+        notes.contains { $0.kind == .injury && $0.isOpen && !CoachNotes.isOver(goodRuns: $0.goodRuns) }
     }
 }
 
@@ -274,7 +278,6 @@ public struct ReportSettings: Codable, Hashable, Sendable {
     /// The runner's own schedule, when that was the active plan.
     public var manualSchedule: Schedule?
     public var dismissedSuggestion: String?
-    public var structuralDeclinedAt: Date?
     /// Behind the heart rate zones: the age only, never the date of birth.
     public var age: Int?
     public var timeZone: String?

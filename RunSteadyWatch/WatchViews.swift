@@ -31,16 +31,9 @@ struct StartView: View {
                         .accessibilityIdentifier("roleLine")
                 }
 
-                if model.updatedFromPhone {
-                    // T4: the phone's plan (with the check-in) replaced the session the watch picked itself.
-                    Label("Updated from iPhone", systemImage: "iphone")
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.brandSoft)
-                        .accessibilityIdentifier("updatedFromPhone")
-                }
-
-                if let back = manager.welcomeBack {
-                    // F15: the watch stepped back on its own after a break.
-                    Text("Welcome back, it's been \(GapRule.describe(days: back.gapDays)) → \(back.plan.title)")
+                if let days = manager.daysOff {
+                    // F15: days off changed the session, from the phone's table.
+                    Text("Welcome back, it's been \(GapRule.describe(days: days)) → \(manager.plan.title)")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.warmColor)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("welcomeBack")

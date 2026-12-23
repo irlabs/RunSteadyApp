@@ -14,7 +14,7 @@ final class StoredSession {
     /// Optional, so stores from before it still open.
     var chatPayload: Data?
     /// Set once the check-in answers are saved (H9, H10): the next session still waits for OK / Use this /
-    /// Keep mine. Holds the suggestion key at that moment. Cleared by any choice of the next session.
+    /// Keep mine. Holds the suggestion key at that moment. Cleared by the choice, or when the next run arrives.
     var openChoice: String?
     /// H10: the answers are saved but the coach's wrap-up hasn't arrived (closed while it loaded, or the
     /// app quit). Reopening the check-in gets it then. nil for check-ins from before this field.
@@ -89,23 +89,42 @@ final class StoredFeedback {
     }
 }
 
-/// The single active plan (what the watch runs next).
+/// The single active plan. On the phone the saved plan state (Phase RF), which decides everything; on the watch the
+/// session the phone sent.
 @Model
 final class StoredPlan {
+    /// The session as an `ActivePlan`: what the watch got. The phone only reads it when there is no state yet.
     var payload: Data
+    /// The runner's last decision, or the last change of the plan.
     var updatedAt: Date
     /// Key of a suggestion the user chose to ignore, so it is not offered again.
     var dismissedSuggestion: String?
-    /// When the runner last declined a structural step-back ("Settle in"); restarts that rule's window.
+    /// Unused since Phase RF; stays so older stores open unchanged.
     var structuralDeclinedAt: Date?
+    /// Phone only: the `PlanState`. Optional, so stores from before Phase RF still open (`AppModel.migrate`).
+    var statePayload: Data?
 
     init(_ plan: ActivePlan) {
         payload = (try? JSONEncoder().encode(plan)) ?? Data()
         updatedAt = .now
     }
 
+    init(_ state: PlanState, updatedAt: Date = .now) {
+        payload = Data()
+        statePayload = try? JSONEncoder().encode(state)
+        self.updatedAt = updatedAt
+    }
+
+    var state: PlanState? { statePayload.flatMap { try? JSONDecoder().decode(PlanState.self, from: $0) } }
+
+    func save(_ state: PlanState) {
+        guard let data = try? JSONEncoder().encode(state) else { return }
+        statePayload = data
+    }
+
+    /// What the runner runs now. On the phone that follows from the state and the days since the last run.
     var plan: ActivePlan {
-        get { (try? JSONDecoder().decode(ActivePlan.self, from: payload)) ?? .initial }
+        get { state?.active(at: .now) ?? (try? JSONDecoder().decode(ActivePlan.self, from: payload)) ?? .initial }
         set {
             payload = (try? JSONEncoder().encode(newValue)) ?? Data()
             updatedAt = .now
@@ -120,7 +139,7 @@ final class CoachNote {
     var text: String
     var kindRaw: String
     var isOpen: Bool
-    /// T17, injury notes: checked-in runs in a row with complaints of 2 or less since the last 3 or more.
+    /// Injury notes: how far they are to closing (`CoachNotes.goodRuns`); a 3 or more starts over.
     /// With a default, so stores from before it still open.
     var goodRuns: Int = 0
     var createdAt: Date
@@ -142,6 +161,9 @@ final class CoachNote {
         get { CoachNoteKind(rawValue: kindRaw) ?? .other }
         set { kindRaw = newValue.rawValue }
     }
+
+    /// An injury note that still holds the plan: open, without the good runs that close it.
+    var holdsThePlan: Bool { kind == .injury && isOpen && !CoachNotes.isOver(goodRuns: goodRuns) }
 
     /// Short id the language model sees and refers back to.
     var shortID: String { String(id.uuidString.prefix(8)).lowercased() }
@@ -188,45 +210,55 @@ enum Store {
         openNotes(in: context).filter { $0.kind == .injury }.max { $0.lastMentionedAt < $1.lastMentionedAt }
     }
 
-    /// The check-in's complaint score answers the open injury note (T17): 3 or more is a mention and starts its
-    /// good runs over; 2 or less is a good run, not a mention. Without an open note, 3 or more (T6) opens one.
+    /// The check-in's complaint score answers the open injury notes: 3 or more is a mention and starts their good runs
+    /// over, a 1 closes them at once, a 2 the second time in a row. Without an open note, 4 or more opens one.
+    /// - Parameter late: see `apply`.
     @MainActor
-    static func noteComplaint(_ score: Int, sessionID: UUID, in context: ModelContext, now: Date = .now) {
+    static func noteComplaint(_ score: Int, sessionID: UUID, late: Bool, in context: ModelContext, now: Date = .now) {
         let text = CoachNotes.injuryText(complaint: score)
-        if let open = openInjury(in: context) {
-            open.goodRuns = CoachNotes.goodRuns(open.goodRuns, afterComplaint: score)
+        let open = openNotes(in: context).filter { $0.kind == .injury }
+        if late || open.isEmpty {
             if let text {
-                open.lastMentionedAt = now
-                // The slider's own note keeps the latest score; the runner's words stay.
-                if CoachNotes.isSliderText(open.text) { open.text = text }
+                let note = CoachNote(text: text, kind: .injury, sessionID: sessionID, date: now)
+                note.isOpen = !late
+                context.insert(note)
             }
-        } else if let text {
-            context.insert(CoachNote(text: text, kind: .injury, sessionID: sessionID, date: now))
+        } else {
+            for note in open {
+                note.goodRuns = CoachNotes.goodRuns(note.goodRuns, afterComplaint: score)
+                if score > Complaint.goOn { note.lastMentionedAt = now }
+                // The slider's own note keeps the latest score; the runner's words stay.
+                if let text, CoachNotes.isSliderText(note.text) { note.text = text }
+            }
         }
         try? context.save()
     }
 
-    /// T17: closes injury notes after enough good runs in a row. After the check-in's typed answers are read, so a
+    /// Closes injury notes after enough good runs in a row. After the check-in's typed answers are read, so a
     /// mention in them lands on the note instead of opening it again as a new one.
     @MainActor
     static func closeHealedNotes(in context: ModelContext) {
         for note in openNotes(in: context) where note.kind == .injury && CoachNotes.isOver(goodRuns: note.goodRuns) {
             note.isOpen = false
-            Diag.log("Notes", "Injury note \(note.shortID) closed after \(note.goodRuns) good runs")
+            Diag.log("Notes", "Injury note \(note.shortID) closed after good runs")
         }
         try? context.save()
     }
 
     /// Apply what the note extractor found in a chat message, within the rules in `CoachNotes.apply`.
+    /// - Parameter late: the check-in of an older run, when a newer one was checked in already. Open injury notes stay
+    ///   as they are, and a new one is only kept, already closed: it says nothing about now.
     @MainActor
-    static func apply(_ extraction: NoteExtraction, sessionID: UUID, in context: ModelContext, now: Date = .now) {
+    static func apply(_ extraction: NoteExtraction, sessionID: UUID, late: Bool, in context: ModelContext, now: Date = .now) {
         let open = openNotes(in: context)
         let byID = Dictionary(open.map { ($0.shortID, $0) }, uniquingKeysWith: { a, _ in a })
         let changes = CoachNotes.apply(extraction, openNotes: byID.mapValues(\.kind))
         for id in changes.resolve { byID[id]?.isOpen = false }
-        for id in changes.mention { byID[id]?.lastMentionedAt = now }
-        for note in changes.new {
-            context.insert(CoachNote(text: note.text, kind: note.kind, sessionID: sessionID, date: now))
+        for id in changes.mention where !(late && byID[id]?.kind == .injury) { byID[id]?.lastMentionedAt = now }
+        for new in changes.new {
+            let note = CoachNote(text: new.text, kind: new.kind, sessionID: sessionID, date: now)
+            if late, new.kind == .injury { note.isOpen = false }
+            context.insert(note)
         }
         try? context.save()
     }
@@ -265,14 +297,6 @@ extension NextChoice {
     }
 }
 #endif
-
-extension Array where Element == StoredSession {
-    func suggestion(now: Date = .now, structuralDeclinedAt: Date? = nil, hasOpenInjury: Bool = false) -> Suggestion {
-        let outcomes = compactMap { stored in stored.record.map { SessionOutcome($0, checkIn: stored.checkIn) } }
-        return ProgressionRules.suggestion(history: outcomes, now: now, structuralDeclinedAt: structuralDeclinedAt,
-                                           hasOpenInjury: hasOpenInjury)
-    }
-}
 
 #if os(iOS)
 extension StoredSession {

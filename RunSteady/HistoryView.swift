@@ -142,9 +142,10 @@ struct SessionDetailView: View {
                     Chip(text: checkIn.complaintScore == 1 ? "No complaints" : "Complaints \(checkIn.complaintScore)/10",
                          symbol: "figure.walk", color: ComplaintPicker.color(checkIn.complaintScore))
                 }
-                if let passed = checkIn.testPassed ?? (session.record?.role?.isTest == true ? session.record?.ranWhole : nil) {
+                if let test = session.record.flatMap({ TestResult($0, checkIn: checkIn) }) {
                     HStack(spacing: 8) {
-                        Chip(text: passed ? "Ran it whole" : "Not yet", symbol: "stopwatch.fill", color: passed ? .brand : .warmColor)
+                        Chip(text: !test.passed ? "Not yet" : test.role == .goal ? "Goal reached" : "Test passed", symbol: "stopwatch.fill",
+                             color: test.passed ? .brand : .warmColor)
                         if let talk = checkIn.talk { Chip(text: talk.title, symbol: "bubble.left.fill", color: .coolColor) }
                     }
                 }

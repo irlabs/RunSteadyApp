@@ -6,63 +6,85 @@ import SwiftData
 ///
 /// Default: weeks 1 and 2 on the 10-week plan, the latest run (week 2's Easy, with an extra round) waiting for
 /// its check-in. Variants:
-/// - `-demoSameNext YES` (H9): the latest run is week 2's Stretch, so the next session (the Easy) is already the
-///   plan and the check-in ends with OK; Today then shows it as optional.
+/// - `-demoSameNext YES` (H9): the latest run is week 2's Settle, cut short, so the same session comes again and the
+///   check-in ends with OK.
 /// - `-demoOptionalEasy YES` (T3): week 2's Stretch was yesterday, checked in: Today shows the optional Easy
 ///   and until when it counts.
-/// - `-demoEarly YES` (T2): week 2's Stretch went long because it felt good: Today offers week 3's Stretch early.
-/// - `-demoInjury YES` (T17): an open injury note ("Tendons sore") with two good runs: one more closes it.
-/// - `-demoTest YES` (T13): the latest run is week 6's test (15 min non-stop), waiting for its check-in.
+/// - `-demoAhead YES`: two runs in a row as much as week 3's Stretch, the latest waiting for its check-in: its card
+///   offers to skip ahead to week 4.
+/// - `-demoBack YES`: two runs in a row far too short: the card offers a week back.
+/// - `-demoLate YES`: the run before the latest has no check-in either: once the latest is checked in, the older one
+///   (from History) changes nothing.
+/// - `-demoGapDays <n>`: the last run, checked in, was n days ago: welcome back (90 or more: after a long time).
+/// - `-demoInjury YES`: an open injury note ("Tendons sore"): a 1 closes it at once, a 2 repeats the session once.
+/// - `-demoTest YES` (T13): the latest run is week 6's test (14:10 non-stop), waiting for its check-in. With
+///   `-demoTestShort YES`: it stopped after 10 minutes.
 enum DemoData {
-    private typealias Entry = (date: Date, stage: Int, session: Int, checkIn: CheckIn?, extra: Int)
+    /// `runs`: what each run took, when it wasn't as planned.
+    private typealias Entry = (date: Date, stage: Int, session: Int, checkIn: CheckIn?, extra: Int, runs: [Int]?)
 
     @MainActor
     static func seed(into context: ModelContext) {
         let now = Date()
-        func ago(days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
         let defaults = UserDefaults.standard
+        let gap = Double(defaults.integer(forKey: "demoGapDays"))
+        func ago(days: Double) -> Date { now.addingTimeInterval(-(days + gap) * 86_400) }
         let sameNext = defaults.bool(forKey: "demoSameNext")
         let optionalEasy = defaults.bool(forKey: "demoOptionalEasy")
-        let early = defaults.bool(forKey: "demoEarly")
+        let ahead = defaults.bool(forKey: "demoAhead"), back = defaults.bool(forKey: "demoBack")
+        let late = defaults.bool(forKey: "demoLate")
         let test = defaults.bool(forKey: "demoTest")
         func fine(_ feeling: Feeling = .okay) -> CheckIn { CheckIn(feeling: feeling, comfortable: true, complaint: 1) }
 
         // J4: planned runs at least 44 h after the run before them (any run), so each one counts.
         var entries: [Entry] = [
-            (ago(days: 13.1), 0, 1, fine(), 0),
-            (ago(days: 11.0), 0, 2, CheckIn(feeling: .okay, comfortable: true, complaint: 3, note: "Left knee a bit stiff afterwards."), 0),
-            (ago(days: 9.1), 0, 2, fine(), 0),
-            (ago(days: 7.0), 0, 3, fine(.great), 0),
-            (ago(days: 5.1), 1, 1, fine(), 0),
-            (ago(days: 2.2), 1, 2, fine(.great), 0),
-            (ago(days: 0.03), 1, 3, nil, 1),
+            (ago(days: 13.1), 0, 1, fine(), 0, nil),
+            (ago(days: 11.0), 0, 2, CheckIn(feeling: .okay, comfortable: true, complaint: 3, note: "Left knee a bit stiff afterwards."), 0, nil),
+            (ago(days: 9.1), 0, 2, fine(), 0, nil),
+            (ago(days: 7.0), 0, 3, fine(.great), 0, nil),
+            (ago(days: 5.1), 1, 1, fine(), 0, nil),
+            (ago(days: 2.2), 1, 2, fine(.great), 0, nil),
+            (ago(days: 0.03), 1, 3, gap > 0 ? fine() : nil, 1, nil),
         ]
-        var plan = ActivePlan(Suggestion(stageIndex: 1, sessionInStage: 3, decision: .proceed, reason: ""))
         if sameNext {
+            entries.removeLast(3)
+            entries.append((ago(days: 0.03), 1, 1, nil, 0, [120, 120, 120, 120, 45]))
+        } else if optionalEasy {
             entries.removeLast(2)
-            entries.append((ago(days: 0.03), 1, 2, nil, 0))
-        } else if optionalEasy || early {
+            entries.append((ago(days: 1.0), 1, 2, fine(.great), 0, nil))
+        } else if ahead || back {
+            // Week 3's Stretch, in week 2's sessions; or a minute here and there.
+            let runs = ahead ? ProgressionPlan.weeks[2].step.schedule.runTargets.map { $0 + 5 } : [60, 60, 50]
+            entries.removeLast(3)
+            entries.append((ago(days: 2.2), 1, 1, fine(.great), 0, runs))
+            entries.append((ago(days: 0.03), 1, ahead ? 2 : 1, nil, 0, runs))
+        } else if late {
             entries.removeLast(2)
-            entries.append((ago(days: 1.0), 1, 2, fine(.great), 0))
+            entries.append((ago(days: 2.2), 1, 2, nil, 0, nil))
+            entries.append((ago(days: 0.03), 1, 2, nil, 0, nil))
         } else if test {
             entries = [
-                (ago(days: 8.1), 4, 2, fine(), 0),
-                (ago(days: 6.0), 4, 3, fine(.great), 0),
-                (ago(days: 3.9), 5, 1, fine(), 0),
-                (ago(days: 0.03), 5, 2, nil, 0),
+                (ago(days: 8.1), 4, 2, fine(), 0, nil),
+                (ago(days: 6.0), 4, 3, fine(.great), 0, nil),
+                (ago(days: 3.9), 5, 1, fine(), 0, nil),
+                (ago(days: 0.03), 5, 2, nil, 0, [defaults.bool(forKey: "demoTestShort") ? 600 : 850]),
             ]
-            plan = ActivePlan(Suggestion(stageIndex: 5, sessionInStage: 2, decision: .proceed, reason: ""))
         }
+        // The plan at the last runs without a choice yet; the runs before them brought it there.
+        let open = entries.firstIndex { $0.checkIn == nil } ?? entries.count - 1
+        let first = back || ahead ? open - 1 : open
+        var state = PlanState(at: Position(stage: entries[first].stage, slot: entries[first].session), decision: .advance,
+                              reason: "That went well. On to the next session.", lastRun: entries[first - 1].date)
         for (index, entry) in entries.enumerated() {
-            var record = makeRecord(date: entry.date, stage: entry.stage, session: entry.session, extraRounds: entry.extra, seed: index)
+            let record = makeRecord(date: entry.date, stage: entry.stage, session: entry.session, extraRounds: entry.extra, seed: index,
+                                    runs: entry.runs)
             var dated = entry.checkIn
             dated?.date = entry.date.addingTimeInterval(3600)
-            if early, index == entries.count - 1 {
-                // Kept going in three runs because it felt good, past week 3's 3-minute runs.
-                for i in record.segments.indices where record.segments[i].kind == .run && record.segments[i].round <= 3 {
-                    record.segments[i].actual = record.segments[i].target + 50
+            if index >= first {
+                state.ran(record)
+                if let dated {
+                    state = state.checkIn(record, dated, openInjury: false).choosing(.use, at: entry.date.addingTimeInterval(3600))
                 }
-                dated?.reasons = [Deviation.Kind.runExtended.rawValue: .feltGood]
             }
             context.insert(StoredSession(record, checkIn: dated))
             // Resolved: an open one would hold the demo's step-ups (J3).
@@ -89,10 +111,9 @@ enum DemoData {
                                  sessionID: nil, date: ago(days: 25)))
         if defaults.bool(forKey: "demoInjury") {
             let tendons = CoachNote(text: "Tendons sore", kind: .injury, sessionID: nil, date: ago(days: 11))
-            tendons.goodRuns = 2
             context.insert(tendons)
         }
-        context.insert(StoredPlan(plan))
+        context.insert(StoredPlan(state))
         try? context.save()
     }
 
@@ -122,25 +143,28 @@ enum DemoData {
     @MainActor
     static func seedHistory(into context: ModelContext) {
         guard (try? context.fetchCount(FetchDescriptor<StoredSession>())) == 0 else { return }
+        var last = Date.now
         for (index, days) in [13.0, 11, 9, 7, 5, 3].enumerated() {
             let date = Date().addingTimeInterval(-days * 86_400)
+            last = date
             let record = makeRecord(date: date, stage: index / 3, session: index % 3 + 1, extraRounds: 0, seed: 0)
             context.insert(StoredSession(record, checkIn: CheckIn(feeling: .okay, comfortable: true, complaint: 1,
                                                                    date: date.addingTimeInterval(3600))))
         }
         try? context.fetch(FetchDescriptor<StoredPlan>()).forEach(context.delete)
-        context.insert(StoredPlan(ActivePlan(Suggestion(stageIndex: 2, sessionInStage: 1, decision: .advance, reason: ""))))
+        context.insert(StoredPlan(PlanState(at: Position(stage: 2, slot: 1), decision: .advance,
+                                            reason: "Week 2 went well. On to week 3.", lastRun: last)))
         try? context.save()
     }
     #endif
 
-    static func makeRecord(date: Date, stage: Int, session: Int, extraRounds: Int, seed: Int) -> SessionRecord {
+    static func makeRecord(date: Date, stage: Int, session: Int, extraRounds: Int, seed: Int, runs: [Int]? = nil) -> SessionRecord {
         makeRecord(date: date, schedule: ProgressionPlan.session(stage: stage, slot: session).schedule, stage: stage, session: session,
-                   extraRounds: extraRounds, seed: seed)
+                   extraRounds: extraRounds, seed: seed, runs: runs)
     }
 
     static func makeRecord(date: Date, schedule: Schedule, stage: Int?, session: Int?, extraRounds: Int,
-                           seed: Int) -> SessionRecord {
+                           seed: Int, runs: [Int]? = nil) -> SessionRecord {
         var segments: [SegmentRecord] = []
         var distance = 0.0
         var n = seed * 7 + 3
@@ -162,8 +186,18 @@ enum DemoData {
         add(.warmUp, 0, schedule.warmUp, speed: 1.45)
         // The plan's runs, walks and exercise blocks, then (as the watch offers it) a walk after the last run,
         // and any extra rounds of the last run-walk block.
-        for segment in schedule.intervalSegments { add(segment.kind, segment.round, segment.target, speed: speed(segment.kind)) }
-        for round in schedule.rounds...(schedule.rounds + extraRounds) {
+        // With `runs`: exactly those, and walks between them.
+        if let runs {
+            for (index, seconds) in runs.enumerated() {
+                if index > 0 { add(.walk, index, schedule.walkTarget(round: index) ?? schedule.extraWalk, speed: 1.55) }
+                segments.append(SegmentRecord(kind: .run, round: index + 1, target: schedule.runTarget(round: index + 1) ?? schedule.extraRun,
+                                              actual: seconds))
+                distance += Double(seconds) * 2.35
+            }
+        } else {
+            for segment in schedule.intervalSegments { add(segment.kind, segment.round, segment.target, speed: speed(segment.kind)) }
+        }
+        for round in schedule.rounds...(schedule.rounds + extraRounds) where runs == nil {
             if round > schedule.rounds { add(.run, round, schedule.extraRun, speed: 2.35) }
             if schedule.extraWalk > 0 { add(.walk, round, schedule.extraWalk, speed: 1.55) }
         }

@@ -43,11 +43,11 @@ import Testing
 
 /// M5: blocks changed the plan and run payloads.
 @Suite struct SyncProtocolTests {
-    /// T5: the 10-week plan changed what a week number means; an older watch would run the wrong week.
-    @Test func theTenWeekPlanNeedsProtocolThree() {
-        #expect(SyncProtocol.current >= 3)
-        #expect(SyncProtocol.minimumWatch == 3)
-        let old = AppVersion(version: "0.8.8", build: "261218.1200", syncProtocol: 2)
+    /// RF5: the watch no longer has rules of its own; an older one would go on deciding for itself.
+    @Test func aWatchWithoutTheTableNeedsAnUpdate() {
+        #expect(SyncProtocol.current >= 4)
+        #expect(SyncProtocol.minimumWatch == 4)
+        let old = AppVersion(version: "0.8.8", build: "261218.1200", syncProtocol: 3)
         let phone = AppVersion(version: "0.9", build: "261215.1200")
         #expect(WatchAppStatus.evaluate(phone: phone, watch: old, watchAppInstalled: true) == .tooOld(watch: old))
     }

@@ -27,23 +27,28 @@ private func note(open: Bool, at days: Double = 0) -> ReportNote {
 }
 
 /// A report the way the app makes one: `run` last, the rules' proposal taken with "Use this".
-private func makeReport(_ history: [ReportedSession], run: ReportedSession, noteAfter: Bool = false) -> DiagnosticReport {
+private func makeReport(_ history: [ReportedSession], run: ReportedSession, noteAfter: Bool = false,
+                        choice: ReportChoice? = nil) -> DiagnosticReport {
     let start = run.record.startedAt
     let choiceAt = start.addingTimeInterval(3600)
-    let plan = ActivePlan(schedule: run.record.schedule, stageIndex: run.record.stageIndex, sessionInStage: run.record.sessionInStage)
-    let earlier = history.filter { $0.record.startedAt < start }
-    let before = PlanSnapshot(takenAt: start.addingTimeInterval(2400), rulesNow: start, plan: plan, completePlan: .standard, sessions: earlier, notes: [])
+    // Standing at the run's session, after the last run before it.
+    var state = PlanState(at: Position(stage: run.record.stageIndex!, slot: run.record.sessionInStage!),
+                          lastRun: history.map(\.record.startedAt).filter { $0 < start }.max())
+    state.ran(run.record)
+    let before = PlanSnapshot(takenAt: start.addingTimeInterval(2400), rulesNow: start, state: state.before(run.record.id), notes: [])
     let notes = noteAfter ? [note(open: true)] : []
-    let offered = PlanSnapshot(takenAt: choiceAt, plan: plan, completePlan: .standard, sessions: history + [run], notes: notes)
+    let proposal = state.checkIn(run.record, run.checkIn!, openInjury: noteAfter)
+    let offered = PlanSnapshot(takenAt: choiceAt, state: state, proposal: proposal, notes: notes)
     var report = DiagnosticReport(run: run.record, checkIn: run.checkIn, chat: run.chat, sessions: history + [run],
                                   settings: ReportSettings(), before: before, startedAt: start.addingTimeInterval(2400))
     report.offered = offered
-    report.proposed = ReportedCard(.after(offered.suggestion, plan: plan, hasOpenInjury: offered.hasOpenInjury),
+    report.proposed = ReportedCard(.after(offered.suggestion, plan: offered.plan, hasOpenInjury: offered.hasOpenInjury),
                                    suggestion: offered.suggestion)
-    report.choice = report.proposed?.kind == .confirm ? .ok : .useThis
-    report.accepted = ActivePlan(offered.suggestion)
-    report.after = PlanSnapshot(takenAt: choiceAt.addingTimeInterval(5), plan: ActivePlan(offered.suggestion), completePlan: .standard,
-                                sessions: history + [run], notes: notes)
+    report.trace = proposal.trace(at: choiceAt)
+    report.choice = choice ?? (report.proposed?.kind == .confirm ? .ok : .useThis)
+    let chosen = proposal.choosing(report.choice == .keepMine ? .keep : report.choice == .ok ? .ok(report.proposed!.plan) : .use, at: choiceAt)
+    report.accepted = chosen.active(at: choiceAt)
+    report.after = PlanSnapshot(takenAt: choiceAt.addingTimeInterval(5), state: chosen, notes: notes)
     report.finalizedAt = choiceAt.addingTimeInterval(5)
     return report
 }
@@ -100,10 +105,12 @@ private func makeReport(_ history: [ReportedSession], run: ReportedSession, note
         for key in ["before", "offered", "after"] {
             var snapshot = try #require(json[key] as? [String: Any])
             snapshot["completePlan"] = nil
+            snapshot["state"] = nil
             json[key] = snapshot
         }
         let decoded = try JSONDecoder().decode(DiagnosticReport.self, from: JSONSerialization.data(withJSONObject: json))
         #expect(decoded.before?.completePlan == nil && decoded.after?.position == report.after?.position)
+        #expect(decoded.after?.fullState == nil)
         #expect(ReportReplay(decoded).differences.isEmpty)
     }
 
@@ -158,9 +165,9 @@ private func makeReport(_ history: [ReportedSession], run: ReportedSession, note
     @Test func aSnapshotLeavesOutZonesAndOtherNotes() {
         var life = note(open: true)
         life.kind = .life
-        let snapshot = PlanSnapshot(takenAt: t0, plan: .initial, completePlan: .standard, sessions: [],
-                                    info: PlanInfo(decidedAt: t0, decision: .start, zones: HeartRateZones(age: 50)), notes: [life])
-        #expect(snapshot.info?.zones == nil && snapshot.info?.decision == .start)
+        let snapshot = PlanSnapshot(takenAt: t0, state: PlanState(),
+                                    info: PlanInfo(PlanState(), decidedAt: t0, zones: HeartRateZones(age: 50)), notes: [life])
+        #expect(snapshot.info != nil && snapshot.info?.zones == nil)
         #expect(snapshot.notes.isEmpty && !snapshot.hasOpenInjury)
     }
 }
@@ -170,14 +177,16 @@ private func makeReport(_ history: [ReportedSession], run: ReportedSession, note
 
     @Test(arguments: [
         session(8, 2, 1), session(8, 2, 1, rounds: 2), session(8, 2, 1, complaint: 3), session(8, 2, 1, complaint: 5),
-        session(8, 2, 1, complaint: 8),
+        session(8, 2, 1, complaint: 8), session(8, 2, 2), session(8, 5, 2), session(8, 9, 3), session(20, 2, 1),
     ])
     func theSameRulesGiveTheSameResult(run: ReportedSession) throws {
-        let report = makeReport(history, run: run, noteAfter: (run.checkIn?.complaintScore ?? 1) >= 3)
-        // Also after the trip to the server and back: dates decide the optional Easy.
-        let replay = ReportReplay(try JSONDecoder().decode(DiagnosticReport.self, from: JSONEncoder().encode(report)))
-        #expect(replay.differences.isEmpty, "\(replay.text)")
-        #expect(replay.checks.count == 19)
+        for choice in [nil, ReportChoice.keepMine] {
+            let report = makeReport(history, run: run, noteAfter: (run.checkIn?.complaintScore ?? 1) >= 4, choice: choice)
+            // Also after the trip to the server and back: dates decide the optional Easy.
+            let replay = ReportReplay(try JSONDecoder().decode(DiagnosticReport.self, from: JSONEncoder().encode(report)))
+            #expect(replay.differences.isEmpty, "\(replay.text)")
+            #expect(replay.checks.count == 20)
+        }
     }
 
     @Test func aChangedRuleShows() {
@@ -185,15 +194,26 @@ private func makeReport(_ history: [ReportedSession], run: ReportedSession, note
         report.after?.suggestion.decision = .stepBack
         #expect(ReportReplay(report).differences.map(\.what) == ["after: rules"])
         report.accepted = .initial
-        #expect(ReportReplay(report).differences.map(\.what) == ["accepted plan", "after: rules"])
+        report.trace?.rule = .short
+        #expect(ReportReplay(report).differences.map(\.what) == ["rule", "accepted plan", "after: rules"])
     }
 
     @Test func aStepBackMovesTheProgressBack() {
         let report = makeReport(history, run: session(8, 2, 3, complaint: 5), noteAfter: true)
-        #expect(report.before?.position == Position(stage: 2, slot: 1))
+        #expect(report.before?.position == Position(stage: 2, slot: 3))
         #expect(report.after?.position == Position(stage: 1, slot: 3))
         #expect(report.after?.hasOpenInjury == true)
         #expect(report.choice == .useThis)
+        #expect(report.trace?.rule == .complaint && report.trace?.facts?.complaint == 5)
+    }
+
+    /// DR11: position, counts and the runner's choice, without a second copy of the plan.
+    @Test func theSavedStateIsInTheReport() throws {
+        let report = makeReport(history, run: session(8, 2, 2), choice: .keepMine)
+        let decoded = try JSONDecoder().decode(DiagnosticReport.self, from: JSONEncoder().encode(report))
+        #expect(decoded.after?.state?.easyFrom == report.run.startedAt && decoded.after?.state?.kept != nil)
+        #expect(decoded.after?.state?.plan.weeks.isEmpty == true)
+        #expect(decoded.after?.fullState?.plan == .standard)
     }
 }
 

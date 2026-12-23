@@ -54,6 +54,7 @@ final class AppModel: ObservableObject {
         #endif
         reports = DiagnosticsReports(context: container.mainContext, isDemo: isDemo)
         Store.resolveStaleNotes(in: container.mainContext)
+        migrate()
         reports.snapshot = { [unowned self] in planSnapshot() }
         reports.settings = { [unowned self] in reportSettings }
         if isDemo { DemoData.seedReports(into: container.mainContext) }
@@ -69,7 +70,7 @@ final class AppModel: ObservableObject {
         } else {
             // Demo: the watch holds the seeded plan.
             let stored = storedPlan
-            watchPlan = PlanReceipt(plan: stored.plan, decidedAt: stored.updatedAt, reportedAt: .now)
+            watchPlan = PlanReceipt(plan: state.forWatch.plan, decidedAt: stored.updatedAt, reportedAt: .now)
             // -demoOpenRun YES: as if the check-in notification for the latest run was tapped (G4).
             if UserDefaults.standard.bool(forKey: "demoOpenRun"),
                let latest = try? container.mainContext.fetch(
@@ -137,13 +138,13 @@ final class AppModel: ObservableObject {
 
     // MARK: Plan
 
-    /// Sends the active plan with what the watch needs to handle a break on its own (F15) and the zones.
+    /// Sends the next session, with what days off change about it (RF5) and the zones.
     /// - Parameter viaMessage: also as a live message (the resend button, G9).
     func pushPlan(viaMessage: Bool = false) {
-        let stored = storedPlan
+        let stored = storedPlan, plan = state.forWatch.plan
         guard !isDemo else {
             // Demo: the watch confirms a moment later.
-            let receipt = PlanReceipt(plan: stored.plan, decidedAt: stored.updatedAt, reportedAt: .now)
+            let receipt = PlanReceipt(plan: plan, decidedAt: stored.updatedAt, reportedAt: .now)
             planSentAt = .now
             Task {
                 try? await Task.sleep(for: .seconds(1.5))
@@ -152,16 +153,11 @@ final class AppModel: ObservableObject {
             return
         }
         planSentAt = .now
-        Connectivity.shared.send(stored.plan, info: planInfo, viaMessage: viaMessage)
+        Connectivity.shared.send(plan, info: planInfo, viaMessage: viaMessage)
     }
 
-    /// What goes along with the active plan.
-    var planInfo: PlanInfo {
-        let stored = storedPlan
-        let today = suggestionFor(stored.plan)
-        return PlanInfo(decidedAt: stored.updatedAt, decision: today?.decision.wire, zones: zones,
-                        optionalEasy: today?.optionalEasy)
-    }
+    /// What goes along with it.
+    var planInfo: PlanInfo { PlanInfo(state, decidedAt: storedPlan.updatedAt, zones: zones) }
 
     /// G9: the watch reported an older plan.
     func resendPlan() {
@@ -169,155 +165,132 @@ final class AppModel: ObservableObject {
         pushPlan(viaMessage: true)
     }
 
-    /// Today's suggestion from all stored runs, check-ins, notes and choices.
-    var currentSuggestion: Suggestion {
-        let sessions = (try? container.mainContext.fetch(FetchDescriptor<StoredSession>())) ?? []
+    // MARK: Plan state (Phase RF)
+
+    /// Where the runner stands. The only thing that decides what comes next.
+    var state: PlanState { storedPlan.state ?? PlanState() }
+
+    /// Saves the plan and tells the watch.
+    private func save(_ state: PlanState) {
         let stored = storedPlan
-        return sessions.suggestion(structuralDeclinedAt: stored.structuralDeclinedAt, hasOpenInjury: hasOpenInjury)
+        stored.save(state)
+        stored.updatedAt = .now
+        try? container.mainContext.save()
+        pushPlan()
     }
 
-    /// Today's suggestion (what applies when its card is ignored), when that is `plan`: its decision (as older
-    /// watches know it: J3/J4's holds map to an older decision with the same gap handling) and its optional Easy
-    /// window. nil lets the watch infer the decision.
-    private func suggestionFor(_ plan: ActivePlan) -> Suggestion? {
-        guard !plan.isManual else { return nil }
-        let suggestion = currentSuggestion
-        return [suggestion, suggestion.whenIgnored].first { ActivePlan($0) == plan }
+    /// The first launch after v0.8.9: the old rules run once over the stored runs, and their answer is saved.
+    private func migrate() {
+        let stored = storedPlan
+        guard stored.statePayload == nil else { return }
+        let sessions = (try? container.mainContext.fetch(FetchDescriptor<StoredSession>(sortBy: [SortDescriptor(\.startedAt)]))) ?? []
+        // Only the latest run can still wait for its choice.
+        for session in sessions.dropLast() { session.openChoice = nil }
+        let active = stored.plan
+        let state = PlanState(migrating: sessions.compactMap { s in s.record.map { ($0, s.checkIn, s.openChoice == nil) } },
+                              active: active, declined: stored.dismissedSuggestion != nil, hasOpenInjury: hasOpenInjury)
+        stored.save(state)
+        try? container.mainContext.save()
+        Diag.log("Plan", "First plan state from \(sessions.count) runs: \(state.logLabel) (was \(active.title))")
     }
 
     /// An open injury note: makes the plan more careful (J3), never less.
-    var hasOpenInjury: Bool { Store.openNotes(in: container.mainContext).contains { $0.kind == .injury } }
+    var hasOpenInjury: Bool { Store.openNotes(in: container.mainContext).contains(where: \.holdsThePlan) }
 
-    /// Make `plan` the active one and push it to the watch.
-    func apply(_ plan: ActivePlan) {
-        let stored = storedPlan
-        Diag.log("Plan", "Apply \(plan.title) (was \(stored.plan.title))")
-        stored.plan = plan
-        // F14: an ignored suggestion stays ignored while the runner edits their own schedule.
-        if !plan.isManual { stored.dismissedSuggestion = nil }
-        try? container.mainContext.save()
-        pushPlan()
+    // MARK: Check-ins and choices
+
+    /// A newer run was checked in first: this check-in is saved, and changes nothing else.
+    func isLate(_ session: StoredSession) -> Bool {
+        let start = session.startedAt
+        let newer = (try? container.mainContext.fetchCount(FetchDescriptor<StoredSession>(
+            predicate: #Predicate { $0.startedAt > start && $0.checkInPayload != nil }))) ?? 0
+        return newer > 0
     }
 
-    /// The suggestion still waits for "Use this" / "Keep mine": it differs from the active plan, wasn't
-    /// declined, and doesn't leave an easier schedule of the runner's own in place (J3). The same test as
-    /// the offer on Today.
-    func needsDecision(_ suggestion: Suggestion) -> Bool {
-        let plan = storedPlan.plan
-        return ActivePlan(suggestion) != plan && storedPlan.dismissedSuggestion != suggestion.key
-            && !suggestion.keepsOwn(plan, hasOpenInjury: hasOpenInjury)
+    /// What the rules make of a check-in that still waits for its choice. Worked out again each time, so a note from
+    /// the chat can still make it more careful.
+    func proposal(for session: StoredSession) -> Proposal? {
+        guard session.openChoice != nil, let record = session.record, let checkIn = session.checkIn else { return nil }
+        return isLate(session) ? state.tooLate : state.checkIn(record, checkIn, openInjury: hasOpenInjury)
     }
 
-    /// "Use this" / "Try it".
-    func accept(_ suggestion: Suggestion) {
-        Diag.log("Plan", "Use this: \(suggestion.logLabel)")
-        settle(.useThis, card: .decide(suggestion), suggestion: suggestion) { apply(ActivePlan(suggestion)) }
+    /// The card at the end of that check-in.
+    func card(for proposal: Proposal) -> NextChoice {
+        let suggestion = proposal.suggestion(at: .now), plan = storedPlan.plan
+        // "Keep it easier" in this check-in dismissed the proposal.
+        if proposal.rule == .olderRun || storedPlan.dismissedSuggestion == suggestion.key { return .confirm(plan) }
+        return .after(suggestion, plan: plan, hasOpenInjury: hasOpenInjury)
     }
 
-    /// "Keep mine" / "Stay steady" / "Ignore". With a schedule of their own, the runner keeps it
-    /// even when the offer has a fallback.
-    func decline(_ suggestion: Suggestion) {
-        Diag.log("Plan", "Keep mine: \(suggestion.logLabel), staying on \(storedPlan.plan.title)")
-        settle(.keepMine, card: .decide(suggestion), suggestion: suggestion) {
-            keepCurrent(insteadOf: suggestion, staying: storedPlan.plan.isManual)
+    /// The check-ins that wait for a choice, oldest first.
+    private var openCheckIns: [StoredSession] {
+        (try? container.mainContext.fetch(FetchDescriptor<StoredSession>(
+            predicate: #Predicate { $0.openChoice != nil }, sortBy: [SortDescriptor(\.startedAt)]))) ?? []
+    }
+
+    /// The runner chose their next session: on the check-in's card, on Today or in the editor. With a check-in waiting
+    /// for it, this is its one step on the plan, and its diagnostics report (DR3) is recorded.
+    /// - Parameter session: the check-in on screen; by default the latest one that still waits.
+    func choose(_ choice: PlanChoice, for session: StoredSession? = nil) {
+        let session = session ?? openCheckIns.last
+        if let session, let proposal = proposal(for: session) {
+            settle(session, proposal, choice)
+            return
         }
-    }
-
-    /// H9: "OK", nothing to choose. `card` is the one the runner saw.
-    func confirm(_ card: NextChoice, suggestion: Suggestion) {
-        settle(.ok, card: card, suggestion: suggestion) {}
-    }
-
-    /// The editor's "Save as my schedule".
-    func useOwn(_ schedule: Schedule) {
-        let suggestion = currentSuggestion
-        let card = NextChoice.after(suggestion, plan: storedPlan.plan, hasOpenInjury: hasOpenInjury)
-        settle(.ownSchedule, card: card, suggestion: suggestion) { apply(ActivePlan(schedule: schedule)) }
-    }
-
-    /// Applies the runner's choice, settles the check-ins that waited for it, and records the diagnostics report of
-    /// the latest one (DR3), with the plan and progress from before and after the choice.
-    private func settle(_ choice: ReportChoice, card: NextChoice, suggestion: Suggestion, _ change: () -> Void) {
-        let latest = FetchDescriptor<StoredSession>(predicate: #Predicate { $0.openChoice != nil },
-                                                    sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
-        let session = try? container.mainContext.fetch(latest).first
-        let offered = session.map { _ in planSnapshot() }
-        change()
-        settleChoice()
-        if let session, let offered {
-            reports.record(session, offered: offered, proposed: ReportedCard(card, suggestion: suggestion), choice: choice,
-                           accepted: storedPlan.plan)
+        // No check-in behind it: only what the runner keeps changes.
+        var state = state
+        switch choice {
+        case .use: state.kept = nil
+        case .own(let schedule): state.kept = ActivePlan(schedule: schedule)
+        case .keep, .ok, .ignored: break
         }
+        Diag.log("Plan", "\(choice.logLabel): \(state.logLabel)")
+        remember(choice, state)
+        save(state)
     }
 
-    /// The runner chose their next session (on a card, in the check-in, its OK (H9) or in the editor):
-    /// no check-in waits for that choice any more (G11).
-    private func settleChoice() {
-        let open = (try? container.mainContext.fetch(
-            FetchDescriptor<StoredSession>(predicate: #Predicate { $0.openChoice != nil }))) ?? []
-        guard !open.isEmpty else { return }
-        Diag.log("Plan", "Choice settled for \(open.map(\.id.short).joined(separator: ",")) on \(storedPlan.plan.title)")
-        open.forEach { $0.openChoice = nil }
-        // T4: a decision after the run, also when the plan stays: the watch drops its own pick for it.
-        storedPlan.updatedAt = .now
-        try? container.mainContext.save()
-        pushPlan()
-        // K1b: the check-in is finished at this choice, so its reminder goes now.
-        open.forEach { CheckInReminder.cancel(for: $0.id) }
-    }
-
-    /// - Parameter staying: keep the active plan exactly as it is (e.g. "Keep it easier" after a manual run),
-    ///   rather than falling back to the normal plan for an offer.
-    func keepCurrent(insteadOf suggestion: Suggestion, staying: Bool = false) {
-        // An offer with a fallback: carry on with the normal plan. Declining "Settle in" also restarts its window.
-        if !staying, let alternative = suggestion.alternative {
-            if suggestion.decision == .stepBackStructural { storedPlan.structuralDeclinedAt = .now }
-            if alternative != storedPlan.plan { apply(alternative) }
-        }
-        storedPlan.dismissedSuggestion = suggestion.key
-        // A decision too: the watch's gap clock starts again from here.
-        storedPlan.updatedAt = .now
-        try? container.mainContext.save()
-        pushPlan()
-    }
-
-    /// On the automatic plan, moving on with identical intervals needs no decision. For an offer with a
-    /// fallback, the fallback is applied quietly, so ignoring the card means "Keep mine" / "Stay steady".
-    /// - Returns: whether the suggestion still needs the runner's decision.
-    /// - Parameter source: who asks, for the log (H13).
-    @discardableResult
-    func followSilently(_ suggestion: Suggestion, source: String) -> Bool {
-        let current = storedPlan.plan
-        let next = ActivePlan(suggestion)
-        guard next != current else { return false }
-        let what = "Follow (\(source)): rules say \(suggestion.logLabel), plan \(current.title)"
-        guard !current.isManual else {
-            // J3: with an open injury note, an own schedule no harder than the proposal just stays.
-            if suggestion.keepsOwn(current, hasOpenInjury: hasOpenInjury) {
-                Diag.log("Plan", "\(what): own schedule no harder, open injury note, stays")
-                return false
-            }
-            Diag.log("Plan", "\(what): own schedule, asks")
-            return true
-        }
-        // T3: the optional Easy dropped (skipped, or its 3 days passed): the watch does the same on its own.
-        if suggestion.decision == .easySkipped {
-            Diag.log("Plan", "\(what): optional Easy dropped, applied silently")
-            apply(next)
-            return false
-        }
-        if next.schedule.sameIntervals(as: current.schedule) {
-            Diag.log("Plan", "\(what): same intervals, applied silently")
-            apply(next)
-            return false
-        }
-        if let fallback = suggestion.alternative, fallback != current, fallback.schedule.sameIntervals(as: current.schedule) {
-            Diag.log("Plan", "\(what): fallback \(fallback.title) has the same intervals, applied silently")
-            apply(fallback)
+    private func settle(_ session: StoredSession, _ proposal: Proposal, _ choice: PlanChoice) {
+        let now = Date()
+        let card = card(for: proposal), suggestion = proposal.suggestion(at: now)
+        let offered = planSnapshot(proposal)
+        let state = proposal.choosing(choice, at: now)
+        Diag.log("Plan", "\(choice.logLabel) for \(session.id.short), rule \(proposal.rule.rawValue), card \(card.logLabel): \(state.logLabel)")
+        session.openChoice = nil
+        if state == proposal.before {
+            // An older run's check-in: the plan and its decision date stay.
+            try? container.mainContext.save()
         } else {
-            Diag.log("Plan", "\(what): \(needsDecision(suggestion) ? "asks" : "declined before, stays")")
+            remember(choice, state)
+            save(state)
         }
-        return true
+        reports.record(session, offered: offered, proposed: ReportedCard(card, suggestion: suggestion),
+                       trace: proposal.trace(at: now), choice: choice.reported, accepted: state.active(at: now))
+        // K1b: the check-in is finished at this choice, so its reminder goes now.
+        CheckInReminder.cancel(for: session.id)
+    }
+
+    /// F14: kept above the plan's session, the runner's own schedule isn't offered that same session again on Today.
+    private func remember(_ choice: PlanChoice, _ state: PlanState) {
+        if case .own = choice { return }
+        storedPlan.dismissedSuggestion = state.kept?.isManual == true ? state.next(at: .now).key : nil
+    }
+
+    /// A run without an answer on its card: "Keep mine" on an offer, the normal plan otherwise.
+    /// - Parameter date: only runs before it (the check-in being answered now).
+    func settleUnanswered(before date: Date = .distantFuture) {
+        for session in openCheckIns where session.startedAt < date { choose(.ignored, for: session) }
+    }
+
+    /// "One-off or keep it easier?" after an easier run of their own.
+    func keepEasier(_ keep: Bool, _ suggestion: Suggestion) {
+        if keep {
+            storedPlan.dismissedSuggestion = suggestion.key
+            try? container.mainContext.save()
+        } else {
+            var state = state
+            state.kept = nil
+            save(state)
+        }
     }
 
     /// A session arrived from the watch: store it and prompt the check-in, once. It usually arrives
@@ -330,9 +303,15 @@ final class AppModel: ObservableObject {
             Diag.log("Run", "Session \(record.shortID) already stored, no second check-in prompt")
             return
         }
-        // DR3: a report still open for chat is final now, as it was before this run.
+        // The card before this run is answered by running: before it's stored, as it was then.
+        settleUnanswered()
+        // DR3: a report still open for chat is final now, too.
         reports.finalizeOpen()
         Store.upsert(record, in: container.mainContext)
+        var state = state
+        state.ran(record)
+        Diag.log("Plan", "Run \(record.shortID) (\(record.title), watch had: \(record.planSource ?? "?")): \(state.logLabel)")
+        save(state)
         // K3d first: when this reaches the relay before the watch's upload, there's no push at all.
         RunReceipts.shared.report(record.id)
         Task { await announce(record) }
@@ -363,6 +342,37 @@ final class AppModel: ObservableObject {
         }
         CheckInReminder.schedule(for: record, delivered: delivered)
         NotificationDelegate.logSettings()
+    }
+}
+
+private extension PlanChoice {
+    var logLabel: String {
+        switch self {
+        case .use: "Use this"
+        case .keep: "Keep mine"
+        case .ok: "OK"
+        case .ignored: "No choice"
+        case .own: "Own schedule"
+        }
+    }
+
+    /// nil: never answered.
+    var reported: ReportChoice? {
+        switch self {
+        case .use: .useThis
+        case .keep: .keepMine
+        case .ok: .ok
+        case .own: .ownSchedule
+        case .ignored: nil
+        }
+    }
+}
+
+private extension PlanState {
+    /// For the log: "next Week 3 · Easy (proceed), back 0, ahead 1, waiting 1, keeps My schedule".
+    var logLabel: String {
+        "next \(next(at: .now).logLabel), back \(back), ahead \(ahead), waiting \(waiting.count)"
+            + (kept.map { ", keeps \($0.title)" } ?? "")
     }
 }
 

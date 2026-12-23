@@ -8,7 +8,7 @@ public enum RunSummary {
         let days = max(0, Calendar(identifier: .gregorian).dateComponents([.day], from: record.startedAt, to: now).day ?? 0)
         let when = days == 0 ? "Today" : days == 1 ? "Yesterday" : "\(days) days ago"
         let plan = record.stageIndex.map { stage in
-            "week \(stage + 1) \((ProgressionPlan.role(of: record.schedule, stage: stage, slot: record.sessionInStage) ?? .settle).title)"
+            "week \(stage + 1) \((ProgressionPlan.role(stage: stage, slot: record.sessionInStage) ?? .settle).title)"
         } ?? "own schedule"
         var text = "\(when): \(plan)\(record.schedule.isMixed ? " (\(record.schedule.summary))" : ""), "
             + "\(record.roundsDone) of \(record.schedule.rounds) rounds, "

@@ -34,8 +34,10 @@ public enum SyncProtocol {
     /// `taste`. Older watches can't read those plans, and older phones can't read their runs.
     /// 3 (T5): positions are on the 10-week plan (`ProgressionPlan.version`), sessions have roles. An older
     /// watch would run the wrong weeks.
-    public static let current = 3
-    public static let minimumWatch = 3
+    /// 4 (Phase RF): the watch has no rules; it gets a table for days without a run. An older one would still
+    /// move on by itself after a run.
+    public static let current = 4
+    public static let minimumWatch = 4
 }
 
 /// What the Today screen says about the watch app.

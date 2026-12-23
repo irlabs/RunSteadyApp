@@ -78,8 +78,8 @@ final class WatchDemoUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         app.buttons["doneButton"].tap()
         XCTAssertTrue(app.buttons["startButton"].waitForExistence(timeout: 5))
-        // T4: without the phone, the watch moves on by itself: the Settle went well, so the Stretch is next.
-        XCTAssertTrue(app.staticTexts["Week 2 · Stretch"].waitForExistence(timeout: 5))
+        // RF5: the watch has no rules. Until the phone (with the check-in) sends the next session, this one stays.
+        XCTAssertTrue(app.staticTexts["Week 2 · Settle"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 2.5)
 
         // The diagnostics log shows what the run did with the music (H7: a dip per cue, restored right
@@ -206,8 +206,8 @@ final class WatchDemoUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
     }
 
-    /// T12: the Stretch 4 days ago and no run since: the optional Easy dropped, next week's Settle is next (the watch
-    /// on its own, no welcome back for this short gap).
+    /// T12: the Stretch 4 days ago and no run since: the optional Easy dropped, next week's Settle is next (from what
+    /// the phone sent, no welcome back for this short gap).
     func testOptionalEasyDropsAfterThreeDays() {
         launch(["demoStage": "2", "demoSession": "3", "demoOptional": "YES", "demoGapDays": "4"])
         XCTAssertTrue(app.staticTexts["Week 4 · Settle"].waitForExistence(timeout: 15))
@@ -217,8 +217,8 @@ final class WatchDemoUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2.5)
     }
 
-    /// T13: week 6's test, 15 minutes non-stop: no walk prompts, straight to the cool-down; run whole, the
-    /// watch moves on to the optional Easy by itself.
+    /// T13: week 6's test, 15 minutes non-stop: no walk prompts, straight to the cool-down; and after it the
+    /// test stays until the phone has the check-in.
     func testWeekSixTest() {
         launch(["demoStage": "5", "demoSession": "2"])
         XCTAssertTrue(app.staticTexts["Week 6 · Test"].waitForExistence(timeout: 15))
@@ -239,12 +239,11 @@ final class WatchDemoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["doneButton"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 2)
         app.buttons["doneButton"].tap()
-        XCTAssertTrue(app.staticTexts["Week 6 · Easy"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["roleLine"].label, "Easy · optional")
+        XCTAssertTrue(app.staticTexts["Week 6 · Test"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 2.5)
     }
 
-    /// F15: after two weeks without a run the watch steps back a week by itself.
+    /// F15: after two weeks without a run the watch steps back a week, from the phone's table.
     func testWelcomeBackAfterAGap() {
         launch(["demoStage": "3", "demoSession": "2", "demoGapDays": "14"])
         let line = app.staticTexts["welcomeBack"]

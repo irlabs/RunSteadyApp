@@ -3,7 +3,7 @@ import Testing
 @testable import RunSteadyKit
 
 /// CI10: the scenarios Dirk judged (docs/golden-set), as whole journeys: after each run, check-in or wait, the next session.
-/// `expect` is the judged answer; `today` is there only where the rules still answer something else, until Phase RF gets to it.
+/// `expect` is the judged answer; `today` is there only where the rules answer something else (nowhere since Phase RF).
 /// `golden-set.json` is written by `python3 docs/golden-set/check.py` from `scenarios.py`; don't edit it by hand.
 @Suite struct GoldenSetTests {
     /// Set by check.py: write down what the rules answer instead of comparing.
@@ -61,7 +61,7 @@ struct GoldenScenario: Decodable, Sendable, CustomTestStringConvertible {
         var run: Run?
         /// The last run gets its check-in now, all fine.
         var lateCheckIn: Bool?
-        /// "use" or "keep" on the card. Today's rules read the choice from the next run instead.
+        /// "use" or "keep" on the card.
         var tap: String?
         /// "4X"; "3E>4S" = optional Easy, then; "5S/4S" = the card offers 5S, Keep mine is 4S.
         var expect: String
@@ -82,14 +82,19 @@ struct GoldenScenario: Decodable, Sendable, CustomTestStringConvertible {
     }()
 }
 
-// MARK: - Today's rules (Phase RF replaces this part)
+// MARK: - Driving the rules
 
 extension GoldenScenario {
-    /// What the rules answer after each step. The injury note is kept as the app does (`Store.noteComplaint`, T17).
+    /// What the rules answer after each step, as the app calls them: a run comes in, its check-in, the tap.
     func answers() -> [String] {
-        var history = before.map { $0.run.outcome(at: $0.hour) }
-        var noteOpen = noteOpen ?? false
-        var goodRuns = 0
+        var state = PlanState()
+        for good in before {
+            let record = good.run.record(at: good.hour)
+            state.ran(record)
+            state = state.checkIn(record, good.run.checkIn, openInjury: false).choosing(.ignored, at: record.startedAt)
+        }
+        var (noteOpen, goodRuns) = (noteOpen ?? false, 0)
+        /// The injury note as the app keeps it (`Store.noteComplaint`).
         func note(_ score: Int) {
             if noteOpen {
                 goodRuns = CoachNotes.goodRuns(goodRuns, afterComplaint: score)
@@ -98,17 +103,24 @@ extension GoldenScenario {
                 (noteOpen, goodRuns) = (true, 0)
             }
         }
+        var unchecked: SessionRecord?
         return steps.map { step in
-            var now = step.hour
+            var now = Self.date(step.hour)
+            var answered: (SessionRecord, CheckIn)?
             if let run = step.run {
-                history.append(run.outcome(at: step.hour))
-                if run.checked ?? true { note(run.c ?? 1) }
-                now += 1
+                let record = run.record(at: step.hour)
+                state.ran(record)
+                now += 3600
+                if run.checked ?? true { answered = (record, run.checkIn) } else { unchecked = record }
             } else if step.lateCheckIn == true {
-                history[history.count - 1].checkIn = CheckIn(feeling: .okay, comfortable: true, complaint: 1)
-                note(1)
+                answered = (unchecked!, CheckIn(feeling: .okay, comfortable: true, complaint: 1))
             }
-            return ProgressionRules.suggestion(history: history, now: Self.date(now), hasOpenInjury: noteOpen).goldenCode
+            guard let (record, checkIn) = answered else { return state.next(at: now).goldenCode }
+            note(checkIn.complaintScore)
+            let proposal = state.checkIn(record, checkIn, openInjury: noteOpen)
+            let answer = proposal.suggestion(at: now).goldenCode
+            state = proposal.choosing(step.tap == "use" ? .use : step.tap == "keep" ? .keep : .ignored, at: now)
+            return answer
         }
     }
 
@@ -116,32 +128,48 @@ extension GoldenScenario {
 }
 
 extension GoldenScenario.Run {
-    func outcome(at hour: Double) -> SessionOutcome {
-        let stage = Int(code.dropLast())! - 1
-        let slot = (1...3).first { Position(stage: stage, slot: $0).goldenCode == code }!
-        let schedule = own ?? ProgressionPlan.session(stage: stage, slot: slot).schedule
+    func record(at hour: Double) -> SessionRecord {
+        let place = Position(code: code)
+        return .run(at: GoldenScenario.date(hour), place, runs: runs, own: own, extraWalk: walk ?? 0, paused: paused ?? false)
+    }
+
+    var checkIn: CheckIn {
+        var check = CheckIn(feeling: feel ?? .okay, comfortable: comfy ?? true, complaint: c ?? 1)
+        check.testPassed = passed
+        check.reasons = reason.map { ["runExtended": $0, "walkExtended": $0, "extraRounds": $0] }
+        return check
+    }
+}
+
+extension SessionRecord {
+    /// A run of the session at `place` (or of the runner's own schedule), with `runs` as the seconds of each run.
+    static func run(at date: Date, _ place: Position, runs: [Int]? = nil, own: Schedule? = nil, extraWalk: Int = 0,
+                    paused: Bool = false) -> SessionRecord {
+        let schedule = own ?? place.session.schedule
+        let runs = runs ?? schedule.runTargets
         var segments = [SegmentRecord(kind: .warmUp, round: 0, target: 300, actual: 300)]
         for (i, seconds) in runs.enumerated() {
             let round = i + 1
             segments.append(.init(kind: .run, round: round, target: schedule.runTarget(round: round) ?? schedule.extraRun, actual: seconds))
             if round < runs.count {
                 let target = schedule.walkTarget(round: round) ?? schedule.extraWalk
-                segments.append(.init(kind: .walk, round: round, target: target, actual: target + (walk ?? 0)))
+                segments.append(.init(kind: .walk, round: round, target: target, actual: target + extraWalk))
             }
         }
         segments.append(.init(kind: .coolDown, round: 0, target: 300, actual: 300))
-        let record = SessionRecord(startedAt: GoldenScenario.date(hour), schedule: schedule, stageIndex: own == nil ? stage : nil,
-                                   sessionInStage: own == nil ? slot : nil, segments: segments, distanceMeters: 3000,
-                                   averageHeartRate: nil, pausedInRun: paused ?? false)
-        guard checked ?? true else { return SessionOutcome(record, checkIn: nil) }
-        var check = CheckIn(feeling: feel ?? .okay, comfortable: comfy ?? true, complaint: c ?? 1)
-        check.testPassed = passed
-        check.reasons = reason.map { ["runExtended": $0, "walkExtended": $0, "extraRounds": $0] }
-        return SessionOutcome(record, checkIn: check)
+        return SessionRecord(startedAt: date, schedule: schedule, stageIndex: own == nil ? place.stage : nil,
+                             sessionInStage: own == nil ? place.slot : nil, segments: segments, distanceMeters: 3000,
+                             averageHeartRate: nil, pausedInRun: paused)
     }
 }
 
 extension Position {
+    /// "4X" = week 4 Stretch (S Settle, E Easy, T test, G goal run).
+    init(code: String) {
+        let stage = Int(code.dropLast())! - 1
+        self = (1...3).map { Position(stage: stage, slot: $0) }.first { $0.goldenCode == code }!
+    }
+
     var goldenCode: String {
         let letter = switch ProgressionPlan.session(stage: stage, slot: slot).role {
         case .settle: "S"
@@ -156,10 +184,12 @@ extension Position {
 }
 
 extension Suggestion {
+    /// "3E>4S" = optional Easy, then; "5S/4S" = the card offers 5S, Keep mine is 4S.
     var goldenCode: String {
-        var text = decision == .halfStep ? "\(stageIndex + 1)H" : Position(stage: stageIndex, slot: sessionInStage).goldenCode
-        if let next = optionalEasy?.next { text += ">" + Position(stage: next.stageIndex!, slot: next.sessionInStage!).goldenCode }
-        if let fallback { text += "/" + fallback.goldenCode }
-        return text
+        place.goldenCode + (optionalEasy.map { ">" + $0.next.goldenCode } ?? "") + (fallback.map { "/" + $0.goldenCode } ?? "")
     }
+}
+
+extension ActivePlan {
+    var goldenCode: String { stageIndex.map { Position(stage: $0, slot: sessionInStage!).goldenCode } ?? "own" }
 }

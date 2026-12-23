@@ -7,7 +7,7 @@ Catalogue of the lasting changes a runner may want to make to their plan, as bui
 - The runner asks in their own words. The model only translates the request into one of the building blocks below, with its parameters. It never writes sessions.
 - Nothing applies without a tap: a card "Use from now on / Just this time", then Steady confirms. The Plan tab lists the active rules with Remove.
 - Code applies the blocks after the progression rules pick the session. `position(of:)` judges the session before the change, so a rule never moves the runner's place on the plan. CI4 checks the result; a combination that fails CI4 falls back to the plan's own session.
-- Rules sync like the ST4 settings, so the watch applies them on its own.
+- The phone applies them; the watch has no rules and gets the resulting session (Phase RF).
 - A request no block covers: Steady says it can't change that yet and saves a "preference" note. Those notes show which block to add next.
 
 Every rule has:

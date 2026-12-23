@@ -2,18 +2,8 @@ import Foundation
 import Testing
 @testable import RunSteadyKit
 
-private let day: TimeInterval = 86_400
-private let hour: TimeInterval = 3600
 /// A Monday, 07:00 UTC.
 private let monday = Date(timeIntervalSince1970: 1_799_996_400)
-
-private func run(_ at: Date, stage: Int, slot: Int, checkIn: CheckIn? = CheckIn(feeling: .okay, comfortable: true, knee: .none),
-                 completed: Bool = true, ranWhole: Bool? = nil) -> SessionOutcome {
-    SessionOutcome(date: at, stageIndex: stage, sessionInStage: slot, completedPlannedRounds: completed, checkIn: checkIn,
-                   schedule: ProgressionPlan.session(stage: stage, slot: slot).schedule, ranWhole: ranWhole)
-}
-
-private func complaint(_ score: Int) -> CheckIn { CheckIn(feeling: .okay, comfortable: true, complaint: score) }
 
 /// T1: the table, and what must hold for it.
 @Suite struct TenWeekPlanTests {
@@ -69,142 +59,10 @@ private func complaint(_ score: Int) -> CheckIn { CheckIn(feeling: .okay, comfor
         #expect(ActivePlan(Suggestion(stageIndex: 2, sessionInStage: 2, decision: .proceed, reason: "")).title == "Week 3 · Stretch")
         #expect(ActivePlan(Suggestion(stageIndex: 9, sessionInStage: 3, decision: .proceed, reason: "")).role == .goal)
     }
-
-    /// T7: halfway to next week's step, rounded down to 30 s; never one of the week's own sessions.
-    @Test func halfSteps() {
-        for stage in 0..<ProgressionPlan.lastStage {
-            guard let half = ProgressionPlan.halfStep(after: stage) else { Issue.record("week \(stage + 1)"); continue }
-            let from = ProgressionPlan.weeks[stage].step.schedule.longestRun
-            let to = ProgressionPlan.weeks[stage + 1].step.schedule.longestRun
-            #expect(half.longestRun >= from && half.longestRun <= to, "week \(stage + 1)")
-            #expect(half.longestRun % 30 == 0)
-            #expect(!ProgressionPlan.weeks[stage].sessions.contains { $0.schedule.blocks == half.blocks })
-            #expect(ProgressionPlan.role(of: half, stage: stage, slot: ProgressionPlan.weeks[stage].easySlot) == .halfStep)
-        }
-        #expect(ProgressionPlan.halfStep(after: ProgressionPlan.lastStage) == nil)
-    }
-}
-
-/// T3: the Easy after a Stretch is optional within 3 days (start to start, 4 h grace).
-@Suite struct OptionalEasyTests {
-    private let history = [run(monday.addingTimeInterval(-2 * day), stage: 2, slot: 1), run(monday, stage: 2, slot: 2)]
-
-    @Test func mondayToThursdayIsTheEasy() {
-        let s = ProgressionRules.suggestion(history: history, now: monday.addingTimeInterval(3 * day + 3 * hour + 59 * 60))
-        #expect(s.stageIndex == 2)
-        #expect(s.sessionInStage == 3)
-        #expect(s.optionalEasy?.until == monday.addingTimeInterval(76 * hour))
-        #expect(s.optionalEasy?.afterward == "on to week 4")
-    }
-
-    @Test func thursdayAfterElevenIsNextWeek() {
-        let s = ProgressionRules.suggestion(history: history, now: monday.addingTimeInterval(3 * day + 4 * hour + 60))
-        #expect(s.stageIndex == 3)
-        #expect(s.sessionInStage == 1)
-        #expect(s.decision == .easySkipped)
-        #expect(s.optionalEasy == nil)
-    }
-
-    @Test func restedFromFortyFourHours() {
-        // 07:00 → two days later 03:30.
-        #expect(RestRule.isRested(previous: monday, next: monday.addingTimeInterval(2 * day - 3.5 * hour)))
-        #expect(!RestRule.isRested(previous: monday, next: monday.addingTimeInterval(2 * day - 4.5 * hour)))
-    }
-
-    @Test func aSkippedEasyIsNoMissedSession() {
-        // The watch ran next week's Settle without the Easy: no step-back, on to the Stretch.
-        let h = history + [run(monday.addingTimeInterval(2 * day), stage: 3, slot: 1)]
-        let s = ProgressionRules.suggestion(history: h, now: monday.addingTimeInterval(3 * day))
-        #expect(s.stageIndex == 3)
-        #expect(s.sessionInStage == 2)
-        #expect(s.decision == .proceed)
-    }
-
-    @Test func afterAHardStretchTheWindowLeadsToTheStretchAgain() {
-        let h = [history[0], run(monday, stage: 2, slot: 2, checkIn: CheckIn(feeling: .tough, comfortable: true, knee: .none))]
-        let s = ProgressionRules.suggestion(history: h, now: monday.addingTimeInterval(day))
-        #expect(s.optionalEasy?.afterward == "the Stretch again")
-        let later = ProgressionRules.suggestion(history: h, now: monday.addingTimeInterval(4 * day))
-        #expect(later.stageIndex == 2)
-        #expect(later.sessionInStage == 2)
-        #expect(later.decision == .easySkipped)
-    }
-
-    @Test func weekTenGoesOnToTheGoalRun() {
-        let h = [run(monday, stage: 9, slot: 1)]
-        let s = ProgressionRules.suggestion(history: h, now: monday.addingTimeInterval(day))
-        #expect(s.sessionInStage == 2)
-        #expect(s.optionalEasy?.afterward == "on to the goal run")
-        #expect(s.optionalEasy?.next.role == .goal)
-    }
-
-    @Test func theWatchDropsTheWindowLikeThePhone() {
-        let noGap = ProgressionRules.suggestion(history: history, now: monday.addingTimeInterval(day))
-        for hours in [70.0, 75.9, 76.1, 100, 150, 300] {
-            let now = monday.addingTimeInterval(hours * hour)
-            let phone = ActivePlan(ProgressionRules.suggestion(history: history, now: now))
-            let watch = GapRule.adjust(ActivePlan(noGap), decision: noGap.decision, optionalEasy: noGap.optionalEasy,
-                                       since: monday, now: now)?.plan ?? ActivePlan(noGap)
-            #expect(watch == phone, "\(hours) h")
-        }
-    }
 }
 
 /// T6: complaints 1–10 ("None" = 1).
 @Suite struct ComplaintTests {
-    @Test func theTable() {
-        // Settle of week 4.
-        #expect(ProgressionPlan.afterComplaint(3, role: .settle, stage: 3) == nil)
-        #expect(ProgressionPlan.afterComplaint(4, role: .settle, stage: 3) == Position(stage: 2, slot: 3))
-        #expect(ProgressionPlan.afterComplaint(5, role: .settle, stage: 3) == Position(stage: 1, slot: 3))
-        #expect(ProgressionPlan.afterComplaint(6, role: .settle, stage: 3) == Position(stage: 1, slot: 3))
-        // Stretch (and test, Easy) of week 4.
-        #expect(ProgressionPlan.afterComplaint(4, role: .stretch, stage: 3) == Position(stage: 3, slot: 3))
-        #expect(ProgressionPlan.afterComplaint(5, role: .stretch, stage: 3) == Position(stage: 2, slot: 3))
-        #expect(ProgressionPlan.afterComplaint(6, role: .test, stage: 5) == Position(stage: 4, slot: 3))
-        // 7+: week 1.
-        for score in 7...10 {
-            #expect(ProgressionPlan.afterComplaint(score, role: .easy, stage: 8) == Position(stage: 0, slot: 1))
-        }
-        // Clamped at week 1.
-        #expect(ProgressionPlan.afterComplaint(6, role: .settle, stage: 0) == Position(stage: 0, slot: 3))
-        // Week 10's Easy is its second session.
-        #expect(ProgressionPlan.afterComplaint(4, role: .goal, stage: 9) == Position(stage: 9, slot: 2))
-    }
-
-    @Test func theRecoveryEasyLeadsToTheSettleOfTheWeekAfter() {
-        let h = [run(monday, stage: 3, slot: 1), run(monday.addingTimeInterval(2 * day), stage: 3, slot: 2, checkIn: complaint(5))]
-        let s = ProgressionRules.suggestion(history: h, now: monday.addingTimeInterval(3 * day))
-        #expect(s.stageIndex == 2)
-        #expect(s.sessionInStage == 3)
-        #expect(s.decision == .stepBack)
-        // Not optional: no window, it stays after 3 days too.
-        #expect(s.optionalEasy == nil)
-        let later = ProgressionRules.suggestion(history: h, now: monday.addingTimeInterval(5 * day))
-        #expect(later.sessionInStage == 3)
-        let after = ProgressionRules.suggestion(history: h + [run(monday.addingTimeInterval(4 * day), stage: 2, slot: 3)],
-                                                now: monday.addingTimeInterval(5 * day))
-        #expect(after.stageIndex == 3)
-        #expect(after.sessionInStage == 1)
-    }
-
-    @Test func sevenOrMoreIsBackToWeekOne() {
-        let h = [run(monday, stage: 6, slot: 1, checkIn: complaint(8))]
-        let s = ProgressionRules.suggestion(history: h, now: monday.addingTimeInterval(day))
-        #expect(s.stageIndex == 0)
-        #expect(s.sessionInStage == 1)
-        #expect(s.decision == .stepBack)
-    }
-
-    @Test func threeOnAnEasyMakesTheNextEasyCompulsory() {
-        let h = [run(monday, stage: 2, slot: 1), run(monday.addingTimeInterval(2 * day), stage: 2, slot: 2),
-                 run(monday.addingTimeInterval(3 * day), stage: 2, slot: 3, checkIn: complaint(3))]
-        let s = ProgressionRules.suggestion(history: h, now: monday.addingTimeInterval(4 * day))
-        #expect(s.sessionInStage == 3)
-        #expect(s.decision == .repeatSession)
-        #expect(s.optionalEasy == nil)
-    }
-
     @Test func oldKneeValuesMapBothWays() {
         #expect(PainLevel(complaint: 1) == PainLevel.none)
         #expect(PainLevel(complaint: 2) == PainLevel.none)
@@ -214,7 +72,7 @@ private func complaint(_ score: Int) -> CheckIn { CheckIn(feeling: .okay, comfor
         #expect(CheckIn(feeling: .okay, comfortable: true, knee: .mild).complaintScore == 3)
         #expect(CheckIn(feeling: .okay, comfortable: true, knee: .painful).complaintScore >= 4)
         #expect(CheckIn(feeling: .okay, comfortable: true, knee: .none).complaintScore == 1)
-        let check = complaint(6)
+        let check = CheckIn(feeling: .okay, comfortable: true, complaint: 6)
         #expect(check.knee == .painful)
         #expect(check.complaintScore == 6)
     }
@@ -222,42 +80,6 @@ private func complaint(_ score: Int) -> CheckIn { CheckIn(feeling: .okay, comfor
 
 /// T13: the week-6 test and the goal run.
 @Suite struct TestCheckInTests {
-    private let settle = run(monday, stage: 5, slot: 1)
-
-    private func test(_ passed: Bool?, ranWhole: Bool? = nil) -> SessionOutcome {
-        var check = CheckIn(feeling: .okay, comfortable: true, knee: .none)
-        check.testPassed = passed
-        return run(monday.addingTimeInterval(2 * day), stage: 5, slot: 2, checkIn: check, ranWhole: ranWhole)
-    }
-
-    @Test func passedLeadsToTheEasyThenWeekSeven() {
-        let s = ProgressionRules.suggestion(history: [settle, test(true)], now: monday.addingTimeInterval(3 * day))
-        #expect(s.sessionInStage == 3)
-        #expect(s.optionalEasy?.next.stageIndex == 6)
-        let after = ProgressionRules.suggestion(history: [settle, test(true), run(monday.addingTimeInterval(4 * day), stage: 5, slot: 3)],
-                                                now: monday.addingTimeInterval(5 * day))
-        #expect(after.stageIndex == 6)
-        #expect(after.sessionInStage == 1)
-    }
-
-    @Test func notYetLeadsToTheEasyThenTheTestAgain() {
-        let s = ProgressionRules.suggestion(history: [settle, test(false)], now: monday.addingTimeInterval(3 * day))
-        #expect(s.sessionInStage == 3)
-        #expect(s.decision == .repeatSession)
-        let after = ProgressionRules.suggestion(history: [settle, test(false), run(monday.addingTimeInterval(4 * day), stage: 5, slot: 3)],
-                                                now: monday.addingTimeInterval(5 * day))
-        #expect(after.stageIndex == 5)
-        #expect(after.sessionInStage == 2)
-        #expect(after.role == .test)
-    }
-
-    @Test func withoutAnAnswerTheWatchDecides() {
-        let paused = ProgressionRules.suggestion(history: [settle, test(nil, ranWhole: false)], now: monday.addingTimeInterval(3 * day))
-        #expect(paused.decision == .repeatSession)
-        let whole = ProgressionRules.suggestion(history: [settle, test(nil, ranWhole: true)], now: monday.addingTimeInterval(3 * day))
-        #expect(whole.decision == .proceed)
-    }
-
     private func record(paused: Bool = false, meters: Double? = 1920) -> SessionRecord {
         SessionRecord(startedAt: monday, schedule: ProgressionPlan.session(stage: 5, slot: 2).schedule, stageIndex: 5, sessionInStage: 2,
                       segments: [SegmentRecord(kind: .warmUp, round: 0, target: 300, actual: 300),
@@ -280,7 +102,10 @@ private func complaint(_ score: Int) -> CheckIn { CheckIn(feeling: .okay, comfor
         #expect(TestResult(record(meters: nil), checkIn: nil)?.meters == 1800)
         var no = CheckIn(feeling: .okay, comfortable: true, knee: .none)
         no.testPassed = false
-        #expect(TestResult(record(), checkIn: no)?.passed == false)
+        // 90 % without a pause is enough for the test, also when the runner says "not quite"; a pause needs their yes.
+        #expect(TestResult(record(), checkIn: no)?.passed == true)
+        #expect(TestResult(record(paused: true), checkIn: no)?.passed == false)
+        #expect(TestResult(record(paused: true), checkIn: nil)?.passed == false)
         // Not a test.
         let settle = SessionRecord(startedAt: monday, schedule: ProgressionPlan.session(stage: 5, slot: 1).schedule, stageIndex: 5,
                                    sessionInStage: 1, segments: [], distanceMeters: 0, averageHeartRate: nil)
@@ -359,6 +184,16 @@ private func complaint(_ score: Int) -> CheckIn { CheckIn(feeling: .okay, comfor
         let kept = try JSONDecoder().decode(ActivePlan.self, from: JSONSerialization.data(withJSONObject: json))
         #expect(kept.schedule == manual.schedule)
         #expect(kept.stageIndex == nil)
+    }
+
+    /// RF1: what was stored with a decision the rules no longer make.
+    @Test(arguments: ["stepBackStructural", "advanceEarly", "advanceFromManual", "halfStep", "taste"])
+    func retiredDecisionsStillDecode(_ name: String) throws {
+        let json = #"{"stageIndex":2,"sessionInStage":3,"decision":"\#(name)","reason":"Then"}"#
+        let suggestion = try JSONDecoder().decode(Suggestion.self, from: Data(json.utf8.dropLast() + #","fallback":[]}"#.utf8))
+        #expect(suggestion.decision.rawValue == name && !suggestion.decision.title.isEmpty)
+        #expect(suggestion.schedule == ProgressionPlan.session(stage: 2, slot: 3).schedule)
+        #expect(try JSONDecoder().decode(SessionRole.self, from: Data(#""halfStep""#.utf8)) == .halfStep)
     }
 
     @Test func oldCheckInsAndTheRetiredTasteDecode() throws {

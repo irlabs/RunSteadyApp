@@ -60,17 +60,15 @@ struct CheckInView: View {
 
     /// H4 / H9: the next session, pinned at the bottom until it is chosen or confirmed.
     private var choice: NextChoice? {
-        guard wrapUpDone, session.openChoice != nil else { return nil }
-        return nextChoice(for: currentSuggestion())
+        // Reading the plan makes this view follow it.
+        guard wrapUpDone, session.openChoice != nil, plans.first?.updatedAt != nil else { return nil }
+        return currentChoice()
     }
 
-    /// J3: what the card offers, and so what Steady names. On the queried plan, so this view follows it.
-    /// A dismissal here was made in this check-in ("Keep it easier"): `finish` clears older ones, so every
-    /// check-in proposes the rules' session again.
-    private func nextChoice(for suggestion: Suggestion) -> NextChoice {
-        let plan = plans.first?.plan ?? model.storedPlan.plan
-        if plans.first?.dismissedSuggestion == suggestion.key { return .confirm(plan) }
-        return NextChoice.after(suggestion, plan: plan, hasOpenInjury: hasOpenInjury)
+    /// J3: what the card offers, and so what Steady names. `finish` clears an older dismissal, so every check-in
+    /// proposes the rules' session again.
+    private func currentChoice() -> NextChoice {
+        model.proposal(for: session).map(model.card) ?? .confirm(model.storedPlan.plan)
     }
 
     var body: some View {
@@ -171,11 +169,8 @@ struct CheckInView: View {
         var intro = "Welcome back! \(rounds), \(Format.km(meters: record.distanceMeters)) km in \(Format.clock(record.duration))."
         if record.extraRounds > 0 { intro += " That's \(record.extraRounds) more than planned." }
         say(intro)
-        if let role = record.role, role.isTest {
-            // T13: the watch saw whether the run block went without a pause, skip or early end.
-            let minutes = record.schedule.longestRun / 60
-            say("That was the \(role == .goal ? "goal run" : "week 6 test"). Did you run the whole \(minutes) minutes? "
-                + (record.ranWhole ? "Your watch saw no pause or skip." : "Your watch saw a pause, a skip or an early end."))
+        if record.role?.isTest == true {
+            say(CheckInQuestions.test(record))
             step = .whole
         } else {
             say("How hard did it feel? 1 is very easy, 10 is all out.")
@@ -239,7 +234,7 @@ struct CheckInView: View {
     private func choose(whole value: Bool?, typed: Bool = false) {
         testPassed = value
         CheckInReminder.markStarted(sessionID: session.id)
-        if !typed, let value { answer(value ? "Yes, all of it" : "Not quite") }
+        if !typed, let value { answer(value ? "Yes, non-stop" : "Not quite") }
         say("How did the end feel? Could you still talk?")
         step = .talk
     }
@@ -330,25 +325,29 @@ struct CheckInView: View {
         checkIn.talk = talk
         let typed = typedAnswers
         if !typed.isEmpty { checkIn.note = typed.map(\.text).joined(separator: " ") }
+        // A run before this one still waiting for its choice: this check-in is the answer.
+        model.settleUnanswered(before: session.startedAt)
+        let late = model.isLate(session)
         session.checkIn = checkIn
+        Store.noteComplaint(complaint, sessionID: session.id, late: late, in: context)
         // H13 / J3: a "Keep mine" holds for the check-in it was given in. A new run proposes again, also
-        // over a schedule of the runner's own, else a declined step-up has the same key forever.
+        // over a schedule of the runner's own.
         let stored = model.storedPlan
-        stored.dismissedSuggestion = nil
+        if !late { stored.dismissedSuggestion = nil }
+        // H9: every check-in ends with a choice or an OK; until then Today keeps its card.
+        session.openChoice = "open"
         let suggestion = currentSuggestion()
+        session.openChoice = suggestion.key
         Diag.log("CheckIn", "\(record.shortID) (\(record.stageIndex == nil ? "own schedule" : record.title)): "
             + "effort \(effort.map(String.init) ?? "-"), \(feeling), comfortable \(comfortable), complaints \(complaint), "
-            + (record.role?.isTest == true ? "whole \(testPassed.map(String.init) ?? "-") (watch \(record.ranWhole)), "
+            + (record.role?.isTest == true ? "passed \(testPassed.map(String.init) ?? "-") (watch \(record.testDoneOnWatch)), "
                 + "talk \(talk?.rawValue ?? "-"), " : "")
-            + "completed \(record.completedPlannedRounds)"
-            + " → rules say \(suggestion.logLabel): \(suggestion.reason) Plan \(stored.plan.title)")
+            + "ran \(record.runs.reduce(0, +)) of \(record.schedule.totalRunSeconds) s"
+            + " → rules say\(late ? " (late check-in)" : "") \(suggestion.logLabel): \(suggestion.reason) Plan \(stored.plan.title)")
         // G11 / H10: from here on the conversation is kept, and closing keeps everything.
         session.chat = messages
         session.wrapUpPending = true
-        // H9: every check-in ends with a choice or an OK; until then Today keeps its card.
-        session.openChoice = suggestion.key
         try? context.save()
-        Store.noteComplaint(complaint, sessionID: session.id, in: context)
         if let effort { EffortWriter.shared.save(score: effort, for: record) }
         step = .wrapUp
         model.wrapUp(session.id, running: true)
@@ -362,7 +361,7 @@ struct CheckInView: View {
     private func extractNotes(from text: String, previous: String?) async {
         let open = Store.openNotes(in: context).map(brief)
         guard let extraction = await model.coach.extractNotes(from: text, previous: previous, openNotes: open) else { return }
-        Store.apply(extraction, sessionID: session.id, in: context)
+        Store.apply(extraction, sessionID: session.id, late: model.isLate(session), in: context)
     }
 
     /// The rule layer decides; the coach explains. Runs on after the sheet is closed (H10): what it
@@ -375,10 +374,10 @@ struct CheckInView: View {
         switch keepEasier {
         case true?:
             Diag.log("CheckIn", "\(record.shortID): keep it easier, stays on \(model.storedPlan.plan.title)")
-            model.keepCurrent(insteadOf: suggestion, staying: true)
+            model.keepEasier(true, suggestion)
         case false?:
             Diag.log("CheckIn", "\(record.shortID): one-off, back to \(suggestion.logLabel)")
-            model.apply(ActivePlan(suggestion))
+            model.keepEasier(false, suggestion)
         case nil: break
         }
         let wrapContext = makeContext(record: record, checkIn: checkIn, suggestion: suggestion, isWrapUp: true)
@@ -387,8 +386,6 @@ struct CheckInView: View {
             + (wrapContext.sore ? ", sore" : ""))
         let reply = await model.coach.reply(context: wrapContext, transcript: transcript)
         say(reply)
-        // Same intervals on the plan: applied without asking; the pinned card then just says OK (H9).
-        if keepEasier == nil { model.followSilently(suggestion, source: "wrap-up") }
         session.wrapUpPending = nil
         try? context.save()
         var chat = wrapContext
@@ -402,8 +399,8 @@ struct CheckInView: View {
                              isWrapUp: Bool) -> CoachContext {
         let notes = Store.openNotes(in: context)
         var result = CoachContext(
-            record: record, checkIn: checkIn, suggestion: suggestion, card: nextChoice(for: suggestion),
-            plan: plans.first?.plan ?? model.storedPlan.plan, hasOpenInjury: hasOpenInjury,
+            record: record, checkIn: checkIn, suggestion: suggestion, card: currentChoice(),
+            plan: model.storedPlan.plan, hasOpenInjury: hasOpenInjury,
             // J4: tapped soreness, or an injury note opened or mentioned since the answers (typed).
             sore: checkIn.complaintScore > Complaint.goOn || notes.contains { $0.kind == .injury && $0.lastMentionedAt >= checkIn.date },
             recovery: RecoveryFacts(record, earlier: others.compactMap(\.record)),
@@ -418,7 +415,7 @@ struct CheckInView: View {
 
     /// H9: nothing to choose; OK locks the next session in, closes the check-in and goes back to Today.
     private func confirmNext() {
-        if let choice { model.confirm(choice, suggestion: currentSuggestion()) }
+        if case .confirm(let plan) = choice { model.choose(.ok(plan), for: session) }
         dismiss()
     }
 
@@ -450,8 +447,8 @@ struct CheckInView: View {
         }
     }
 
-    /// A newly noted injury can withdraw an early step-up or hold a step-up that's on the table; the
-    /// pinned card follows, and so does what Steady knows (J3).
+    /// A newly noted injury holds a step-up that's on the table; the pinned card follows, and so does what Steady
+    /// knows (J3). A session already chosen stays: one step per check-in.
     private func refreshSuggestion() {
         guard var coachContext, keepEasier == nil else { return }
         if let record = session.record, let checkIn = session.checkIn {
@@ -460,12 +457,10 @@ struct CheckInView: View {
             self.coachContext = coachContext
         }
         let updated = currentSuggestion()
-        guard updated.key != coachContext.suggestion.key else { return }
+        guard session.openChoice != nil, updated.key != coachContext.suggestion.key else { return }
         coachContext.suggestion = updated
-        coachContext.card = nextChoice(for: updated)
+        coachContext.card = currentChoice()
         self.coachContext = coachContext
-        guard session.openChoice != nil else { return }
-        model.followSilently(updated, source: "new note")
     }
 
     private func coachReply(_ coachContext: CoachContext) async {
@@ -479,19 +474,18 @@ struct CheckInView: View {
 
     /// All sessions except this one.
     private var others: [StoredSession] { sessions.filter { $0.id != session.id } }
-    private var declinedAt: Date? { plans.first?.structuralDeclinedAt }
 
-    /// A manual run is compared with what the plan would have run, to spot an easier one.
+    /// A manual run is compared with what the plan had for it, to spot an easier one.
     private func plannedSchedule(for record: SessionRecord) -> Schedule? {
-        record.stageIndex == nil ? others.suggestion(structuralDeclinedAt: declinedAt).schedule : nil
+        record.stageIndex == nil ? session.before?.suggestion.schedule : nil
     }
 
+    /// What this check-in leads to; once that's chosen, what's next.
     private func currentSuggestion() -> Suggestion {
-        sessions.suggestion(structuralDeclinedAt: declinedAt, hasOpenInjury: hasOpenInjury)
+        model.proposal(for: session)?.suggestion(at: .now) ?? model.state.next(at: .now)
     }
 
-    /// An open injury note only ever makes the plan more careful (J3).
-    private var hasOpenInjury: Bool { Store.openNotes(in: context).contains { $0.kind == .injury } }
+    private var hasOpenInjury: Bool { model.hasOpenInjury }
 
     private func brief(_ note: CoachNote) -> NoteBrief {
         let days = Calendar.current.dateComponents([.day], from: note.createdAt, to: .now).day ?? 0
@@ -523,7 +517,7 @@ struct CheckInView: View {
             switch choice {
             case .decide(let suggestion):
                 // Either choice settles the next session, closes the check-in and goes back to Today.
-                SuggestionCard(suggestion: suggestion, style: .pinned) { dismiss() }
+                SuggestionCard(suggestion: suggestion, style: .pinned, session: session) { dismiss() }
             case .confirm(let plan):
                 NextSessionConfirmCard(plan: plan, onOK: confirmNext)
             }
@@ -545,12 +539,12 @@ struct CheckInView: View {
             }
             typedAnswerRow
         case .whole:
-            let watchSaysWhole = session.record?.ranWhole ?? true
+            let watchSaysDone = session.record?.testDoneOnWatch ?? true
             HStack(spacing: 8) {
-                Button("Yes, all of it") { choose(whole: true) }
-                    .buttonStyle(ReplyStyle(color: watchSaysWhole ? .brand : .secondary)).accessibilityIdentifier("whole-yes")
+                Button("Yes, non-stop") { choose(whole: true) }
+                    .buttonStyle(ReplyStyle(color: watchSaysDone ? .brand : .secondary)).accessibilityIdentifier("whole-yes")
                 Button("Not quite") { choose(whole: false) }
-                    .buttonStyle(ReplyStyle(color: watchSaysWhole ? .secondary : .warmColor)).accessibilityIdentifier("whole-no")
+                    .buttonStyle(ReplyStyle(color: watchSaysDone ? .secondary : .warmColor)).accessibilityIdentifier("whole-no")
             }
             typedAnswerRow
         case .talk:

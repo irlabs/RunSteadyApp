@@ -45,7 +45,7 @@ import Testing
             == "Any complaints? Pain, stiffness, tiredness: anything that holds you back.")
         #expect(CheckInQuestions.complaints(openInjury: "Tendons sore.")
             == "Any complaints? Last time: Tendons sore. How is that now?")
-        #expect(CheckInQuestions.complaints(openInjury: CoachNotes.injuryText(complaint: 3))
-            == "Any complaints? Last time: 3 out of 10. How is that now?")
+        #expect(CheckInQuestions.complaints(openInjury: CoachNotes.injuryText(complaint: 4))
+            == "Any complaints? Last time: 4 out of 10. How is that now?")
     }
 }

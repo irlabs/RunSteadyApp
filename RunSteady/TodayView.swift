@@ -6,25 +6,21 @@ struct TodayView: View {
     @EnvironmentObject private var model: AppModel
     @Query(sort: \StoredSession.startedAt, order: .reverse) private var sessions: [StoredSession]
     @Query private var plans: [StoredPlan]
-    @Query(filter: #Predicate<CoachNote> { $0.isOpen }) private var openNotes: [CoachNote]
+    @Environment(\.scenePhase) private var scenePhase
     @State private var editing = false
     @State private var checkInSession: StoredSession?
     @State private var showDiagnostics = false
+    /// When this screen last looked: days off count from the last run.
+    @State private var now = Date.now
 
-    private var plan: ActivePlan { plans.first?.plan ?? .initial }
-    private var declinedAt: Date? { plans.first?.structuralDeclinedAt }
-    /// An open injury note only ever makes the plan more careful (no early step-up).
-    private var hasOpenInjury: Bool { openNotes.contains { $0.kind == .injury } }
-    private var suggestion: Suggestion {
-        sessions.suggestion(structuralDeclinedAt: declinedAt, hasOpenInjury: hasOpenInjury)
-    }
+    /// Everything on this screen follows from it. `plans` keeps the view up to date.
+    private var state: PlanState { plans.first?.state ?? PlanState() }
+    private var plan: ActivePlan { state.active(at: now) }
+    /// The plan's next session, also while the runner keeps something else.
+    private var suggestion: Suggestion { state.next(at: now) }
 
     /// T3: the next session is the optional Easy (with its window and what a skip runs instead).
-    private var optionalEasy: OptionalEasy? {
-        let normal = suggestion.whenIgnored
-        guard pending == nil, let easy = normal.optionalEasy, ActivePlan(normal) == plan else { return nil }
-        return easy
-    }
+    private var optionalEasy: OptionalEasy? { state.kept == nil ? suggestion.optionalEasy : nil }
 
     /// T13: the week-6 test's benchmark, and the goal run compared with it.
     private var benchmarks: (test: TestResult?, goal: TestResult?) {
@@ -32,43 +28,31 @@ struct TodayView: View {
         return (TestResult.latestPassed(.test, in: runs), TestResult.latestPassed(.goal, in: runs))
     }
 
-    /// Where the user stands. A run that still awaits its check-in does not count yet.
-    private var position: Suggestion {
-        (pending == nil
-            ? suggestion
-            : Array(sessions.dropFirst()).suggestion(structuralDeclinedAt: declinedAt, hasOpenInjury: hasOpenInjury))
-            .position
-    }
-
-    /// The latest run, if it still needs its check-in.
+    /// The latest run, if it still needs its check-in. However old: without one the plan doesn't move.
     private var pending: StoredSession? {
-        guard let latest = sessions.first, latest.checkIn == nil,
-              latest.startedAt > Date().addingTimeInterval(-3 * 86_400) else { return nil }
-        return latest
+        guard let id = state.waiting.last?.id else { return nil }
+        return sessions.first { $0.id == id && $0.checkIn == nil }
     }
 
-    /// A suggestion worth showing: differs from the active plan, was not dismissed, and doesn't leave an
-    /// easier schedule of the runner's own in place while something is sore (J3).
+    /// The plan's session, above a schedule of the runner's own: not when they passed it over before, or when their
+    /// own is easier while something is sore (J3).
     private var offer: Suggestion? {
         let s = suggestion
-        guard pending == nil, ActivePlan(s) != plan, plans.first?.dismissedSuggestion != s.key,
-              !s.keepsOwn(plan, hasOpenInjury: hasOpenInjury) else { return nil }
+        guard plan.isManual, pending == nil, awaitingChoice == nil, plans.first?.dismissedSuggestion != s.key,
+              !s.keepsOwn(plan, hasOpenInjury: model.hasOpenInjury) else { return nil }
         return s
     }
 
-    /// G11 / H9 / H10: the latest run's check-in was closed before its next session was chosen or
-    /// confirmed. Its card stays, and reopens the conversation at its end with the choice (instead of a
-    /// separate suggestion card), also when there is nothing to choose but an OK.
+    /// G11 / H9 / H10: a check-in was closed before its next session was chosen or confirmed. Its card stays, and
+    /// reopens the conversation at its end with the choice, also when there is nothing to choose but an OK.
     private var awaitingChoice: StoredSession? {
-        guard let latest = sessions.first, latest.checkIn != nil, latest.openChoice != nil,
-              latest.startedAt > Date().addingTimeInterval(-3 * 86_400) else { return nil }
-        return latest
+        pending == nil ? sessions.first { $0.openChoice != nil } : nil
     }
 
     /// G9: what the watch reported back about the next session. H11: after a minute without a
     /// report it says the watch gets it when opened (`now` comes from the line's timeline).
     private func watchPlanStatus(now: Date = .now) -> WatchPlanStatus {
-        .evaluate(plan: plan, decidedAt: plans.first?.updatedAt ?? .distantPast,
+        .evaluate(plan: state.forWatch.plan, decidedAt: plans.first?.updatedAt ?? .distantPast,
                   watch: model.watchPlan, sentAt: model.planSentAt, now: now)
     }
 
@@ -76,13 +60,12 @@ struct TodayView: View {
         ScrollView {
             VStack(spacing: 16) {
                 header
-                HeroCard(suggestion: position)
+                HeroCard(suggestion: suggestion)
+                if let back = state.afterBreak(at: now) { welcomeBackCard(back) }
                 if let pending { checkInCard(pending) }
                 if let session = awaitingChoice { choiceCard(session) }
                 // H1: above the next session, also with a schedule of their own (then quiet: F14's compact card).
-                if let offer, awaitingChoice == nil {
-                    SuggestionCard(suggestion: offer, style: plan.isManual ? .quiet : .full)
-                }
+                if let offer { SuggestionCard(suggestion: offer, style: .quiet) }
                 nextSessionCard
                 if benchmarks.test != nil || benchmarks.goal != nil { benchmarkCard }
                 weekStats
@@ -96,10 +79,11 @@ struct TodayView: View {
             .animation(.snappy, value: watchPlanStatus())
         }
         .background(Color.pageBackground)
-        .sheet(isPresented: $editing) { ScheduleEditorView(plan: plan, suggestion: suggestion) }
+        // Days off count on: look again when the app comes back.
+        .onChange(of: scenePhase) { _, phase in if phase == .active { now = .now } }
+        .sheet(isPresented: $editing) { ScheduleEditorView(plan: plan) }
         .sheet(item: $checkInSession) { CheckInView(session: $0) }
         .sheet(isPresented: $showDiagnostics) { PhoneDiagnosticsView() }
-        .task(id: suggestion.key + "\(pending == nil)") { followPlanSilently() }
         .alert("Watch app too old", isPresented: tooOldAlert) {
             Button("Try again") {
                 dismissedTooOld = tooOldWatch
@@ -124,10 +108,6 @@ struct TodayView: View {
         Binding(get: { tooOldWatch != nil && tooOldWatch != dismissedTooOld }, set: { _ in })
     }
 
-    private func followPlanSilently() {
-        if pending == nil { model.followSilently(suggestion, source: "Today") }
-    }
-
     private var header: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
@@ -144,13 +124,32 @@ struct TodayView: View {
         .padding(.top, 8)
     }
 
+    /// After 6 days or more without a run: what the plan did with them. It already applies; there's nothing to tap.
+    private func welcomeBackCard(_ back: Suggestion) -> some View {
+        let days = GapRule.days(since: state.lastRun, now: now)
+        return Card {
+            HStack(spacing: 12) {
+                Image(systemName: "hand.wave.fill").font(.title2).foregroundStyle(Color.warmColor)
+                Text(days >= GapRule.longBreakDays ? "Nice to see you back after such a long time!" : "Welcome back!")
+                    .font(.title3.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(back.reason).font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("welcomeBackCard")
+    }
+
     private func checkInCard(_ session: StoredSession) -> some View {
         Card(color: .runColor) {
             HStack(spacing: 12) {
                 Image(systemName: "bubble.left.and.bubble.right.fill").font(.title2)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("How was your run?").font(.title3.weight(.bold))
-                    Text("Three quick questions, then your next step.").font(.subheadline).opacity(0.9)
+                    Text("Check in to move on: three quick questions, then your next step.")
+                        .font(.subheadline).opacity(0.9)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .foregroundStyle(.white)
@@ -179,12 +178,17 @@ struct TodayView: View {
 
     private func choiceLine(_ session: StoredSession) -> String {
         if session.wrapUpPending == true { return "Steady is still wrapping up your check-in." }
-        if let offer {
-            if offer.decision == .halfStep { return "Steady suggests a half step. Try it or stay steady." }
-            if offer.decision == .advanceEarly { return "Steady suggests \(ActivePlan(offer).title) early. Try it or stay steady." }
-            return "Steady suggests \(ActivePlan(offer).title). Use it or keep yours."
+        switch model.proposal(for: session).map(model.card) {
+        case .decide(let offer)?:
+            let title = ActivePlan(offer).title
+            return switch offer.decision {
+            case .weekBack: "Steady offers a week back: \(title). Use it or keep yours."
+            case .skipAhead: "Steady offers to skip ahead to \(title). Use it or keep yours."
+            default: "Steady suggests \(title). Use it or keep yours."
+            }
+        case .confirm(let next)?: return "Next up: \(next.title). Confirm it to lock it in."
+        case nil: return "Next up: \(plan.title)."
         }
-        return "Next up: \(plan.title). Confirm it to lock it in."
     }
 
     private var nextSessionCard: some View {
@@ -203,6 +207,12 @@ struct TodayView: View {
             }
             Text(plan.countsAsTitle).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             ScheduleSummary(schedule: plan.schedule)
+            if pending != nil, !plan.isManual {
+                Text("Check in to move on. Until then this session stays.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("checkInToMoveOn")
+            }
             if let easy = optionalEasy { optionalEasyRow(easy) }
             HStack(spacing: 10) {
                 watchPlanLine
@@ -244,7 +254,7 @@ struct TodayView: View {
                 }
             } else if let test = benchmarks.test {
                 Text(test.line).font(.headline)
-                Text("Fifteen minutes non-stop. The goal run will compare with this.")
+                Text("Non-stop. The goal run will compare with this.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
         }
@@ -291,11 +301,6 @@ struct TodayView: View {
                 .accessibilityIdentifier("watchPlanLine")
         case .whenOpened:
             Label("Your watch gets it when you open Run Steady", systemImage: "applewatch")
-                .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("watchPlanLine")
-        case .pickedOnWatch(let held):
-            Label("After your run the watch moved on to \(held.title). Check in to confirm.", systemImage: "applewatch")
                 .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("watchPlanLine")
@@ -437,8 +442,6 @@ struct HeroCard: View {
 /// "After a run, the app suggests the next schedule, which the user can accept or ignore."
 struct SuggestionCard: View {
     enum Style {
-        /// Today, on the automatic plan: schedule, reason and "Keep mine" / "Use this".
-        case full
         /// Today, above a manual schedule (F14, H1): reason on tap, "Ignore" keeps the runner's schedule.
         case quiet
         /// Pinned at the bottom of the check-in (H4): reason on tap, the full choice of buttons.
@@ -447,11 +450,11 @@ struct SuggestionCard: View {
 
     @EnvironmentObject private var model: AppModel
     let suggestion: Suggestion
-    var style = Style.full
+    let style: Style
+    /// The check-in it ends, if any.
+    var session: StoredSession?
     var onDecided: () -> Void = {}
     @State private var showReason = false
-
-    private var collapsed: Bool { style != .full }
 
     var body: some View {
         Card {
@@ -462,47 +465,45 @@ struct SuggestionCard: View {
             }
             Text(ActivePlan(suggestion).title)
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            if collapsed {
-                Text(suggestion.schedule.summary).font(.headline)
-                SegmentTimeline(schedule: suggestion.schedule, height: 14)
-                if showReason {
-                    Text(suggestion.reason).font(.subheadline).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                        .accessibilityIdentifier("suggestionReason")
-                } else {
-                    Label("Why?", systemImage: "info.circle")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Color.brand)
-                }
-            } else {
-                ScheduleSummary(schedule: suggestion.schedule)
+            Text(suggestion.schedule.summary).font(.headline)
+            SegmentTimeline(schedule: suggestion.schedule, height: 14)
+            if showReason {
                 Text(suggestion.reason).font(.subheadline).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .accessibilityIdentifier("suggestionReason")
+            } else {
+                Label("Why?", systemImage: "info.circle")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Color.brand)
+            }
+            // An offer: what Keep mine goes on with isn't always what they ran last.
+            if let other = suggestion.alternative {
+                Text("Keep mine: \(other.title), \(other.schedule.summary)")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("suggestionAlternative")
             }
             buttons
         }
         .contentShape(Rectangle())
-        .onTapGesture { if collapsed { withAnimation(.snappy) { showReason.toggle() } } }
+        .onTapGesture { withAnimation(.snappy) { showReason.toggle() } }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(style == .quiet ? "compactSuggestion" : style == .pinned ? "pinnedSuggestion" : "suggestionCard")
+        .accessibilityIdentifier(style == .quiet ? "compactSuggestion" : "pinnedSuggestion")
     }
 
-    @ViewBuilder private var buttons: some View {
-        // An early step-up or a half step defaults to staying steady, so that button gets the emphasis.
-        let early = (suggestion.decision == .advanceEarly || suggestion.decision == .halfStep) && style != .quiet
+    private var buttons: some View {
         HStack(spacing: 10) {
-            Button(style == .quiet ? "Ignore" : early ? "Stay steady" : "Keep mine") {
-                // Ignoring under a manual schedule keeps that schedule, offer or not.
-                model.decline(suggestion)
+            Button(style == .quiet ? "Ignore" : "Keep mine") {
+                model.choose(.keep, for: session)
                 onDecided()
             }
-            .buttonStyle(early ? PillButtonStyle() : PillButtonStyle.secondary)
+            .buttonStyle(PillButtonStyle.secondary)
             .accessibilityIdentifier("keepMineButton")
-            Button(early ? "Try it" : "Use this") {
-                model.accept(suggestion)
+            Button("Use this") {
+                model.choose(.use, for: session)
                 onDecided()
             }
-            .buttonStyle(early ? PillButtonStyle.secondary : PillButtonStyle())
+            .buttonStyle(PillButtonStyle())
             .accessibilityIdentifier("useSuggestionButton")
         }
     }

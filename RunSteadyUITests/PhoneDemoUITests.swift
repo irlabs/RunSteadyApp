@@ -19,6 +19,7 @@ final class PhoneDemoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Week 2"].exists)
         XCTAssertTrue(app.staticTexts["of 10"].exists)
         XCTAssertTrue(app.staticTexts["heroRoleLine"].label.hasPrefix("Easy · "))
+        XCTAssertTrue(app.staticTexts["checkInToMoveOn"].exists) // no check-in, no move
         pause(2.5)
         app.swipeUp()
         pause(1.5)
@@ -225,13 +226,13 @@ final class PhoneDemoUITests: XCTestCase {
         pause(1.5)
     }
 
-    /// H9: a check-in whose next session has the same intervals still ends with a confirm: "OK".
+    /// H9: a run cut short: the same session comes around again, so the check-in ends with a confirm: "OK".
     func testCheckInEndsWithOK() {
         app.terminate()
         app.launchArguments = ["-demoSeed", "YES", "-demoSameNext", "YES"]
         app.launch()
         XCTAssertTrue(app.buttons["checkInButton"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Week 2 · Easy"].exists)
+        XCTAssertTrue(app.staticTexts["Week 2 · Settle"].exists)
         pause(1.5)
         app.buttons["checkInButton"].tap()
         let slider = app.descendants(matching: .any).matching(identifier: "effortSlider").firstMatch
@@ -256,13 +257,21 @@ final class PhoneDemoUITests: XCTestCase {
         let ok = app.buttons["confirmNextButton"]
         XCTAssertTrue(ok.waitForExistence(timeout: 45))
         XCTAssertFalse(app.buttons["useSuggestionButton"].exists)
-        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Easy"].exists)
+        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Settle"].exists)
         pause(3)
         ok.tap()
         // Back on Today: the session is locked in, nothing left to choose.
-        XCTAssertTrue(app.staticTexts["Week 2 · Easy"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Week 2 · Settle"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["chooseNextButton"].exists)
         XCTAssertFalse(app.buttons["checkInButton"].exists)
+        XCTAssertFalse(app.staticTexts["checkInToMoveOn"].exists)
+        pause(3)
+    }
+
+    /// T3: week 2's Stretch was yesterday: the Easy after it is optional.
+    func testOptionalEasy() {
+        launch("-demoOptionalEasy")
+        XCTAssertTrue(app.staticTexts["Week 2 · Easy"].waitForExistence(timeout: 15))
         // T3: the Easy after the Stretch is optional: it counts within 3 days, after that the plan moves on by
         // itself. No skip button.
         XCTAssertTrue(app.staticTexts["optionalEasyChip"].exists || app.staticTexts["Easy · optional"].exists)
@@ -271,31 +280,6 @@ final class PhoneDemoUITests: XCTestCase {
         XCTAssertTrue(line.label.hasSuffix("after that it's on to week 3."), line.label)
         XCTAssertFalse(app.buttons["skipEasyButton"].exists)
         pause(3)
-    }
-
-    /// T2: a Stretch that went long because it felt good, as long as next week's runs: Today offers next week's
-    /// Stretch early (Try it / Stay steady); trying it makes it the next session.
-    func testEarlyStepUpOffer() {
-        app.terminate()
-        app.launchArguments = ["-demoSeed", "YES", "-demoEarly", "YES"]
-        app.launch()
-        let card = app.otherElements["suggestionCard"]
-        XCTAssertTrue(card.waitForExistence(timeout: 15))
-        XCTAssertTrue(card.staticTexts["Ready early"].exists)
-        XCTAssertTrue(card.staticTexts["Week 3 · Stretch"].exists)
-        XCTAssertEqual(app.buttons["keepMineButton"].label, "Stay steady")
-        pause(3)
-        app.swipeUp()
-        pause(2)
-        app.swipeDown()
-        pause(1)
-        XCTAssertEqual(app.buttons["useSuggestionButton"].label, "Try it")
-        app.buttons["useSuggestionButton"].tap()
-        XCTAssertFalse(app.otherElements["suggestionCard"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.staticTexts["Week 3 · Stretch"].exists)
-        pause(2)
-        app.tabBars.buttons["Plan"].tap()
-        pause(2.5)
     }
 
     /// T13: the week-6 test: ran it whole (filled in from the watch), the talk test, complaints; then the
@@ -310,7 +294,7 @@ final class PhoneDemoUITests: XCTestCase {
         app.buttons["checkInButton"].tap()
         let whole = app.buttons["whole-yes"]
         XCTAssertTrue(whole.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Did you run the whole 15 minutes?'"))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Your watch counted 14:10, without a pause.'"))
             .firstMatch.exists)
         pause(2)
         whole.tap()
@@ -333,7 +317,7 @@ final class PhoneDemoUITests: XCTestCase {
         pause(3)
         (use.exists ? use : ok).tap()
         let benchmark = app.otherElements["benchmarkCard"].exists ? app.otherElements["benchmarkCard"]
-            : app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Week 6 test · 15 min'")).firstMatch
+            : app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Week 6 test · 14 min'")).firstMatch
         XCTAssertTrue(benchmark.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Week 6 · Easy"].exists)
         pause(1)
@@ -341,10 +325,10 @@ final class PhoneDemoUITests: XCTestCase {
         pause(2.5)
     }
 
-    /// T12: the week-6 test "not yet" (whole: no, corrected over the watch's yes): an Easy first, then the test again.
+    /// T12: the week-6 test "not yet" (stopped after 10 minutes): an Easy first, then the test again.
     func testTestNotYet() {
         app.terminate()
-        app.launchArguments = ["-demoSeed", "YES", "-demoTest", "YES"]
+        app.launchArguments = ["-demoSeed", "YES", "-demoTest", "YES", "-demoTestShort", "YES"]
         app.launch()
         XCTAssertTrue(app.buttons["checkInButton"].waitForExistence(timeout: 15))
         app.buttons["checkInButton"].tap()
@@ -443,8 +427,8 @@ final class PhoneDemoUITests: XCTestCase {
         pause(1.5)
     }
 
-    /// T17: the complaint question names the open injury note, Steady doesn't ask about it again, and the third
-    /// good run in a row closes it.
+    /// T17: the complaint question names the open injury note, Steady doesn't ask about it again, and no complaints
+    /// close it at once.
     func testComplaintQuestionAnswersTheInjuryNote() {
         app.terminate()
         app.launchArguments = ["-demoSeed", "YES", "-demoInjury", "YES"]
@@ -471,6 +455,154 @@ final class PhoneDemoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Resolved'")).firstMatch.exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Steady remembers'")).firstMatch.exists)
         pause(1.5)
+    }
+
+    /// An open injury note and a 2: the session comes once more, and the note stays open.
+    func testComplaintTwoRepeatsWithAnInjuryNote() {
+        launch("-demoInjury")
+        openComplaintQuestion()
+        slideComplaint(to: 2, value: "2, Barely")
+        app.buttons["complaintDone"].tap()
+        skipReasons()
+        XCTAssertTrue(app.buttons["confirmNextButton"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Easy"].exists)
+        pause(1.5)
+    }
+
+    // MARK: Phase RF
+
+    private func launch(_ demo: String, _ value: String = "YES") {
+        app.terminate()
+        app.launchArguments = ["-demoSeed", "YES", "-scriptedCoach", "YES", demo, value]
+        app.launch()
+    }
+
+    /// Two runs in a row as much as next week's Stretch: the card offers to skip ahead. Keep mine is the normal plan,
+    /// not the session just run.
+    func testSkipAheadOffer() {
+        launch("-demoAhead")
+        answerOnToday()
+        let card = app.otherElements["pinnedSuggestion"]
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+        XCTAssertTrue(card.staticTexts["Skip ahead"].exists)
+        XCTAssertTrue(card.staticTexts["Week 4 · Settle"].exists)
+        XCTAssertTrue(card.staticTexts["suggestionAlternative"].label.hasPrefix("Keep mine: Week 3 · Settle"))
+        pause(2)
+        card.staticTexts["Why?"].tap()
+        XCTAssertTrue(app.staticTexts["suggestionReason"].waitForExistence(timeout: 3))
+        pause(3.5)
+        app.buttons["useSuggestionButton"].tap()
+        XCTAssertTrue(app.staticTexts["Week 4 · Settle"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Week 4"].exists)
+        pause(2.5)
+    }
+
+    /// Two runs in a row far too short: a week back is offered; Keep mine stays.
+    func testWeekBackOffer() {
+        launch("-demoBack")
+        answerOnToday()
+        let card = app.otherElements["pinnedSuggestion"]
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+        XCTAssertTrue(card.staticTexts["A week back"].exists)
+        XCTAssertTrue(card.staticTexts["Week 1 · Settle"].exists)
+        card.staticTexts["Why?"].tap()
+        pause(3.5)
+        app.buttons["keepMineButton"].tap()
+        XCTAssertTrue(app.staticTexts["Week 2 · Settle"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["chooseNextButton"].exists)
+        pause(2)
+    }
+
+    /// Keep mine on the step up: the runner stays on the session they had.
+    func testKeepMine() {
+        launch("-demoOpenRun", "NO")
+        answerOnToday()
+        let keep = app.buttons["keepMineButton"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 20))
+        keep.tap()
+        XCTAssertTrue(app.staticTexts["Week 2 · Easy"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["checkInButton"].exists)
+        XCTAssertFalse(app.otherElements["compactSuggestion"].exists)
+        pause(1.5)
+    }
+
+    /// Two runs without a check-in. The latest first; the older one's, after it, is saved and changes nothing.
+    func testLateCheckInOnAnOlderRun() {
+        launch("-demoLate")
+        answerOnToday()
+        let use = app.buttons["useSuggestionButton"]
+        XCTAssertTrue(use.waitForExistence(timeout: 20))
+        pause(1.5)
+        use.tap()
+        XCTAssertTrue(app.staticTexts["Week 2 · Easy"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["checkInButton"].exists)
+        pause(1.5)
+        app.tabBars.buttons["History"].tap()
+        app.buttons.matching(identifier: "sessionRow").element(boundBy: 1).tap()
+        let checkIn = app.buttons["Check in with Steady"]
+        for _ in 0..<4 where !checkIn.isHittable { app.swipeUp() }
+        pause(1.5)
+        checkIn.tap()
+        answerQuestions(complaint: 5, value: "5, Holds me back")
+        let ok = app.buttons["confirmNextButton"]
+        XCTAssertTrue(ok.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'already checked in on a newer run'")).firstMatch.exists)
+        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Easy"].exists)
+        pause(3)
+        ok.tap()
+        XCTAssertTrue(ok.waitForNonExistence(timeout: 5))
+        app.tabBars.buttons["Today"].tap()
+        XCTAssertTrue(app.staticTexts["Week 2 · Easy"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["optionalEasyLine"].exists)
+        pause(2)
+    }
+
+    /// Two weeks off: the plan stepped back by itself, and says so. Nothing to tap.
+    func testWelcomeBack() {
+        launch("-demoGapDays", "14")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS \"It's been 2 weeks\""))
+            .firstMatch.waitForExistence(timeout: 15) || app.otherElements["welcomeBackCard"].exists)
+        XCTAssertTrue(app.staticTexts["Week 2 · Settle"].exists)
+        XCTAssertFalse(app.buttons["useSuggestionButton"].exists)
+        pause(3.5)
+    }
+
+    func testWelcomeBackAfterMonths() {
+        launch("-demoGapDays", "100")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Nice to see you back after such a long time!'"))
+            .firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Week 1 · Settle"].exists)
+        pause(3.5)
+    }
+
+    private func answerOnToday() {
+        XCTAssertTrue(app.buttons["checkInButton"].waitForExistence(timeout: 15))
+        pause(1.5)
+        app.buttons["checkInButton"].tap()
+        answerQuestions()
+    }
+
+    /// An easy effort, comfortable, and complaints ("None" without a score).
+    private func answerQuestions(complaint: Int = 1, value: String = "") {
+        let effort = app.descendants(matching: .any).matching(identifier: "effortSlider").firstMatch
+        XCTAssertTrue(effort.waitForExistence(timeout: 5))
+        effort.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: effort.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(app.buttons["effortDone"].waitForExistence(timeout: 3))
+        app.buttons["effortDone"].tap()
+        XCTAssertTrue(app.buttons["comfort-yes"].waitForExistence(timeout: 3))
+        pause(0.8)
+        app.buttons["comfort-yes"].tap()
+        XCTAssertTrue(app.buttons["complaint-none"].waitForExistence(timeout: 5))
+        pause(0.8)
+        if complaint > 1 {
+            slideComplaint(to: complaint, value: value)
+            app.buttons["complaintDone"].tap()
+        } else {
+            app.buttons["complaint-none"].tap()
+        }
+        skipReasons()
     }
 
     /// The check-in of the demo's latest run with complaints of `score`, set on the slider, up to the next session.

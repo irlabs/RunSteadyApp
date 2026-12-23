@@ -6,12 +6,10 @@ struct ScheduleEditorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let plan: ActivePlan
-    let suggestion: Suggestion
     @State private var schedule: Schedule
 
-    init(plan: ActivePlan, suggestion: Suggestion) {
+    init(plan: ActivePlan) {
         self.plan = plan
-        self.suggestion = suggestion
         _schedule = State(initialValue: plan.schedule)
     }
 
@@ -65,7 +63,7 @@ struct ScheduleEditorView: View {
                     Button("Save as my schedule") {
                         var mine = schedule
                         mine.name = "My schedule"
-                        model.useOwn(mine)
+                        model.choose(.own(mine))
                         dismiss()
                     }
                     .buttonStyle(PillButtonStyle())
@@ -75,7 +73,7 @@ struct ScheduleEditorView: View {
 
                     if plan.isManual {
                         Button("Back to the automatic plan") {
-                            model.accept(suggestion)
+                            model.choose(.use)
                             dismiss()
                         }
                         .buttonStyle(PillButtonStyle(color: .coolColor, filled: false))

@@ -157,7 +157,7 @@ public struct Schedule: Hashable, Sendable {
     }
 
     public var hasExercise: Bool { blocks.contains(where: \.isExercise) }
-    /// Same warm-up, blocks and cool-down, whatever the name ("Week 4 Settle", "Half step to week 4").
+    /// Same warm-up, blocks and cool-down, whatever the name.
     public func sameIntervals(as other: Schedule) -> Bool {
         warmUp == other.warmUp && blocks == other.blocks && coolDown == other.coolDown
     }
@@ -325,7 +325,7 @@ public enum PainLevel: String, Codable, Sendable, CaseIterable {
 }
 
 /// T6: "Any complaints?" after a run, 1–10 (Isala's VAS): anything that holds you back, such as pain, stiffness,
-/// irritation, tiredness or illness. 2 or less: go on. 3: same session again. 4 or more: back down (`ProgressionPlan.afterComplaint`).
+/// irritation, tiredness or illness. 2 or less: go on. 3 or more: the table in `PlanState.complain`.
 public enum Complaint {
     public static let range = 1...10
     /// The most that still means "go on".
@@ -464,11 +464,13 @@ public struct SessionRecord: Codable, Hashable, Sendable, Identifiable {
     public var pausedInRun: Bool?
     /// T13: distance covered in run segments, for a test's distance and pace. nil from older watches.
     public var runDistanceMeters: Double?
+    /// DR11: how the watch came to this session (`WatchPick.source`), e.g. "after 12 days". nil from older watches.
+    public var planSource: String?
 
     public init(
         id: UUID = UUID(), startedAt: Date, schedule: Schedule, stageIndex: Int?, sessionInStage: Int?,
         segments: [SegmentRecord], distanceMeters: Double, averageHeartRate: Double?, isTest: Bool? = nil,
-        pausedInRun: Bool? = nil, runDistanceMeters: Double? = nil
+        pausedInRun: Bool? = nil, runDistanceMeters: Double? = nil, planSource: String? = nil
     ) {
         self.id = id
         self.startedAt = startedAt
@@ -482,6 +484,7 @@ public struct SessionRecord: Codable, Hashable, Sendable, Identifiable {
         self.planVersion = ProgressionPlan.version
         self.pausedInRun = pausedInRun
         self.runDistanceMeters = runDistanceMeters
+        self.planSource = planSource
     }
 
     /// T5: a record from before the 10-week plan gets its place on it (`ProgressionPlan.migrate`); the schedule
@@ -500,6 +503,7 @@ public struct SessionRecord: Codable, Hashable, Sendable, Identifiable {
         planVersion = try c.decodeIfPresent(Int.self, forKey: .planVersion)
         pausedInRun = try c.decodeIfPresent(Bool.self, forKey: .pausedInRun)
         runDistanceMeters = try c.decodeIfPresent(Double.self, forKey: .runDistanceMeters)
+        planSource = try c.decodeIfPresent(String.self, forKey: .planSource)
         if planVersion == nil, let stage = stageIndex {
             let place = ProgressionPlan.migrate(schedule: schedule, stage: stage)
             (stageIndex, sessionInStage) = (place.stage, place.slot)
@@ -510,7 +514,7 @@ public struct SessionRecord: Codable, Hashable, Sendable, Identifiable {
     public var isTestRun: Bool { isTest == true }
 
     /// The session's role in its plan week (T2); nil for a manual run.
-    public var role: SessionRole? { ProgressionPlan.role(of: schedule, stage: stageIndex, slot: sessionInStage) }
+    public var role: SessionRole? { ProgressionPlan.role(stage: stageIndex, slot: sessionInStage) }
 
     /// T13: every planned run reached its target, without a pause while running: a test run whole
     /// (no pause, skip or early end).

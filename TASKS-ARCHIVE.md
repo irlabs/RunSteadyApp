@@ -339,6 +339,13 @@ Decisions and DR8 (device round) are still in TASKS.md. Choices made while build
   - **Docs:** SECURITY.md (C1, S3, key table, section 5), `server/deploy/README.md`, `env.example`, "Server storage" above.
   - **Built 2026-12-23** (code, tests, docs). Changed from the plan: the public key is a committed file (`reports/public_key.txt`), not an env var, so dev and prod can't differ. Tried in a local bucket: `new-key`, `pull` of both formats, `reencrypt`.
   - **Done 2026-12-23 on dev** (there is no prod yet): key pair `3cf16b6d61a4606c`, deployed (`/health` encrypts, so HPKE works on Scaleway), 6 objects re-encrypted, `REPORTS_KEY` removed from the namespace and `dev.env`. Checked: every stored object is `RSR2` and opens with the new key alone. Their 180 days probably restarted that day.
+- [x] DR11. **Trace of every step in the report** (Dirk, 2026-12-22; built in RF6, which closes it. Split 2026-12-23: the coach's parts come with the steps that make them, see below). Reports keep everything they hold now (complete plan before / offered / after (DR9), 4 weeks of full runs, check-ins, chat, notes), plus:
+  - the saved plan state in every snapshot: unlike today's fold, it can't be rebuilt from history;
+  - who proposed (basic rules or coach; always the rules until CI5), which rule fired, and the facts it got;
+  - the basic rules' own answer, always, also when the coach proposed (coach vs rules on every check-in);
+  - watch: which entry of its table it used (e.g. "after 12 days"), reported with the run.
+  Not here: the coach's model and prompt version from the server (PX7), the hard-limit checks (CI4), the coach's raw proposal (CI5).
+  New fields optional (`DiagnosticReport` schema rule in CLAUDE.md); `ReportReplay` checks each step.
 
 ## Phase DA: dashboard for costs and usage
 
@@ -347,6 +354,34 @@ Decisions, facts and DA4–DA11 are still in TASKS.md. Choices made while buildi
 - [x] DA1. **Scaleway cost snapshots:** set up `dashboard/` (uv project, `data/` gitignored), a `collect` command that saves the month-to-date charge per resource with the time and `updated_at`, and an hourly `launchd` job with install/uninstall scripts. Cost per hour = difference between snapshots; a new month starts at zero. After a gap the difference belongs to the whole gap, not to its last hour. TDD on recorded answers. After a few days: note from `updated_at` how often Scaleway refreshes the total. Done 2026-12-22
 - [x] DA2. **App version with every request:** one header in `Relay.request` (`Shared/Relay.swift`: phone and watch both go through it), marketing version + build. The dashboard groups by marketing version, since every dev build has its own number. Done 2026-12-22
 - [x] DA3. **Usage counts on the server** (TDD): a table with counts per hour, per app version and event: run ended (once per run, not per retry), push sent or failed, reminder, limit reached, server error. No ids. Written while the request has the database open anyway. Kept 400 days *(proposed)*. Add to LAUNCH L1/L6. Done 2026-12-22
+
+## Phase RF: simpler rules, one place that decides
+
+The phase's goal and decisions are still in TASKS.md (open: RF8).
+
+### Superseded decisions (Active decisions until 2026-12-23, replaced by Phase RF)
+
+- One exception: injury notes the model extracts may make the plan more careful (an open note holds any step-up, early or regular, keeps a schedule of the runner's own that's no harder, and counts as pain for the coach: no schedule-editor tip; J3), never less. The extractor can open a note but never resolve one (that would loosen the plan); notes age out after ~3 weeks without a mention, or the runner deletes them in History.
+- The complaint question names the last mentioned open injury note and its slider answers it: 3+ = a mention, 2 or less = a good run, 3 good runs in a row close it. The coach never asks about notes, and an AI "it's over" for an injury counts as nothing (T17). A typed answer there never counts as "none": a moved slider is the score, else the check-in asks for it (T16).
+- Plan changes the rules propose (step back for long walks, early step-up, catching up) are offered on a card, never applied automatically; ignoring the card means the safe option (Stay steady / Keep mine). Why: the runner decides.
+- Rule state (early step-ups, last step-back, declined step-ups) is derived from session history in the fold; nothing extra is stored. Why: nothing to store or sync, old data stays valid.
+- Progress is judged on what was run, not on what was planned: pain-free extra rounds and longer runs count as progress (2 of the last 3 runs), complaints, shortened runs and long walks count against. The plan is the proposal, the result is the evidence. Own runs score onto a plan session (Settle, Stretch, test, goal), not a week; at most one week past the current session per step, when 2 of the last 3 good own runs reach it (T14). Good = checked in, so the watch alone never counts own runs.
+- Complaints count on any session, manual ones included (as the plan's Settle): the score table of Phase T (TASKS-ARCHIVE.md; 3 = same session, 4+ = an easier week's Easy, 7+ = week 1). Old `knee` answers map to 1/3/5 (T6).
+- The 10-week plan (Phase T, session table in TASKS-ARCHIVE.md): each week a Settle, a Stretch (week 6: the test) and an optional Easy (week 10: Stretch, Easy, Goal); the fold places every planned run where it ran and moves on by role. The taste (M8) is retired: the Stretch is the built-in taste; two kept-off step-ups offer a half step (T7). Day counts start to start with 4 h grace (`DayCount`).
+- Every check-in ends with a choice: OK when the next session doesn't change, else Use this / Keep mine (Try it / Stay steady). The check-in counts as finished at that choice, not when the answers are saved; closing with X after the answers keeps it open on Today (H9, H10). Every check-in proposes the rules' next session again, also one kept off before (a Keep mine holds until the next run), and Steady names the session the card shows (J3, `NextChoice`).
+- Rest: a run started less than 44 h after the previous run (any kind, start to start, `RestRule`) doesn't count toward stepping up (`.restFirst`); Today and the watch start screen show "Rest day • wait until …" until then (J4). Why: tendons need about 48 h; beginner plans space runs that way.
+- New decisions go to the watch as an older one (`Decision.wire`), since older watches drop the whole `PlanInfo` on an unknown value.
+- The watch works without the phone: it applies the gap rules and the optional Easy's window itself, and after a run the phone hasn't decided on yet it folds its own runs with the same rules (no check-ins: completed = went well), all with the shared RunSteadyKit code, so phone and watch must reach the same result from the same inputs; the phone's plan wins once it decides after the watch's last run (F15, T4).
+
+### Steps
+
+- [x] RF1. **Remove what goes to the coach** from the fold: early step-up, structural walking, half step, their offers, cards, demo arguments and prompt lines. Keep the facts they used (`RunAnalysis`, `position(of:)`) for CI1. Old stored decisions must still decode.
+- [x] RF2. **Saved plan state** (TDD, RunSteadyKit): `PlanState` and one step function (state + run + check-in + now → proposal with the rule that fired and its facts; then state + choice → new state). Phone stores it; Today and the check-in read it. The state holds the session to run *and* the plan session it stands in for (Dirk, 2026-12-23; now, so saved plans needn't be converted again for CI5), and a run is judged against the session to run: the same for the free rules, different for a coach variant (CI5). Migration: run the old fold once for the first state, then remove the fold.
+- [x] RF3. **The free rules** (TDD): done / back / ahead / repeat as above, own runs included. Fixes that walking early in every run counts as completed today (`completedPlannedRounds` only counts rounds). Includes the new complaint table, the injury note's closing rule (`CoachNotes`, `Store.noteComplaint`) and the texts that go with them (test question: 90 % is enough). Claude drafts the texts here and in RF4 (cards, "Check in to move on", 3-month card, test question), Dirk edits them. The late check-in on an older run has no golden set scenario yet: propose one to Dirk first. One test that skip ahead stays within CI4's Middle limits in all nine weeks (longest run +50 % under 10 min, +33.5 % from 10; weekly minutes +45 %; 45 min per session), counted as CI4 says.
+- [x] RF4. **Gaps and no check-in** (TDD): one week per 12 days, unchecked runs wait, "Check in to move on" on Today, the 3-month card (its "Find my level" button comes with N3).
+- [x] RF5. **Watch without rules:** the table instead of `GapRule.adjust` and `ownSuggestion`; drop `WatchPlanSource`, `Decision.wire` and "picked on the watch". Bump `SyncProtocol.current` and `minimumWatch`.
+- [x] RF6. **DR11** (trace in the reports), with RF2 and RF5: saved plan state, who proposed, which rule fired and its facts, the rules' own answer, the watch's table entry. Closes DR11.
+- [x] RF7. **Docs:** Active decisions, PLAN.md, CLAUDE.md (rules, launch arguments), site/faq.md, docs/runner-rules.md ("the watch applies them on its own" no longer holds), LAUNCH C5, N3, N5.
 
 ## Phase CI: coach insight on the new plan
 

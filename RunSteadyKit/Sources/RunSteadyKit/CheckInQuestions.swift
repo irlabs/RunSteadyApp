@@ -4,7 +4,7 @@ import Foundation
 public enum CheckInQuestions {
     public static let maximum = 2
 
-    /// Most rule-relevant first: walk breaks feed the structural rule, longer runs the early step-up.
+    /// The most telling for the coach first.
     static let priority: [Deviation.Kind] = [.walkExtended, .runExtended, .stoppedEarly, .extraRounds]
 
     /// At most `maximum` deviations worth a reason question. `easierThanPlan` gets its own question.
@@ -54,6 +54,19 @@ public enum CheckInQuestions {
 
     /// T16: complaints told in words, with the slider not moved yet.
     public static let complaintScore = "Thanks, noted. How bad is it? Set the slider, or tap None if it doesn't hold you back."
+
+    /// T13: after the week-6 test or the goal run, with what the watch saw. 90 % of the test is enough; the goal run
+    /// has to be whole.
+    public static func test(_ record: SessionRecord) -> String {
+        let planned = record.schedule.longestRun
+        let watch = "Your watch counted \(Format.clock(record.runs.max() ?? 0))"
+            + (record.pausedInRun == true ? ", with a pause." : ", without a pause.")
+        guard record.role == .goal else {
+            let enough = Format.clock(Int(Double(planned) * PlanState.doneShare))
+            return "That was the week 6 test. Did you run the \(planned / 60) minutes non-stop? \(enough) or more is enough. \(watch)"
+        }
+        return "That was the goal run. Did you run the whole \(planned / 60) minutes? \(watch)"
+    }
 
     /// " in round 2", " in rounds 2 and 3", " in rounds 1, 2 and 4"; empty when unknown.
     static func rounds(_ rounds: [Int]) -> String {
