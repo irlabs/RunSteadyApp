@@ -165,10 +165,10 @@ app: facts (Swift) + chat → POST /coach (coach id, purpose, check-in id) → l
 ### Steps
 
 - [ ] PX10. **Verify and docs:** `uv run pytest`, `swift test`, both `xcodebuild test` schemes. Device round: typed answers, a chat, a new injury note that changes the card, off switch, limit reached, airplane mode, an id not on the list. Compare a day of `coach_calls` with the Claude Console's cost page. Docs: CLAUDE.md, server/README.md, server/deploy/README.md, tester steps (copy the coach id, mail it, again after a new phone), LAUNCH L1/L6.
-  - Done 2026-12-23 (v0.8.11, uncommitted, not deployed): `uv run pytest` (276, with Postgres), `swift test` (300), all UI tests (29 phone, 8 watch), the app against the local server with scripted answers (`testCoachEndToEnd`: id allowed and not allowed). Demo video `demo/RunSteady-PX-phone.mp4`.
+  - Done 2026-12-23 (v0.8.11; on dev since 2026-12-24): `uv run pytest` (285, with Postgres), `swift test` (300), all UI tests (29 phone, 8 watch), the app against the local server with scripted answers (`testCoachEndToEnd`: id allowed and not allowed). Demo video `demo/RunSteady-PX-phone.mp4`.
   - Still to do (Dirk):
-    1. Claude Console: a workspace for the proxy with a monthly spend limit, a key in it, into `server/deploy/dev.env`. Then `deploy/deploy dev` (new migration, `api` with 512 MB and up to 5 instances) and `scripts/coach-allow add <your coach id>`.
-    2. The device round above. Never tried yet: a real Claude call through the proxy, and the `anthropic` SDK on Scaleway (does it load, how slow is a cold start).
+    1. Done 2026-12-24: key in `server/deploy/dev.env`, deployed to dev, own coach id allowed. Check that the proxy's workspace has a monthly spend limit.
+    2. The device round above. Never tried yet: a real Claude call through the proxy; after the first chat message, `server/scripts/logs coach --since 1h` shows outcome, time, cost and cached tokens. Cold start: measured 2026-12-24, `/coach/status` 32–34 s with the `anthropic` SDK, 3.6–3.7 s since the server calls the API with `httpx` (1.7 s of that is the database).
     3. Compare a day of `coach_calls` with the Console's cost page.
     4. Revoke the old key, delete `Secrets.plist` in the repo root.
 

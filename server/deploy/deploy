@@ -185,7 +185,7 @@ ensure_function() {
   echo "$id"
 }
 
-# api: 512 MB because the Claude SDK takes about 130 MB, and CPU grows with memory (loading it is all CPU).
+# api: 512 MB for its CPU, which grows with memory: a cold start is mostly loading code.
 API_ID=$(ensure_function api api.handle public 512 5)
 CRON_FN_ID=$(ensure_function push-cron api.handle_cron private 256 1)
 

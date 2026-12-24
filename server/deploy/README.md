@@ -18,7 +18,7 @@ Per environment (`runsteady-<env>`):
 | Bucket `runsteady-<env>-due` | due markers (`push_relay/due.py`), empty objects, private |
 | Bucket `runsteady-reports` (both environments) | diagnostics reports (`reports/`), private, objects expire after 180 days (lifecycle rule, set at every deploy); only when `reports/public_key.txt` exists |
 | Namespace `runsteady-<env>` | env: `RUNSTEADY_ENV`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`, `DUE_BUCKET`; secret env: `APNS_KEY_P8` (base64 of the .p8), `DATABASE_URL` (once `DB_APP_*` is set), `S3_ACCESS_KEY`/`S3_SECRET_KEY` (once `DB_APP_ACCESS_KEY` is set), `ANTHROPIC_API_KEY` (once set) |
-| Function `api` | `api.handle`, public, scale 0–5 (an instance handles one request at a time, so a slow coach reply would hold up run uploads: PX9), 512 MB (the `anthropic` SDK), 90 s (cold calls passed 30 s: 504); all HTTP routes (coach proxy + push relay); custom domain `API_HOSTNAME` |
+| Function `api` | `api.handle`, public, scale 0–5 (an instance handles one request at a time, so a slow coach reply would hold up run uploads: PX9), 512 MB (more CPU for cold starts), 90 s (cold calls passed 30 s: 504); all HTTP routes (coach proxy + push relay); custom domain `API_HOSTNAME` |
 | Function `push-cron` | `api.handle_cron`, private, scale 0–1, 256 MB, 90 s; cron `reminders` every 5 min with due markers, hourly without |
 
 All functions come from one `dist/functions.zip` (`scripts/package`), runtime `python312`. One HTTP function because Scaleway binds a custom domain to a single function; services only export `ROUTES`, merged in `runsteady_server/api.py`. The script deletes the old `push-relay` function (before O5) if it still exists.

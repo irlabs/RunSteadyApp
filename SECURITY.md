@@ -54,7 +54,7 @@ Measured 2026-12-23 with OpenSSL 4.1.0, which offers post-quantum key exchange. 
 |---|---|---|
 | Phone, watch → `api.runsteady.irlabs.nl` | TLS 1.3, hybrid, AES-256-GCM. TLS 1.2 also accepted (ECDHE), 1.0 and 1.1 refused. Certificate: RSA-2048, Let's Encrypt | iOS/watchOS default, no pinning |
 | Browser → `runsteady.irlabs.nl` | Same | Browser |
-| Server → `api.anthropic.com` (coach) | Not measured from the server | `anthropic` SDK default: certificate and hostname |
+| Server → `api.anthropic.com` (coach) | Not measured from the server | `httpx` default: certificate and hostname, TLS 1.2 or newer |
 | Server → `api.push.apple.com` | TLS 1.3, hybrid, AES-256-GCM | `httpx` default: certificate and hostname, TLS 1.2 or newer |
 | Server → Scaleway Object Storage | TLS 1.3, X25519 (**not** post-quantum), AES-256-GCM | `httpx` default, as above |
 | Server → database (Postgres) | Not measured | `store.py` `connect`: certificate and hostname, TLS 1.2 or newer. Off only with `sslmode=disable` (local tests) |
@@ -138,7 +138,7 @@ Coming up: StoreKit signature checks (LAUNCH A2) and App Attest (A1) add rows.
    ```bash
    uv export --no-dev --no-hashes --no-emit-project | uvx pip-audit --no-deps --disable-pip -r /dev/stdin
    ```
-   On 2026-12-23, after PX (`anthropic` and what it needs): no known vulnerabilities.
+   On 2026-12-23, after PX: no known vulnerabilities.
 3. TLS of our API (needs OpenSSL 3.5 or newer to offer the hybrid exchange):
    ```bash
    echo | /opt/homebrew/bin/openssl s_client -connect api.runsteady.irlabs.nl:443 -servername api.runsteady.irlabs.nl 2>/dev/null | grep -E 'Cipher is|group|Temp Key'

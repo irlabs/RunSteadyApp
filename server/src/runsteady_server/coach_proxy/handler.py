@@ -110,7 +110,7 @@ def _status(event: Event, store: RelayStore) -> Response:
         reason = e.reason
     log("coach-status", coach=short(coach_id), reason=reason or "-")
     if reason is None:
-        store.close()  # loading the client can take seconds
+        store.close()
         provider.warm_up()
     return json_response(200, {"available": reason is None, "reason": reason, "version": VERSION,
                                "message_chars": message_chars})

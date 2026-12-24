@@ -1,7 +1,6 @@
 """The model behind the coach (PX5). One small interface, so an EU model (C3) can take its place.
 
-`anthropic` is imported on first use only: it takes seconds on a small function, and the push routes
-share this code. `/coach/status` warms it up while the runner taps through the questions.
+`/coach/status` sets up the client while the runner taps through the questions.
 """
 
 import os
@@ -9,11 +8,16 @@ import time
 from dataclasses import dataclass, field
 from typing import Protocol
 
+import httpx
+
 from .prices import Usage
 from .prompts import Purpose
 
 OK = "ok"
-API = "https://api.anthropic.com"
+API = "https://api.anthropic.com/v1/messages"
+API_VERSION = "2026-10-21"
+RETRY_WAIT = 0.5  # seconds
+MAX_WAIT = 5.0
 
 
 @dataclass(frozen=True)
@@ -37,55 +41,82 @@ class Provider(Protocol):
 
 
 class Claude:
-    def __init__(self, api_key: str, http_client=None) -> None:
-        self._api_key = api_key
-        self._http_client = http_client  # tests
-        self._client = None
+    """The Messages API over httpx. Not the `anthropic` SDK: loading it took 32 s on the function (2026-12-24)."""
+
+    def __init__(self, api_key: str, transport: httpx.BaseTransport | None = None) -> None:
+        self._headers = {"authorization": f"Bearer {api_key}", "anthropic-version": API_VERSION}
+        self._transport = transport  # tests
+        self._client: httpx.Client | None = None
 
     def warm_up(self) -> None:
         if self._client is None:
-            import anthropic
-
-            # The address is fixed: an ANTHROPIC_BASE_URL left in some environment would get the key.
-            self._client = anthropic.Anthropic(api_key=self._api_key, base_url=API,
-                                               http_client=self._http_client)
+            self._client = httpx.Client(headers=self._headers, transport=self._transport)
 
     def ask(self, purpose: Purpose, facts: str, messages: list[Message]) -> Answer:
         self.warm_up()
-        import anthropic
-
         output: dict = {"effort": purpose.effort}
         if purpose.schema:
             output["format"] = {"type": "json_schema", "schema": purpose.schema}
-        client = self._client.with_options(timeout=purpose.timeout, max_retries=purpose.retries)
+        body = {
+            "model": purpose.model,
+            "max_tokens": purpose.max_tokens,
+            "system": [
+                # The same for everyone, so cached (once it's long enough for the model to cache).
+                {"type": "text", "text": purpose.instructions,
+                 "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": facts},
+            ],
+            "messages": [{"role": "user" if m.from_runner else "assistant", "content": m.text}
+                         for m in messages],
+            "output_config": output,
+        }
+        for left in range(purpose.retries, -1, -1):
+            answer, wait = self._try(body, purpose.timeout)
+            if wait is None or not left:
+                break
+            time.sleep(wait)
+        return answer
+
+    def _try(self, body: dict, timeout: float) -> tuple[Answer, float | None]:
+        """The answer, and after how many seconds another try may help (None: it won't)."""
         try:
-            response = client.messages.create(
-                model=purpose.model,
-                max_tokens=purpose.max_tokens,
-                system=[
-                    # The same for everyone, so cached (once it's long enough for the model to cache).
-                    {"type": "text", "text": purpose.instructions,
-                     "cache_control": {"type": "ephemeral"}},
-                    {"type": "text", "text": facts},
-                ],
-                messages=[{"role": "user" if m.from_runner else "assistant", "content": m.text}
-                          for m in messages],
-                output_config=output,
-            )
-        except anthropic.APITimeoutError:
-            return Answer("timeout")
-        except anthropic.APIStatusError as e:
-            return Answer(f"http_{e.status_code}")
-        except anthropic.APIConnectionError:
-            return Answer("no_connection")
-        u = response.usage
-        usage = Usage(u.input_tokens, u.cache_creation_input_tokens or 0,
-                      u.cache_read_input_tokens or 0, u.output_tokens)
-        if response.stop_reason != "end_turn":
-            return Answer(response.stop_reason or "unfinished", usage=usage)
+            response = self._client.post(API, json=body, timeout=timeout)
+        except httpx.TimeoutException:
+            return Answer("timeout"), RETRY_WAIT
+        except httpx.TransportError:
+            return Answer("no_connection"), RETRY_WAIT
+        if response.status_code != 200:
+            return Answer(f"http_{response.status_code}"), _retry_wait(response)
+        return _read(response), None
+
+
+def _retry_wait(response: httpx.Response) -> float | None:
+    """As the API's docs ask of clients without the SDK: `x-should-retry` decides, else the status."""
+    should = response.headers.get("x-should-retry")
+    status = response.status_code
+    if should == "false" or (should != "true" and status not in (408, 409, 429) and status < 500):
+        return None
+    try:
+        wait = max(0.0, float(response.headers.get("retry-after", RETRY_WAIT)))
+    except ValueError:
+        wait = RETRY_WAIT
+    return wait if wait <= MAX_WAIT else None  # the runner is waiting too
+
+
+def _read(response: httpx.Response) -> Answer:
+    try:
+        message = response.json()
+        u = message["usage"]
+        usage = Usage(u["input_tokens"], u.get("cache_creation_input_tokens") or 0,
+                      u.get("cache_read_input_tokens") or 0, u["output_tokens"])
+        stop_reason = message["stop_reason"]
         # Thinking blocks may come first.
-        text = "".join(b.text for b in response.content if b.type == "text").strip()
-        return Answer(OK, text, usage) if text else Answer("empty", usage=usage)
+        text = "".join(b["text"] for b in message["content"] if b["type"] == "text").strip()
+    except (ValueError, KeyError, TypeError):
+        return Answer("bad_response")
+    if stop_reason != "end_turn":
+        return Answer(stop_reason or "unfinished", usage=usage)
+    return Answer(OK, text, usage) if text else Answer("empty", usage=usage)
 
 
 class Scripted:

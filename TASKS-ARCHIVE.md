@@ -385,7 +385,7 @@ The phase's goal and decisions are still in TASKS.md (open: RF8).
 
 ## Phase PX: coach proxy
 
-Goal, decisions and the open step (PX10): TASKS.md. Built 2026-12-23 (v0.8.11), not deployed yet.
+Goal, decisions and the open step (PX10): TASKS.md. Built 2026-12-23 (v0.8.11), on dev since 2026-12-24.
 
 ### Steps
 

@@ -1,10 +1,13 @@
-"""What goes to the Claude API and how its answers are read, with the real SDK on a fake connection."""
+"""What goes to the Claude API and how its answers are read, on a fake connection."""
 
 import json
+import subprocess
+import sys
 
-import httpx2
+import httpx
 import pytest
 
+from runsteady_server.coach_proxy import provider
 from runsteady_server.coach_proxy.prices import Usage
 from runsteady_server.coach_proxy.prompts import PURPOSES
 from runsteady_server.coach_proxy.provider import Claude, Message
@@ -16,6 +19,7 @@ class API:
     def __init__(self) -> None:
         self.requests = []
         self.reply = self.message("Well done.")
+        self.headers = {"retry-after": "0"}
 
     @staticmethod
     def message(text, stop_reason="end_turn", thinking=True):
@@ -32,27 +36,28 @@ class API:
         if isinstance(self.reply, Exception):
             raise self.reply
         status, body = self.reply
-        return httpx2.Response(status, json=body, headers={"retry-after-ms": "1"})
+        return httpx.Response(status, json=body, headers=self.headers)
 
 
 @pytest.fixture
-def api():
+def api(monkeypatch):
+    monkeypatch.setattr(provider, "RETRY_WAIT", 0)
     return API()
 
 
 @pytest.fixture
 def claude(api):
-    return Claude("test-key", httpx2.Client(transport=httpx2.MockTransport(api)))
+    return Claude("test-key", httpx.MockTransport(api))
 
 
-def test_the_request(api, claude, monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://elsewhere.test")
+def test_the_request(api, claude):
     answer = claude.ask(PURPOSES["reply"], "The facts.", CHAT)
     assert (answer.outcome, answer.text) == ("ok", "Well done.")
     assert answer.usage == Usage(700, 0, 600, 90)
     [request] = api.requests
     assert str(request.url) == "https://api.anthropic.com/v1/messages"
     assert request.headers["authorization"] == "Bearer test-key"
+    assert request.headers["anthropic-version"] == "2026-10-21"
     body = json.loads(request.content)
     assert (body["model"], body["max_tokens"]) == ("claude-haiku-5-5", 4000)
     assert body["output_config"] == {"effort": "medium"}
@@ -88,8 +93,8 @@ def test_only_thinking_is_no_answer(api, claude):
 @pytest.mark.parametrize(("reply", "outcome"), [
     ((529, {"type": "error", "error": {"type": "overloaded_error", "message": "x"}}), "http_529"),
     ((401, {"type": "error", "error": {"type": "authentication_error", "message": "x"}}), "http_401"),
-    (httpx2.ReadTimeout("slow"), "timeout"),
-    (httpx2.ConnectError("down"), "no_connection"),
+    (httpx.ReadTimeout("slow"), "timeout"),
+    (httpx.ConnectError("down"), "no_connection"),
 ])
 def test_failures(api, claude, reply, outcome):
     api.reply = reply
@@ -98,6 +103,31 @@ def test_failures(api, claude, reply, outcome):
 
 
 def test_extraction_doesnt_retry(api, claude):
-    api.reply = httpx2.ReadTimeout("slow")
+    api.reply = httpx.ReadTimeout("slow")
     assert claude.ask(PURPOSES["extract"], "f", CHAT).outcome == "timeout"
     assert len(api.requests) == 1
+
+
+@pytest.mark.parametrize(("status", "headers", "tries"), [
+    (429, {"retry-after": "0"}, 2),
+    (429, {"retry-after": "60"}, 1),  # longer than a runner waits
+    (500, {"x-should-retry": "false"}, 1),
+    (400, {"x-should-retry": "true"}, 2),
+    (503, {"retry-after": "Thu, 24 Dec 2026 10:00:00 GMT"}, 2),
+])
+def test_when_to_retry(api, claude, status, headers, tries):
+    api.reply, api.headers = (status, {}), headers
+    assert claude.ask(PURPOSES["reply"], "f", CHAT).outcome == f"http_{status}"
+    assert len(api.requests) == tries
+
+
+@pytest.mark.parametrize("body", [[], {}, {"content": [], "stop_reason": "end_turn"}])
+def test_an_answer_in_another_shape(api, claude, body):
+    api.reply = 200, body
+    assert claude.ask(PURPOSES["reply"], "f", CHAT).outcome == "bad_response"
+
+
+def test_the_sdk_stays_out():
+    """Loading it took 32 s on the function."""
+    code = "import runsteady_server.api, sys; sys.exit('anthropic' in sys.modules or 'pydantic' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
