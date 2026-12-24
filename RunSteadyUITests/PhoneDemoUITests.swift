@@ -87,7 +87,7 @@ final class PhoneDemoUITests: XCTestCase {
         pause(2)
         choose.tap()
         // H4: the next session is pinned at the bottom with its buttons; the conversation ends above it.
-        // With a coach key, typed answers add a note-extraction call before the wrap-up, so wait long.
+        // The typed answer's note extraction comes before the wrap-up.
         let use = app.buttons["useSuggestionButton"]
         XCTAssertTrue(use.waitForExistence(timeout: 45))
         let pinned = app.otherElements["pinnedSuggestion"]
@@ -469,11 +469,211 @@ final class PhoneDemoUITests: XCTestCase {
         pause(1.5)
     }
 
+    // MARK: Phase PX (`DemoCoach` stands in for the server)
+
+    /// PX7: a note in a chat message counts before Steady answers: the card holds the step up, and the reply names the
+    /// session the card shows.
+    func testChatNoteChangesTheCardBeforeTheReply() {
+        launch("-demoCoach", "on")
+        openComplaintQuestion()
+        XCTAssertTrue(app.textFields["typedAnswerField"].exists)
+        app.buttons["complaint-none"].tap()
+        skipReasons()
+        XCTAssertTrue(app.buttons["useSuggestionButton"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.otherElements["pinnedSuggestion"].staticTexts["Week 3 · Settle"].exists)
+        pause(2)
+        chat("My knee hurts a bit now I sit down")
+        XCTAssertTrue(app.buttons["confirmNextButton"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Easy"].exists)
+        XCTAssertTrue(text(containing: "Next is week 2's Easy.").waitForExistence(timeout: 10))
+        pause(3)
+    }
+
+    /// PX8: without the coach there are no text fields. "Something hurts" reopens the slider, and the card follows.
+    func testWithoutCoachSomethingHurts() {
+        launch("-demoCoach", "notAllowed")
+        openComplaintQuestion()
+        XCTAssertFalse(app.textFields["typedAnswerField"].exists)
+        app.buttons["complaint-none"].tap()
+        skipReasons()
+        XCTAssertTrue(app.buttons["useSuggestionButton"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.otherElements["pinnedSuggestion"].staticTexts["Week 3 · Settle"].exists)
+        XCTAssertTrue(app.staticTexts["noCoachLine"].exists)
+        XCTAssertFalse(app.textFields["chatField"].exists)
+        XCTAssertFalse(app.buttons["tryAgain"].exists)
+        XCTAssertFalse(app.buttons["itsOver"].exists) // no open note
+        pause(2)
+        app.buttons["moreAboutCoach"].tap()
+        XCTAssertTrue(app.staticTexts["The AI coach"].waitForExistence(timeout: 3))
+        pause(4)
+        app.buttons["coachInfoClose"].tap()
+        XCTAssertTrue(app.buttons["somethingHurts"].waitForExistence(timeout: 3))
+        pause(1)
+        // None after all: nothing changes.
+        app.buttons["somethingHurts"].tap()
+        pause(1)
+        app.buttons["complaint-none"].tap()
+        XCTAssertTrue(app.staticTexts["OK, nothing changes."].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.otherElements["pinnedSuggestion"].staticTexts["Week 3 · Settle"].waitForExistence(timeout: 3))
+        pause(1)
+        app.buttons["somethingHurts"].tap()
+        slideComplaint(to: 5, value: "5, Holds me back")
+        app.buttons["complaintDone"].tap()
+        XCTAssertTrue(app.staticTexts["😕 5 · Holds me back"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.otherElements["pinnedSuggestion"].staticTexts["Week 1 · Easy"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["itsOver"].exists) // it was just said to hurt
+        pause(3)
+        app.buttons["useSuggestionButton"].tap()
+        XCTAssertTrue(app.staticTexts["Week 1 · Easy"].waitForExistence(timeout: 5))
+        pause(1.5)
+    }
+
+    /// PX8: "It's over" closes the open injury note after a question, and the step up it held is back.
+    func testWithoutCoachItsOver() {
+        launch("-demoInjury", "YES", "-demoCoach", "notAllowed")
+        openComplaintQuestion()
+        slideComplaint(to: 2, value: "2, Barely")
+        app.buttons["complaintDone"].tap()
+        skipReasons()
+        XCTAssertTrue(app.buttons["confirmNextButton"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Easy"].exists)
+        pause(2)
+        app.buttons["itsOver"].tap()
+        let alert = app.alerts["Close the note?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        XCTAssertTrue(alert.staticTexts["“Tendons sore”"].exists)
+        pause(2)
+        alert.buttons["Close it"].tap()
+        XCTAssertTrue(text(containing: "I've closed the note. Next up: Week 3 · Settle").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["useSuggestionButton"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["itsOver"].exists)
+        pause(2.5)
+    }
+
+    /// PX8: a chat message that gets no answer stays, with "Try again".
+    func testChatTriesAgain() {
+        launch("-demoCoach", "failsOnce")
+        openComplaintQuestion()
+        app.buttons["complaint-none"].tap()
+        skipReasons()
+        XCTAssertTrue(app.buttons["useSuggestionButton"].waitForExistence(timeout: 20))
+        chat("That went well")
+        let again = app.buttons["tryAgain"]
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["That went well"].exists)
+        XCTAssertTrue(app.staticTexts["noCoachLine"].label.hasPrefix("Steady can't chat right now."))
+        XCTAssertFalse(app.textFields["chatField"].exists)
+        pause(2)
+        // Also after closing and opening the check-in.
+        app.buttons["checkInClose"].tap()
+        XCTAssertTrue(app.buttons["chooseNextButton"].waitForExistence(timeout: 5))
+        app.buttons["chooseNextButton"].tap()
+        XCTAssertTrue(again.waitForExistence(timeout: 5))
+        pause(1)
+        again.tap()
+        XCTAssertTrue(text(containing: "Good to hear.").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["chatField"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == 'That went well'")).count, 1)
+        pause(1.5)
+    }
+
+    /// PX8: offline, and a limit reached in the middle of a chat.
+    func testCoachUnavailable() {
+        launch("-demoCoach", "offline")
+        openComplaintQuestion()
+        XCTAssertFalse(app.textFields["typedAnswerField"].exists)
+        app.buttons["complaint-none"].tap()
+        skipReasons()
+        XCTAssertTrue(app.buttons["useSuggestionButton"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["noCoachLine"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tryAgain"].exists)
+        XCTAssertFalse(app.buttons["moreAboutCoach"].exists) // offline: nothing to explain
+        pause(2)
+
+        launch("-demoCoach", "limit")
+        openComplaintQuestion()
+        app.buttons["complaint-none"].tap()
+        skipReasons()
+        XCTAssertTrue(app.buttons["useSuggestionButton"].waitForExistence(timeout: 20))
+        chat("One more question")
+        XCTAssertTrue(app.staticTexts["noCoachLine"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["noCoachLine"].label.hasPrefix("That's all the chat for today."))
+        XCTAssertFalse(app.buttons["tryAgain"].exists)
+        XCTAssertTrue(app.buttons["somethingHurts"].exists)
+        pause(1.5)
+    }
+
+    /// PX1, PX5–PX7: the real `ProxyCoach` against `server/scripts/serve.py` on this Mac (CLAUDE.md, "Coach end to end").
+    /// Skipped without `TEST_RUNNER_COACH_E2E`: `notAllowed` or `allowed`, as the server has this Simulator's coach id.
+    func testCoachEndToEnd() throws {
+        guard let mode = ProcessInfo.processInfo.environment["COACH_E2E"] else { throw XCTSkip("needs a local server") }
+        launch("-demoCoach", "server")
+        let id = coachID(allowed: mode == "allowed" ? "Yes" : "No")
+        XCTAssertNotNil(UUID(uuidString: id), id)
+        print("COACH_ID=\(id)")
+        // Kept: the same one after a relaunch.
+        launch("-demoCoach", "server")
+        XCTAssertEqual(coachID(allowed: mode == "allowed" ? "Yes" : "No"), id)
+
+        openComplaintQuestion()
+        XCTAssertEqual(app.textFields["typedAnswerField"].exists, mode == "allowed")
+        app.buttons["complaint-none"].tap()
+        skipReasons()
+        XCTAssertTrue(app.buttons["useSuggestionButton"].waitForExistence(timeout: 30))
+        guard mode == "allowed" else {
+            XCTAssertTrue(app.staticTexts["noCoachLine"].label.contains("part of the AI coach"))
+            XCTAssertTrue(app.buttons["moreAboutCoach"].exists)
+            return
+        }
+        XCTAssertTrue(text(containing: "[scripted by the server]").exists)
+        pause(2)
+        // Away and back: the app asks the status again (a line in the server's log).
+        XCUIDevice.shared.press(.home)
+        pause(2)
+        app.activate()
+        chat("My knee hurts a bit now I sit down")
+        XCTAssertTrue(app.buttons["confirmNextButton"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.otherElements["confirmNextCard"].staticTexts["Week 2 · Easy"].exists)
+        // The facts that went with the reply named the session on the card.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS 'My knee hurts' AND label CONTAINS 'week 2 of 10, the Easy'")).firstMatch.waitForExistence(timeout: 15))
+        pause(3)
+    }
+
+    /// The id on the diagnostics screen, once the server has answered.
+    private func coachID(allowed: String) -> String {
+        let title = app.staticTexts["appTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 15))
+        title.press(forDuration: 1.2)
+        let id = app.staticTexts["coachID"]
+        XCTAssertTrue(id.waitForExistence(timeout: 5))
+        let row = app.descendants(matching: .any).matching(identifier: "coachAllowed")
+            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", allowed, allowed)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "coach allowed: \(allowed)")
+        pause(2)
+        let label = id.label
+        app.buttons["Done"].tap()
+        return label
+    }
+
+    private func chat(_ message: String) {
+        let field = app.textFields["chatField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(message)
+        app.buttons["chatSend"].tap()
+        XCTAssertTrue(app.staticTexts[message].waitForExistence(timeout: 3))
+    }
+
+    private func text(containing part: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+    }
+
     // MARK: Phase RF
 
-    private func launch(_ demo: String, _ value: String = "YES") {
+    private func launch(_ demo: String, _ value: String = "YES", _ extra: String...) {
         app.terminate()
-        app.launchArguments = ["-demoSeed", "YES", "-scriptedCoach", "YES", demo, value]
+        app.launchArguments = ["-demoSeed", "YES", demo, value] + extra
         app.launch()
     }
 

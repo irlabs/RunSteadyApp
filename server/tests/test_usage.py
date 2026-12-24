@@ -159,13 +159,15 @@ def test_a_limit_counts_once_an_hour(app, store, clock, apns, monkeypatch):  # n
     assert counts(store)["limit-reached", PHONE] == 2
 
 
-@pytest.mark.parametrize("path", ["/coach", "/reports"])
-def test_other_services_count_limits_too(app, store, monkeypatch, path):
+def test_other_services_count_limits_too(app, coach, store, monkeypatch):
     monkeypatch.setattr(ratelimit, "PER_INSTALL", 1)
     register(app)
-    method = "POST" if path == "/coach" else "DELETE"
-    assert handle(make_event(method, path, {}, app.headers), {})["statusCode"] == 429
+    assert handle(make_event("DELETE", "/reports", {}, app.headers), {})["statusCode"] == 429
     assert counts(store) == {("limit-reached", PHONE): 1}
+    monkeypatch.setattr(ratelimit, "PER_COACH", 0)
+    event = make_event("GET", "/coach/status", None, coach.headers | {"X-App-Version": PHONE})
+    assert handle(event, {})["statusCode"] == 429
+    assert counts(store) == {("limit-reached", PHONE): 2}
 
 
 def test_a_5xx_answer_is_a_server_error(app, store, clock, monkeypatch):  # noqa: F811

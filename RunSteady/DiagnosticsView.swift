@@ -37,6 +37,8 @@ struct PhoneDiagnosticsView: View {
                     Text("Install credentials and the APNs token (\(PushRegistration.environment)) to \(Relay.api.host() ?? "?"); the watch gets the credentials with the plan. Test push: \"Run ended upload\" in the watch's diagnostics. Log lines under Push and Notify.")
                 }
 
+                CoachSection(credentials: model.coach is ProxyCoach ? CoachCredentials.current() : nil)
+
                 ReportsSection(reports: model.reports)
 
                 Section {
@@ -100,6 +102,41 @@ struct PhoneDiagnosticsView: View {
         HealthObserver.shared.logStatus()
         NotificationDelegate.logSettings()
         if WCSession.isSupported() { Diag.log("WC", "Now: \(Connectivity.describe(.default))") }
+    }
+}
+
+/// PX1: the id a tester mails to get the coach, and whether the server has it on its list. Never the secret.
+private struct CoachSection: View {
+    @EnvironmentObject private var model: AppModel
+    let credentials: CoachCredentials?
+    @State private var copied = false
+
+    var body: some View {
+        Section {
+            if let id = credentials?.coachID.uuidString.lowercased() {
+                HStack {
+                    Text(id).font(.footnote.monospaced()).textSelection(.enabled)
+                        .accessibilityIdentifier("coachID")
+                    Spacer()
+                    Button(copied ? "Copied" : "Copy") {
+                        UIPasteboard.general.string = id
+                        copied = true
+                    }
+                    .accessibilityIdentifier("copyCoachID")
+                }
+            } else {
+                Text(model.coach is ProxyCoach ? "No coach id: the Keychain can't be read" : "Demo coach, no id")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            LabeledContent("Coach allowed", value: model.coachAvailability.allowedLine)
+                .accessibilityIdentifier("coachAllowed")
+            Button("Check again") { Task { await model.checkCoach() } }
+        } header: {
+            Text("Coach (PX1)")
+        } footer: {
+            Text("The AI coach answers phones whose id is on the server's list. To get on it, copy the id and mail it to the developer. A new phone has a new id.")
+        }
+        .task { await model.checkCoach() }
     }
 }
 

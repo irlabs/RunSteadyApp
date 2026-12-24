@@ -40,6 +40,27 @@ def app() -> App:
     return App()
 
 
+class Coach:
+    """A phone's coach id and secret (PX1): nothing to do with its install."""
+
+    def __init__(self) -> None:
+        self.coach_id = str(uuid.uuid4()).upper()
+        self.secret = secrets.token_urlsafe(32)
+
+    @property
+    def headers(self) -> dict:
+        return {"X-Coach-Id": self.coach_id, "Authorization": f"Bearer {self.secret}"}
+
+    @property
+    def id(self) -> str:
+        return self.coach_id.lower()
+
+
+@pytest.fixture
+def coach() -> Coach:
+    return Coach()
+
+
 @pytest.fixture
 def apns_key() -> ec.EllipticCurvePrivateKey:
     return ec.generate_private_key(ec.SECP256R1())
@@ -72,8 +93,9 @@ def store(monkeypatch):
     return fresh
 
 
-def call(path: str, body: Any = None, headers: dict | None = None) -> tuple[int, dict]:
+def call(path: str, body: Any = None, headers: dict | None = None,
+         method: str = "POST") -> tuple[int, dict]:
     from runsteady_server.api import handle
 
-    response = handle(make_event("POST", path, body, headers), {})
+    response = handle(make_event(method, path, body, headers), {})
     return response["statusCode"], json.loads(response["body"])

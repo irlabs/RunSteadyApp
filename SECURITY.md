@@ -16,13 +16,13 @@ Last full review: **2026-12-23** (code at `c26211b`, live TLS checks the same da
 | # | Technique | Parameters | Used for | Code | Library | Strength (classical) | Quantum | Status |
 |---|---|---|---|---|---|---|---|---|
 | C1 | **HPKE** (RFC 9180, public-key encryption) | Hybrid ML-KEM-768 + X25519, HKDF-SHA256, AES-256-GCM. Header and object name authenticated (`info`) | Diagnostics reports and feedback, before storage. Server: public key only | `server/src/runsteady_server/reports/crypto.py`, private side `reports/keys.py` (laptop) | `cryptography` 51.0.1 | 128-bit (X25519) | OK (ML-KEM-768) | Safe |
-| C2 | **SHA-256** as a one-way hash | Input: 256-bit random secret, no salt | Install secret in the database | `server/src/runsteady_server/auth.py` `secret_hash` | Python `hashlib` | 256-bit (preimage) | OK | Safe |
+| C2 | **SHA-256** as a one-way hash | Input: 256-bit random secret, no salt | Install secret and coach secret in the database | `server/src/runsteady_server/auth.py` `secret_hash` | Python `hashlib` | 256-bit (preimage) | OK | Safe |
 | C3 | **ECDSA P-256 + SHA-256** (ES256, signed JWT) | Deterministic nonce (RFC 6979), raw r‖s signature | Proving to Apple that a push is ours | `server/src/runsteady_server/push_relay/apns.py` `provider_token` | `cryptography` 51.0.1 | 128-bit | **Vulnerable** | Safe |
 | C4 | **HMAC-SHA-256** (AWS Signature V4) | Key derived in 4 HMAC steps: day, region, service, `aws4_request` | Signing Object Storage requests | `server/src/runsteady_server/s3.py` `sign` | Python `hmac` | Up to 256-bit, limited by Scaleway's secret key | OK | Safe |
 | C5 | **SHA-256** as a checksum | – | Request body and canonical request inside C4 | `s3.py` | Python `hashlib` | 128-bit (collision) | OK | Safe |
-| C6 | **Secure random** (CSPRNG) | 32 bytes, iOS `SecRandomCopyBytes` | Install secret | `Shared/Relay.swift` `InstallCredentials.generate` | Apple Security | 256-bit | OK | Safe |
+| C6 | **Secure random** (CSPRNG) | 32 bytes, iOS `SecRandomCopyBytes` | Install secret, coach secret | `Shared/Relay.swift` `RandomSecret.generate` | Apple Security | 256-bit | OK | Safe |
 | C7 | **Secure random** (CSPRNG) | Inside HPKE and key generation | A fresh key per report, and the key pair, for C1 | `cryptography` | OpenSSL | See C1 | OK | Safe |
-| C8 | **Constant-time compare** | `hmac.compare_digest` on the two hashes | Checking the install secret | `auth.py` `_verified` | Python `hmac` | – | – | Safe |
+| C8 | **Constant-time compare** | `hmac.compare_digest` on the two hashes | Checking the install secret and the coach secret | `auth.py` `_verified` | Python `hmac` | – | – | Safe |
 | C9 | **Random UUID (v4)** as an unguessable id | 122 random bits | Reporter id: whoever knows it can overwrite or delete that reporter's reports | `RunSteady/Reports.swift` `turnOn` | Apple Foundation | 122-bit | OK | Safe |
 
 ### Why each is right, and when it stops being right
@@ -54,7 +54,7 @@ Measured 2026-12-23 with OpenSSL 4.1.0, which offers post-quantum key exchange. 
 |---|---|---|
 | Phone, watch → `api.runsteady.irlabs.nl` | TLS 1.3, hybrid, AES-256-GCM. TLS 1.2 also accepted (ECDHE), 1.0 and 1.1 refused. Certificate: RSA-2048, Let's Encrypt | iOS/watchOS default, no pinning |
 | Browser → `runsteady.irlabs.nl` | Same | Browser |
-| Phone → `api.anthropic.com` | TLS 1.3, hybrid, AES-256-GCM | iOS default, no pinning |
+| Server → `api.anthropic.com` (coach) | Not measured from the server | `anthropic` SDK default: certificate and hostname |
 | Server → `api.push.apple.com` | TLS 1.3, hybrid, AES-256-GCM | `httpx` default: certificate and hostname, TLS 1.2 or newer |
 | Server → Scaleway Object Storage | TLS 1.3, X25519 (**not** post-quantum), AES-256-GCM | `httpx` default, as above |
 | Server → database (Postgres) | Not measured | `store.py` `connect`: certificate and hostname, TLS 1.2 or newer. Off only with `sslmode=disable` (local tests) |
@@ -65,7 +65,7 @@ iOS and watchOS 26 offer the hybrid key exchange by default [2]. We support iOS 
 
 | What | Technique | We rely on it for |
 |---|---|---|
-| Keychain | AES-256-GCM, keys guarded by the Secure Enclave [3] | Install id and secret on phone and watch. Class `AfterFirstUnlockThisDeviceOnly`: readable after the first unlock, doesn't move to another device |
+| Keychain | AES-256-GCM, keys guarded by the Secure Enclave [3] | Install id and secret on phone and watch, coach id and secret on the phone. Class `AfterFirstUnlockThisDeviceOnly`: readable after the first unlock, doesn't move to another device |
 | Data Protection | File encryption; default class "until first user authentication" [4] | Runs, check-ins, chat, notes and reports (SwiftData). We set no stricter class |
 | iPhone ↔ Watch | AES-256-GCM, or ChaCha20-Poly1305 on older devices. Post-quantum key exchange from iOS/watchOS 26 [5] | The install secret and plan going to the watch (WatchConnectivity). We add no encryption of our own |
 
@@ -94,12 +94,14 @@ Fine as they are. Never build security on them.
 | Secret | Kind | Lives in | If it leaks | Replace by |
 |---|---|---|---|---|
 | Install secret | 256 random bits, per install | Keychain (phone, watch); hash in the database | Someone can act as that one install | By hand: overwrite `secret_hash` in the install's row. The phone gets a 401 at its next `/register` (at most weekly) and makes new credentials. **Don't delete the row:** `/register` would accept the leaked secret again. Read from the code, not tried |
+| Coach secret | 256 random bits, per phone | Keychain (phone); hash in the database | Someone can chat at our cost as that one phone, within its daily limit. The server keeps no chats, so there is nothing to read | `scripts/coach-allow remove <id>` stops it. The app never makes a new id by itself: that takes erasing the phone, or a build that clears it |
 | Reports private key `reports-<key id>.key` | ML-KEM-768 seed + X25519 key | `~/.config/runsteady/` (mode 600), password manager. Never on the server or in the repo | Reports readable for whoever *also* reaches the bucket. **Lost: the reports are gone** | See below |
 | APNs key (`.p8`) | P-256 private key | `~/.config/runsteady/`, function secret, password manager | Pushes in our name, for whoever also has device tokens | Revoke in Apple's developer portal, make a new one, deploy |
 | `runsteady-db` API key | Scaleway secret | Function secrets, `server/deploy/*.env` | Database and buckets open; reports stay encrypted, but can be deleted or replaced | New key in Scaleway IAM, deploy |
 | `runsteady-deploy` API key | Scaleway secret | `~/.config/scw/`, password manager | Control of the whole backend, including the function secrets | New key in Scaleway IAM |
 | Cockpit token `runsteady-cockpit-read` | Scaleway token, query logs and metrics only | Laptop Keychain | The last 7 days of logs (shortened ids, times) and 31 days of metrics readable; nothing can be changed | Delete it in Cockpit → Tokens, make a new one |
-| Anthropic API key | API key | `Secrets.plist`, **inside the app bundle** | Extractable from any build that has it; costs | Must be gone before external TestFlight (LAUNCH C1) |
+| Anthropic API key, proxy (PX) | API key of a workspace for the proxy only | Function secret, `server/deploy/*.env`, `server/.env` | Costs, up to the workspace's monthly spend limit | Revoke in the Claude Console, make a new one, deploy |
+| Anthropic API key, old | API key | Not in the app any more since v0.8.11, but **inside every older build that had it** (`Secrets.plist`) | Extractable from those builds; costs | Revoke in the Claude Console once the proxy runs |
 
 All secret files are gitignored, and git history has no `Secrets.plist`, `.p8` or `.env`.
 
@@ -110,7 +112,7 @@ All secret files are gitignored, and git history has no `Secrets.plist`, `.p8` o
 - **A compromised server function, while it lasts.** It sees each report before encrypting it, so whoever controls it reads what arrives. It can't read what was stored before (`RSR2`), but its bucket credentials can delete or replace reports. This is not end-to-end encryption.
 - **The laptop.** It holds the private key and the pulled reports.
 - **Us.** We can read reports, by design: that is their purpose.
-- **Fake apps.** Any client can register an install. App Attest (LAUNCH A1) is meant to fix that.
+- **Fake apps.** Any client can register an install or a coach id (the coach then still refuses: its id must be on the allowlist). App Attest (LAUNCH A1) is meant to fix that.
 - **Metadata.** Object names show the reporter id, the day and the session id in clear.
 
 ## 6. Open points
@@ -126,7 +128,7 @@ S1 (`ecdsa` leaks timing) was closed on 2026-12-23: see C3 in section 1. S3 (no 
 
 **When:** once a year, on any new dependency or feature that touches secrets, login, payments or encryption, and when an advisory names something listed here.
 
-Coming up: StoreKit signature checks (LAUNCH A2), App Attest (A1) and the coach proxy's credentials (TASKS PX2) all add rows.
+Coming up: StoreKit signature checks (LAUNCH A2) and App Attest (A1) add rows.
 
 1. Find uses that aren't listed yet:
    ```bash
@@ -136,7 +138,7 @@ Coming up: StoreKit signature checks (LAUNCH A2), App Attest (A1) and the coach 
    ```bash
    uv export --no-dev --no-hashes --no-emit-project | uvx pip-audit --no-deps --disable-pip -r /dev/stdin
    ```
-   On 2026-12-23, after K3i: no known vulnerabilities.
+   On 2026-12-23, after PX (`anthropic` and what it needs): no known vulnerabilities.
 3. TLS of our API (needs OpenSSL 3.5 or newer to offer the hybrid exchange):
    ```bash
    echo | /opt/homebrew/bin/openssl s_client -connect api.runsteady.irlabs.nl:443 -servername api.runsteady.irlabs.nl 2>/dev/null | grep -E 'Cipher is|group|Temp Key'

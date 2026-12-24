@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Optional. Copy to RelayConfig.plist (gitignored) to talk to another relay than
-     https://api.runsteady.irlabs.nl, e.g. the dev namespace's own URL or a local scripts/serve.py. -->
+     https://api.runsteady.irlabs.nl, e.g. the dev namespace's own URL or a local scripts/serve.py.
+     COACH_ID and COACH_SECRET (Simulator only): fixed coach credentials, since erasing a Simulator makes a new
+     coach id. Make them with `uuidgen` and `openssl rand -hex 32`, then allow the id (server/README.md, "Coach"). -->
 <plist version="1.0">
 <dict>
 	<key>RUNSTEADY_API_URL</key>
+	<string></string>
+	<key>COACH_ID</key>
+	<string></string>
+	<key>COACH_SECRET</key>
 	<string></string>
 </dict>
 </plist>

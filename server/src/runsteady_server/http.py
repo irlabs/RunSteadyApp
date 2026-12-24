@@ -15,10 +15,13 @@ Route = Callable[[Event], Response]
 
 
 class HTTPError(Exception):
-    def __init__(self, status: int, message: str) -> None:
+    """`reason`: a fixed word the app acts on (the coach), next to the message for people."""
+
+    def __init__(self, status: int, message: str, reason: str | None = None) -> None:
         super().__init__(message)
         self.status = status
         self.message = message
+        self.reason = reason
 
 
 def json_response(status: int, payload: Any) -> Response:
@@ -29,8 +32,8 @@ def json_response(status: int, payload: Any) -> Response:
     }
 
 
-def error_response(status: int, message: str) -> Response:
-    return json_response(status, {"error": message})
+def error_response(status: int, message: str, reason: str | None = None) -> Response:
+    return json_response(status, {"error": message} | ({"reason": reason} if reason else {}))
 
 
 def header(event: Event, name: str) -> str | None:
@@ -84,4 +87,4 @@ def dispatch(event: Event, routes: dict[tuple[str, str], Route]) -> Response:
     try:
         return route({**event, "route": pattern, "params": params})
     except HTTPError as e:
-        return error_response(e.status, e.message)
+        return error_response(e.status, e.message, e.reason)

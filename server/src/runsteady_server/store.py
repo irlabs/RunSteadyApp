@@ -1,13 +1,13 @@
-"""Relay storage (K3a): app installs, runs waiting for their check-in, rate limit counters, usage
-counts (DA3).
+"""Storage: app installs, runs waiting for their check-in, rate limit counters (K3a), usage counts
+(DA3), and the coach's ids, allowlist, call log and settings (PX2–PX4).
 
 Deployed: Serverless SQL (DATABASE_URL, role readwrite; the tables come from migrations/, applied
 by deploy/deploy with the deploy key). Local and tests: memory. One store per request (`close()`
 at the end): Serverless SQL drops idle connections, so none is kept between invocations.
 
 Times always come from the caller (`now`), so the handler's clock decides, also in Postgres.
-Only ids, times and app versions are stored (K5); retention below, enforced by `purge` from the
-CRON.
+Only ids, times, app versions and what a coach call cost are stored (K5), never chat or prompt text;
+retention below, enforced by `purge` from the CRON. An install id and a coach id never share a row.
 """
 
 import os
@@ -15,6 +15,7 @@ import ssl
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import NamedTuple, Protocol
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -22,6 +23,7 @@ RUN_RETENTION = timedelta(hours=24)  # after the run ended (or was first reporte
 INSTALL_RETENTION = timedelta(days=90)  # without any authenticated request
 RATE_RETENTION = timedelta(days=1)
 USAGE_RETENTION = timedelta(days=400)  # a year and a month, to compare with the same month last year
+COACH_CALL_RETENTION = timedelta(days=90)
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,45 @@ class Received(NamedTuple):
     remind_at: datetime | None  # the reminder this cancels, so its due marker can go (due.py)
 
 
+@dataclass(frozen=True)
+class CoachCall:
+    """A row of `coach_calls` as it is before the model answers."""
+    call_id: str
+    at: datetime
+    coach_id: str
+    check_in_id: str
+    purpose: str
+    version: int
+    model: str
+    effort: str
+    app_version: str
+
+
+@dataclass(frozen=True)
+class CoachResult:
+    """What the model's answer (or failure) adds to the row."""
+    outcome: str
+    duration_ms: int
+    cost_usd: Decimal = Decimal(0)
+    input_tokens: int = 0
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
+    output_tokens: int = 0
+
+
+class CoachUse(NamedTuple):
+    """What the limits look at (coach_proxy/limits.py)."""
+    spent_usd: Decimal  # everyone together, since `since`
+    calls: int  # of this coach id, since `since`
+    replies: int  # to chat messages in this check-in
+
+
+class Allowed(NamedTuple):
+    coach_id: str
+    note: str
+    added_at: datetime
+
+
 class RelayStore(Protocol):
     @property
     def is_open(self) -> bool: ...
@@ -62,6 +103,18 @@ class RelayStore(Protocol):
     def purge(self, now: datetime) -> dict[str, int]: ...
     def hit(self, bucket: str, window_start: datetime) -> int: ...
     def count(self, hour: datetime, app_version: str, event: str) -> None: ...
+    def coach_secret_hash(self, coach_id: str) -> str | None: ...
+    def create_coach(self, coach_id: str, secret_hash: str, now: datetime) -> bool: ...
+    def touch_coach(self, coach_id: str, now: datetime) -> None: ...
+    def is_coach_allowed(self, coach_id: str) -> bool: ...
+    def allow_coach(self, coach_id: str, note: str, now: datetime) -> None: ...
+    def disallow_coach(self, coach_id: str) -> bool: ...
+    def allowed_coaches(self) -> list[Allowed]: ...
+    def coach_settings(self) -> dict[str, str]: ...
+    def set_coach_setting(self, key: str, value: str | None, now: datetime) -> None: ...
+    def coach_use(self, coach_id: str, check_in_id: str | None, since: datetime) -> CoachUse: ...
+    def start_coach_call(self, call: CoachCall) -> None: ...
+    def finish_coach_call(self, call_id: str, result: CoachResult) -> None: ...
     def close(self) -> None: ...
 
 
@@ -87,6 +140,10 @@ class MemoryStore:
         self.runs: dict[str, _Run] = {}
         self.rates: dict[tuple[str, datetime], int] = {}
         self.usage: dict[tuple[datetime, str, str], int] = {}  # (hour, app version, event)
+        self.coaches: dict[str, tuple[str, datetime]] = {}  # secret hash, last seen
+        self.allowlist: dict[str, Allowed] = {}
+        self.coach_calls: dict[str, tuple[CoachCall, CoachResult | None]] = {}
+        self.settings: dict[str, str] = {}
 
     def install(self, install_id: str) -> Install | None:
         return self.installs.get(install_id)
@@ -163,8 +220,16 @@ class MemoryStore:
         old_counts = [key for key in self.usage if key[0] < now - USAGE_RETENTION]
         for key in old_counts:
             del self.usage[key]
+        old_calls = [i for i, (call, _) in self.coach_calls.items()
+                     if call.at < now - COACH_CALL_RETENTION]
+        for call_id in old_calls:
+            del self.coach_calls[call_id]
+        idle_coaches = [i for i, (_, seen) in self.coaches.items() if seen < now - INSTALL_RETENTION]
+        for coach_id in idle_coaches:
+            del self.coaches[coach_id]
         return {"runs": len(set(old_runs)), "installs": len(idle), "rate_limits": len(old_rates),
-                "usage_counts": len(old_counts)}
+                "usage_counts": len(old_counts), "coach_calls": len(old_calls),
+                "coach_installs": len(idle_coaches)}
 
     def hit(self, bucket: str, window_start: datetime) -> int:
         key = (bucket, window_start)
@@ -174,6 +239,55 @@ class MemoryStore:
     def count(self, hour: datetime, app_version: str, event: str) -> None:
         key = (hour, app_version, event)
         self.usage[key] = self.usage.get(key, 0) + 1
+
+    def coach_secret_hash(self, coach_id: str) -> str | None:
+        return self.coaches[coach_id][0] if coach_id in self.coaches else None
+
+    def create_coach(self, coach_id: str, secret_hash: str, now: datetime) -> bool:
+        if coach_id in self.coaches:
+            return False
+        self.coaches[coach_id] = (secret_hash, now)
+        return True
+
+    def touch_coach(self, coach_id: str, now: datetime) -> None:
+        if coach_id in self.coaches:
+            self.coaches[coach_id] = (self.coaches[coach_id][0], now)
+
+    def is_coach_allowed(self, coach_id: str) -> bool:
+        return coach_id in self.allowlist
+
+    def allow_coach(self, coach_id: str, note: str, now: datetime) -> None:
+        added = self.allowlist[coach_id].added_at if coach_id in self.allowlist else now
+        self.allowlist[coach_id] = Allowed(coach_id, note, added)
+
+    def disallow_coach(self, coach_id: str) -> bool:
+        return self.allowlist.pop(coach_id, None) is not None
+
+    def allowed_coaches(self) -> list[Allowed]:
+        return sorted(self.allowlist.values(), key=lambda a: a.added_at)
+
+    def coach_settings(self) -> dict[str, str]:
+        return dict(self.settings)
+
+    def set_coach_setting(self, key: str, value: str | None, now: datetime) -> None:
+        if value is None:
+            self.settings.pop(key, None)
+        else:
+            self.settings[key] = value
+
+    def coach_use(self, coach_id: str, check_in_id: str | None, since: datetime) -> CoachUse:
+        today = [(c, r) for c, r in self.coach_calls.values() if c.at >= since]
+        return CoachUse(
+            sum((r.cost_usd for _, r in today if r), Decimal(0)),
+            sum(c.coach_id == coach_id for c, _ in today),
+            sum(c.coach_id == coach_id and c.check_in_id == check_in_id and c.purpose == "reply"
+                for c, _ in self.coach_calls.values()))
+
+    def start_coach_call(self, call: CoachCall) -> None:
+        self.coach_calls[call.call_id] = (call, None)
+
+    def finish_coach_call(self, call_id: str, result: CoachResult) -> None:
+        self.coach_calls[call_id] = (self.coach_calls[call_id][0], result)
 
     def close(self) -> None:
         pass
@@ -215,7 +329,8 @@ class PostgresStore:
         if self._conn is None:
             start = time.monotonic()
             self._conn = connect(self._url)
-            self.connect_ms = round((time.monotonic() - start) * 1000)
+            # The coach closes the connection while the model thinks: both openings count.
+            self.connect_ms = (self.connect_ms or 0) + round((time.monotonic() - start) * 1000)
         return self._conn.run(sql, **params)
 
     @property
@@ -307,8 +422,13 @@ class PostgresStore:
                           c=now - RATE_RETENTION)
         counts = self._run("DELETE FROM usage_counts WHERE hour < :c RETURNING 1",
                            c=now - USAGE_RETENTION)
+        calls = self._run("DELETE FROM coach_calls WHERE at < :c RETURNING 1",
+                          c=now - COACH_CALL_RETENTION)
+        coaches = self._run("DELETE FROM coach_installs WHERE last_seen_at < :c RETURNING 1",
+                            c=now - INSTALL_RETENTION)
         return {"runs": len(runs), "installs": len(installs), "rate_limits": len(rates),
-                "usage_counts": len(counts)}
+                "usage_counts": len(counts), "coach_calls": len(calls),
+                "coach_installs": len(coaches)}
 
     def hit(self, bucket: str, window_start: datetime) -> int:
         rows = self._run(
@@ -321,6 +441,76 @@ class PostgresStore:
         self._run("INSERT INTO usage_counts (hour, app_version, event, count) "
                   "VALUES (:h, :v, :e, 1) ON CONFLICT (hour, app_version, event) "
                   "DO UPDATE SET count = usage_counts.count + 1", h=hour, v=app_version, e=event)
+
+    def coach_secret_hash(self, coach_id: str) -> str | None:
+        rows = self._run("SELECT secret_hash FROM coach_installs WHERE coach_id = CAST(:i AS uuid)",
+                         i=coach_id)
+        return rows[0][0] if rows else None
+
+    def create_coach(self, coach_id: str, secret_hash: str, now: datetime) -> bool:
+        return bool(self._run(
+            "INSERT INTO coach_installs (coach_id, secret_hash, created_at, last_seen_at) "
+            "VALUES (CAST(:i AS uuid), :h, :now, :now) ON CONFLICT (coach_id) DO NOTHING "
+            "RETURNING 1", i=coach_id, h=secret_hash, now=now))
+
+    def touch_coach(self, coach_id: str, now: datetime) -> None:
+        self._run("UPDATE coach_installs SET last_seen_at = :now WHERE coach_id = CAST(:i AS uuid)",
+                  i=coach_id, now=now)
+
+    def is_coach_allowed(self, coach_id: str) -> bool:
+        return bool(self._run("SELECT 1 FROM coach_allowlist WHERE coach_id = CAST(:i AS uuid)",
+                              i=coach_id))
+
+    def allow_coach(self, coach_id: str, note: str, now: datetime) -> None:
+        self._run("INSERT INTO coach_allowlist (coach_id, note, added_at) "
+                  "VALUES (CAST(:i AS uuid), :n, :now) "
+                  "ON CONFLICT (coach_id) DO UPDATE SET note = EXCLUDED.note",
+                  i=coach_id, n=note, now=now)
+
+    def disallow_coach(self, coach_id: str) -> bool:
+        return bool(self._run("DELETE FROM coach_allowlist WHERE coach_id = CAST(:i AS uuid) "
+                              "RETURNING 1", i=coach_id))
+
+    def allowed_coaches(self) -> list[Allowed]:
+        return [Allowed(str(coach_id), note, added_at) for coach_id, note, added_at in self._run(
+            "SELECT coach_id, note, added_at FROM coach_allowlist ORDER BY added_at")]
+
+    def coach_settings(self) -> dict[str, str]:
+        return dict(self._run("SELECT key, value FROM coach_settings"))
+
+    def set_coach_setting(self, key: str, value: str | None, now: datetime) -> None:
+        if value is None:
+            self._run("DELETE FROM coach_settings WHERE key = :k", k=key)
+        else:
+            self._run("INSERT INTO coach_settings (key, value, updated_at) VALUES (:k, :v, :now) "
+                      "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, "
+                      "updated_at = EXCLUDED.updated_at", k=key, v=value, now=now)
+
+    def coach_use(self, coach_id: str, check_in_id: str | None, since: datetime) -> CoachUse:
+        rows = self._run(
+            "SELECT COALESCE(SUM(cost_usd), 0), "
+            "COUNT(*) FILTER (WHERE coach_id = CAST(:i AS uuid)), "
+            "(SELECT COUNT(*) FROM coach_calls WHERE check_in_id = CAST(:k AS uuid) "
+            "AND coach_id = CAST(:i AS uuid) AND purpose = 'reply') "
+            "FROM coach_calls WHERE at >= :since", i=coach_id, k=check_in_id, since=since)
+        return CoachUse(*rows[0])
+
+    def start_coach_call(self, call: CoachCall) -> None:
+        self._run(
+            "INSERT INTO coach_calls (call_id, at, coach_id, check_in_id, purpose, version, model, "
+            "effort, app_version) VALUES (CAST(:id AS uuid), :at, CAST(:i AS uuid), "
+            "CAST(:k AS uuid), :p, :v, :m, :e, :a)",
+            id=call.call_id, at=call.at, i=call.coach_id, k=call.check_in_id, p=call.purpose,
+            v=call.version, m=call.model, e=call.effort, a=call.app_version)
+
+    def finish_coach_call(self, call_id: str, result: CoachResult) -> None:
+        self._run(
+            "UPDATE coach_calls SET outcome = :o, duration_ms = :ms, cost_usd = :usd, "
+            "input_tokens = :i, cache_write_tokens = :w, cache_read_tokens = :r, "
+            "output_tokens = :out WHERE call_id = CAST(:id AS uuid)",
+            id=call_id, o=result.outcome, ms=result.duration_ms, usd=result.cost_usd,
+            i=result.input_tokens, w=result.cache_write_tokens, r=result.cache_read_tokens,
+            out=result.output_tokens)
 
 
 _memory = MemoryStore()

@@ -10,13 +10,14 @@ enum Relay {
 
     /// The relay to talk to: `RUNSTEADY_API_URL` from the gitignored `Shared/RelayConfig.plist` (copy
     /// the `.example`; e.g. the dev namespace's own URL), else api.runsteady.irlabs.nl.
-    static let api: URL = {
+    static let api: URL = config("RUNSTEADY_API_URL").flatMap(URL.init(string:)) ?? defaultAPI
+
+    /// A value from `RelayConfig.plist`; nil without the file or when it's empty.
+    static func config(_ key: String) -> String? {
         guard let url = Bundle.main.url(forResource: "RelayConfig", withExtension: "plist"),
-              let dict = NSDictionary(contentsOf: url) as? [String: Any],
-              let string = dict["RUNSTEADY_API_URL"] as? String, !string.isEmpty,
-              let api = URL(string: string) else { return defaultAPI }
-        return api
-    }()
+              let value = NSDictionary(contentsOf: url)?[key] as? String, !value.isEmpty else { return nil }
+        return value
+    }
 
     private static let appVersion = AppVersion(infoDictionary: Bundle.main.infoDictionary).header
 
@@ -26,14 +27,20 @@ enum Relay {
     }
 
     static func request(_ method: String, _ path: String, body: Data?, credentials: InstallCredentials) -> URLRequest {
+        request(method, path, body: body, as: credentials.installID, in: "X-Install-Id", secret: credentials.secret)
+    }
+
+    /// - Parameter header: which id it is. A request carries one: the server must not learn which install chats (PX2).
+    static func request(_ method: String, _ path: String, body: Data?, as id: UUID, in header: String,
+                        secret: String) -> URLRequest {
         var request = URLRequest(url: api.appendingPathComponent(path))
         request.httpMethod = method
         // As long as the server function may run (deploy: timeout=90s). A cold call (instance start,
         // then the database wakes) can take ~30 s; the default 60 s would give up on a slow one.
         request.timeoutInterval = 90
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(credentials.installID.uuidString, forHTTPHeaderField: "X-Install-Id")
-        request.setValue("Bearer \(credentials.secret)", forHTTPHeaderField: "Authorization")
+        request.setValue(id.uuidString, forHTTPHeaderField: header)
+        request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
         request.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
         request.httpBody = body
         return request
@@ -55,55 +62,85 @@ enum Relay {
     }()
 }
 
-/// This app install's id and secret (K3b). The server keeps only a hash of the secret.
-struct InstallCredentials: Codable, Equatable {
-    let installID: UUID
-    /// 32 random bytes, base64url without padding (43 characters).
-    let secret: String
-
-    static func generate() -> InstallCredentials {
+/// 32 random bytes, base64url without padding (43 characters).
+enum RandomSecret {
+    static func generate() -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
         precondition(status == errSecSuccess, "no random bytes")
-        let secret = Data(bytes).base64EncodedString()
+        return Data(bytes).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
-        return InstallCredentials(installID: UUID(), secret: secret)
+    }
+}
+
+/// One Codable value in the Keychain. Readable after the first unlock since boot, so also in a background launch (a
+/// WatchConnectivity wake while the phone is locked). Doesn't move to another device.
+struct KeychainItem<Value: Codable> {
+    let service: String
+
+    enum Found {
+        case value(Value)
+        /// There is none.
+        case missing
+        /// There may be one, but it can't be read now (before the first unlock), or not at all.
+        case unreadable
     }
 
-    var shortID: String { installID.short }
-
-    // MARK: Keychain
-
-    private static let service = "nl.irlabs.runsteady.install"
-    private static let account = "credentials"
-
-    private static var query: [String: Any] {
+    private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
+         kSecAttrAccount as String: "credentials"]
     }
 
-    /// The stored credentials, if any. Readable after the first unlock since boot, so also in a
-    /// background launch (a WatchConnectivity wake while the phone is locked).
-    static func load() -> InstallCredentials? {
+    func read() -> Found {
         var item: CFTypeRef?
         var search = query
         search[kSecReturnData as String] = true
-        guard SecItemCopyMatching(search as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-        return try? JSONDecoder().decode(InstallCredentials.self, from: data)
+        let status = SecItemCopyMatching(search as CFDictionary, &item)
+        guard status != errSecItemNotFound else { return .missing }
+        guard status == errSecSuccess, let data = item as? Data,
+              let value = try? JSONDecoder().decode(Value.self, from: data) else { return .unreadable }
+        return .value(value)
     }
 
-    @discardableResult
-    func save() -> Bool {
-        guard let data = try? JSONEncoder().encode(self) else { return false }
-        SecItemDelete(Self.query as CFDictionary)
-        var item = Self.query
+    /// Fails when there is one already.
+    func add(_ value: Value) -> Bool {
+        guard let data = try? JSONEncoder().encode(value) else { return false }
+        var item = query
         item[kSecValueData as String] = data
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
 
-    static func delete() { SecItemDelete(query as CFDictionary) }
+    func delete() { SecItemDelete(query as CFDictionary) }
+}
+
+/// This app install's id and secret (K3b). The server keeps only a hash of the secret.
+struct InstallCredentials: Codable, Equatable {
+    let installID: UUID
+    let secret: String
+
+    static func generate() -> InstallCredentials {
+        InstallCredentials(installID: UUID(), secret: RandomSecret.generate())
+    }
+
+    var shortID: String { installID.short }
+
+    private static let keychain = KeychainItem<InstallCredentials>(service: "nl.irlabs.runsteady.install")
+
+    /// The stored credentials, if any.
+    static func load() -> InstallCredentials? {
+        guard case .value(let credentials) = keychain.read() else { return nil }
+        return credentials
+    }
+
+    @discardableResult
+    func save() -> Bool {
+        Self.keychain.delete()
+        return Self.keychain.add(self)
+    }
+
+    static func delete() { keychain.delete() }
 }

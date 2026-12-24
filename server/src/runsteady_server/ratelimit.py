@@ -19,6 +19,10 @@ PER_INSTALL = 60
 # Global caps, sized for the beta; raise them when the numbers say so (logs: "rate-limit").
 NEW_INSTALLS = 200
 RUN_PUSHES = 1000
+# The coach's own, so a long chat can't get a run upload refused. Requests, refused ones included;
+# what the model may cost is up to coach_proxy/limits.py.
+PER_COACH = 120
+NEW_COACHES = 200
 
 
 class LimitReached(HTTPError):
@@ -37,7 +41,9 @@ def window_start(now: datetime, window: timedelta = WINDOW) -> datetime:
 def check(store: RelayStore, bucket: str, limit: int, now: datetime) -> None:
     hits = store.hit(bucket, window_start(now))
     if hits > limit:
-        print("rate-limit", f"bucket={bucket}", f"hits={hits}", flush=True)
+        kind, _, an_id = bucket.partition(":")
+        print("rate-limit", f"bucket={kind}{':' if an_id else ''}{an_id[:8]}", f"hits={hits}",
+              flush=True)
         raise LimitReached(first=hits == limit + 1)
 
 
@@ -51,3 +57,11 @@ def new_install(store: RelayStore, now: datetime) -> None:
 
 def run_push(store: RelayStore, now: datetime) -> None:
     check(store, "run-pushes", RUN_PUSHES, now)
+
+
+def per_coach(store: RelayStore, coach_id: str, now: datetime) -> None:
+    check(store, f"coach:{coach_id}", PER_COACH, now)
+
+
+def new_coach(store: RelayStore, now: datetime) -> None:
+    check(store, "new-coaches", NEW_COACHES, now)

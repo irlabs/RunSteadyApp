@@ -41,6 +41,7 @@ load_env() {  # KEY=value lines, comments on their own lines only
   done < "$file"
 }
 load_env .env
+unset ANTHROPIC_API_KEY  # the coach's key comes from deploy/<env>.env only
 load_env "deploy/$ENV_NAME.env"
 : "${APNS_KEY_ID:?} ${APNS_TEAM_ID:?} ${APNS_KEY_PATH:?} ${APNS_TOPIC:?}"
 PROJECT_ID=$(command scw -p "$PROFILE" config get default-project-id)
@@ -109,6 +110,16 @@ if [[ -n ${DB_APP_ID:-} && -n ${DB_APP_SECRET:-} ]]; then
 else
   log "no DB_APP_ID/DB_APP_SECRET in deploy/$ENV_NAME.env: functions get no DATABASE_URL yet"
 fi
+# The coach (PX5): a key of its own, from a Claude Console workspace with a monthly spend limit (README).
+if [[ -n ${ANTHROPIC_API_KEY:-} ]]; then
+  n=$(( ${#SECRETS[@]} / 2 ))
+  SECRETS+=(
+    "secret-environment-variables.$n.key=ANTHROPIC_API_KEY"
+    "secret-environment-variables.$n.value=$ANTHROPIC_API_KEY"
+  )
+else
+  log "no ANTHROPIC_API_KEY in deploy/$ENV_NAME.env: nobody gets the AI coach (a key deployed before stays; remove it in the console)"
+fi
 ENV_VARS=(
   "environment-variables.RUNSTEADY_ENV=$ENV_NAME"
   "environment-variables.APNS_KEY_ID=$APNS_KEY_ID"
@@ -153,12 +164,14 @@ wait_ready "function namespace" "$NS_ID"
 # --- Functions -----------------------------------------------------------------
 [[ $PACKAGE == 1 ]] && scripts/package
 
-# ensure_function <name> <handler> <privacy>: settings first, then upload + deploy the zip.
+# ensure_function <name> <handler> <privacy> <memory MB> <max-scale>: settings first, then upload + deploy the zip.
 # timeout 90s: a cold call (instance start ~20 s, then Serverless SQL wakes) ran past 30 s and the
 # gateway answered 504 while the work still finished (2026-12-17). The apps wait as long (Relay.swift).
+# An instance handles one request at a time (Scaleway's limits page: concurrency 1), so with one instance a
+# coach reply of 10 s would hold up everyone's run uploads. 5 at most: each may open a database connection.
 ensure_function() {
-  local fn=$1 handler=$2 privacy=$3 id
-  local settings=(handler="$handler" privacy="$privacy" min-scale=0 max-scale=1 memory-limit=256 timeout=90s)
+  local fn=$1 handler=$2 privacy=$3 memory=$4 max_scale=$5 id
+  local settings=(handler="$handler" privacy="$privacy" min-scale=0 max-scale="$max_scale" memory-limit="$memory" timeout=90s)
   id=$(scwj function function list namespace-id="$NS_ID" | jq -r --arg n "$fn" '.[] | select(.name==$n) | .id')
   if [[ -z $id ]]; then
     log "create function $fn"
@@ -172,8 +185,9 @@ ensure_function() {
   echo "$id"
 }
 
-API_ID=$(ensure_function api api.handle public)
-CRON_FN_ID=$(ensure_function push-cron api.handle_cron private)
+# api: 512 MB because the Claude SDK takes about 130 MB, and CPU grows with memory (loading it is all CPU).
+API_ID=$(ensure_function api api.handle public 512 5)
+CRON_FN_ID=$(ensure_function push-cron api.handle_cron private 256 1)
 
 # Before the merge into `api` (O5) the HTTP routes lived in `push-relay`.
 OLD_ID=$(scwj function function list namespace-id="$NS_ID" | jq -r '.[] | select(.name=="push-relay") | .id')

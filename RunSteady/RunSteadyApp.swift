@@ -37,17 +37,43 @@ final class AppModel: ObservableObject {
     @Published private(set) var planSentAt: Date?
     /// H10: check-ins whose wrap-up is being written right now, also after their sheet was closed.
     @Published private(set) var wrappingUp: Set<UUID> = []
+    /// Check-ins where Steady is answering a chat message, the same way.
+    @Published private(set) var replying: Set<UUID> = []
 
     func wrapUp(_ sessionID: UUID, running: Bool) {
         if running { wrappingUp.insert(sessionID) } else { wrappingUp.remove(sessionID) }
     }
 
+    func reply(_ sessionID: UUID, running: Bool) {
+        if running { replying.insert(sessionID) } else { replying.remove(sessionID) }
+    }
+
+    // MARK: The coach (Phase PX)
+
+    /// Whether Steady can answer. Asked again each time a check-in opens.
+    @Published private(set) var coachAvailability: CoachAvailability = .unknown
+
+    /// PX6: also wakes the server while the runner taps through the questions.
+    func checkCoach() async {
+        // A yes from a moment ago stands until the new answer; a no may be over.
+        if case .unavailable = coachAvailability { coachAvailability = .unknown }
+        coachAvailability = await coach.status()
+    }
+
+    /// A call was refused. One that failed may work the next time.
+    func coachRefused(_ reason: CoachUnavailable) {
+        if !reason.canRetry { coachAvailability = .unavailable(reason) }
+    }
+
     init() {
         isDemo = UserDefaults.standard.bool(forKey: "demoSeed")
         container = Store.container(inMemory: isDemo)
-        // -scriptedCoach YES: no network coach, also with a key (Simulator runs with fixed texts).
-        let scripted = UserDefaults.standard.bool(forKey: "scriptedCoach")
-        coach = (scripted ? nil : ClaudeCoach.fromBundledSecrets()) ?? ScriptedCoach()
+        let demoCoach = UserDefaults.standard.string(forKey: "demoCoach")
+        coach = if UserDefaults.standard.bool(forKey: "scriptedCoach") { DemoCoach(.notAllowed) }
+            else if isDemo, demoCoach != "server" { DemoCoach(demoCoach.flatMap(DemoCoach.Mode.init) ?? .on) }
+            else { ProxyCoach() }
+        // PX1: made at the first launch, also when no check-in follows, so a tester can mail it.
+        if coach is ProxyCoach { _ = CoachCredentials.current() }
         if isDemo { DemoData.seed(into: container.mainContext) }
         #if DEBUG
         if !isDemo, UserDefaults.standard.bool(forKey: "seedHistory") { DemoData.seedHistory(into: container.mainContext) }

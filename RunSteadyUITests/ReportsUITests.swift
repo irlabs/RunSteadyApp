@@ -6,7 +6,7 @@ final class ReportsUITests: XCTestCase {
 
     private func launch(_ extra: [String] = []) {
         continueAfterFailure = false
-        app.launchArguments = ["-demoSeed", "YES", "-scriptedCoach", "YES", "-demoReports", "YES"] + extra
+        app.launchArguments = ["-demoSeed", "YES", "-demoReports", "YES"] + extra
         app.launch()
     }
 
@@ -29,7 +29,11 @@ final class ReportsUITests: XCTestCase {
         let title = app.staticTexts["appTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 15))
         title.press(forDuration: 1.2)
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "reportsStatus").firstMatch.waitForExistence(timeout: 5))
+        // Below the coach's section (PX1).
+        XCTAssertTrue(app.staticTexts["Coach allowed"].waitForExistence(timeout: 5))
+        let status = app.descendants(matching: .any).matching(identifier: "reportsStatus").firstMatch
+        for _ in 0..<3 where !status.waitForExistence(timeout: 1) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(status.exists)
     }
 
     private var toggle: XCUIElement { app.switches["reportsSwitch"].switches.firstMatch }

@@ -18,21 +18,12 @@ import os
 import sys
 from pathlib import Path
 
+from ..env import load_env
 from . import crypto, keys
 from .bucket import PREFIX, Bucket, bucket_from_env
 
 SERVER = Path(__file__).resolve().parents[3]
 STATE = ".pulled.json"  # key → etag of what was pulled; an overwritten report comes again
-
-
-def load_env(path: Path) -> None:
-    if not path.exists():
-        return
-    for line in path.read_text().splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip())
 
 
 def pull(bucket: Bucket, keyring: keys.Keyring, out: Path, *,

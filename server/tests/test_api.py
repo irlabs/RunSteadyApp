@@ -24,6 +24,10 @@ def test_serves_every_service_and_denies_by_default(path):
     assert handle(make_event("POST", path, {}), {})["statusCode"] == 401
 
 
+def test_coach_status_denies_by_default():
+    assert handle(make_event("GET", "/coach/status"), {})["statusCode"] == 401
+
+
 def test_unknown_path_is_404():
     assert handle(make_event("GET", "/nope"), {})["statusCode"] == 404
     assert handle(make_event("POST", "/checkin-done", {}), {})["statusCode"] == 404

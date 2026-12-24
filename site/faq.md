@@ -202,11 +202,11 @@ Checked against the code on 2026-12-14. LAUNCH.md ids in brackets.
 
 ## Coach and privacy
 
-- [ ] **Coach runs through an EU server, on a "sovereign" EU model.** Now the app calls `api.anthropic.com` directly (`claude-haiku-5-5`, key in the app bundle, `RunSteady/Coach.swift:256`). The proxy's `/coach` returns 501. (C1, C3)
-- [ ] **"The AI coach stores no chats" / "nobody reads them".** Needs zero data retention and a data processing agreement with the model provider, and proxy logs without message content (the proxy's docstring promises this, but the proxy isn't built yet). (C1, C3, L2)
+- [ ] **Coach runs through an EU server, on a "sovereign" EU model.** Since v0.8.11 the app calls our own server in Paris, once that's deployed; the server still calls `api.anthropic.com` (`claude-haiku-5-5`). (C3)
+- [ ] **"The AI coach stores no chats" / "nobody reads them".** Needs zero data retention and a data processing agreement with the model provider. The proxy keeps no text, in its log or its database (tests check this). (C3, L2)
 - [ ] **"Tick the box to help improve the coach".** No such consent setting exists, and no AI consent step either. (N6, L3, B3)
 - [ ] **Push relay "only if you allow notifications".** Check that the phone only registers with the relay, and the watch only uploads run-ended, when notification permission is granted. iOS gives a push token even without alert permission.
-- [ ] **"The small technical data is deleted automatically".** True for the relay (runs after 24 h, idle installs after 90 days). Check that the waitlist and the coach proxy keep nothing longer. Also update the privacy policy to match. (L1, L2)
+- [ ] **"The small technical data is deleted automatically".** True for the relay (runs after 24 h, idle installs after 90 days). The coach proxy: its call log and idle ids after 90 days, but the testers' allowlist stays until removed. Check the waitlist. Also update the privacy policy to match. (L1, L2)
 - [ ] **"No third-party trackers".** True now (no external packages). Keep it that way: crash reporting via MetricKit / Xcode Organizer only. (E2)
 
 ## Plan and coach behaviour

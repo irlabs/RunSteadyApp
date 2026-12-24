@@ -272,8 +272,9 @@ public struct ReportSettings: Codable, Hashable, Sendable {
     public var watchApp: AppVersion?
     public var syncProtocol: Int?
     public var planVersion: Int?
-    /// The coach: a model id, or "scripted".
+    /// What gave the coach's last answer in this check-in: a model id, or "scripted" when no AI did.
     public var coach: String?
+    /// Of the coach's instructions: the server's (3 and up, PX5), or in older reports the app's (1, 2). nil: no AI.
     public var promptVersion: Int?
     /// The runner's own schedule, when that was the active plan.
     public var manualSchedule: Schedule?

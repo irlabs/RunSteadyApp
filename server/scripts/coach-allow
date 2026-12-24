@@ -1,0 +1,6 @@
+#!/bin/bash
+# Who gets the coach (PX2): `scripts/coach-allow add <coach id> "<who>" | remove <coach id> | list` [--env dev|prod].
+# See server/README.md, "Coach".
+set -euo pipefail
+cd "$(dirname "$0")/.."
+exec uv run --quiet python -m runsteady_server.coach_proxy.admin coach-allow "$@"

@@ -8,11 +8,12 @@ Plan and requirements: [LAUNCH.md](../LAUNCH.md) C1 (coach proxy), K2–K5 (chec
 ```
 src/runsteady_server/
   http.py            event/response helpers, routing on (method, path)
-  auth.py            deny by default: install id + secret (K3b); App Attest later (A1)
+  auth.py            deny by default: install id + secret (K3b), coach id + secret (PX2); App Attest later (A1)
   ratelimit.py       per install + global caps, counted in the database
   store.py           installs, runs, rate limit and usage counters (Postgres; memory for tests/local)
   usage.py           usage counts per hour, app version and event (DA3), no ids
-  coach_proxy/       LLM proxy, key only on the server
+  coach_proxy/       the AI coach (PX): handler, prompts (instructions, model, effort, VERSION), prices, limits,
+                     provider (Claude, or scripted on the laptop), admin (the two coach-* scripts)
   push_relay/        APNs "check-in waiting" push + reminder (CRON); apns.py (ES256 JWT, HTTP/2);
                      due.py (markers in Object Storage so the CRON skips an idle database)
   reports/           diagnostics reports (DR): handler, AES-GCM (crypto.py), bucket, pull
@@ -23,6 +24,8 @@ tests/               pytest
 scripts/serve.py     run one function locally (Scaleway runtime emulation)
 scripts/reports      `pull`: download and decrypt diagnostics reports into ../reports (gitignored)
 scripts/logs         the functions' log lines from Cockpit, e.g. `scripts/logs 'push|reminder' --since 6h`
+scripts/coach-allow  who gets the coach
+scripts/coach-settings  the coach's off switch and limits
 scripts/migrate.py   apply new migrations (deploy/deploy runs it with the deploy key)
 migrations/          Postgres schema, NNN_name.sql, each applied once (table schema_migrations)
 scripts/package      build dist/functions.zip
@@ -53,6 +56,42 @@ Every request: `X-Install-Id: <uuid>` and `Authorization: Bearer <install secret
 | CRON `push-cron` | every 5 min | | due reminders (collapse id `reminder-<run id>`), purge: runs after 24 h, installs idle 90 days, usage counts after 400 days. Opens the database only when a due marker in Object Storage says so, and daily at 03:00 UTC (cost, `push_relay/due.py`) |
 
 401: unknown install or wrong secret. 429: rate limit (`ratelimit.py`). Local runs (`scripts/serve.py`) use the memory store: the app registers itself as usual.
+
+## Coach (PX)
+
+Every request: `X-Coach-Id: <uuid>` and `Authorization: Bearer <coach secret>`, made by the phone at its first launch. Never together with `X-Install-Id` (400): the server must not learn which install chats. The first request with a new id stores a hash of its secret; another secret for that id is a 401, and the app doesn't replace its id then.
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /coach/status` | | `available`, `reason`, `version`, `message_chars`. Asked when a check-in opens; also wakes the function and the database |
+| `POST /coach` | `purpose` (`wrap-up`, `reply`, `extract`), `check_in_id` (random, one per check-in), `facts`, `messages` (`role` `runner`/`coach`, `text`; the runner's last) | `text` or, for `extract`, `notes`; plus `version` and `model` |
+
+Refusals have a `reason`: `not_allowed`, `off` (403), `daily_limit`, `runner_limit`, `check_in_limit` (429), `too_long` (413), `model_failed` (502). The app's side of this: `RunSteadyKit/Sources/RunSteadyKit/CoachAPI.swift`.
+
+**Instructions** ([prompts.py](src/runsteady_server/coach_proxy/prompts.py)): any change to a text, model or effort is a new `VERSION`; a test compares a fingerprint and fails until you bump it. It reaches every phone at the next deploy. The app only writes the facts, so a new kind of fact needs an app build.
+
+**Call log**: table `coach_calls`, one row per call, failed ones too: time, coach id, check-in id, purpose, version, model, effort, app version, tokens, cost in USD ([prices.py](src/runsteady_server/coach_proxy/prices.py)), duration, outcome. Never text. Kept 90 days.
+
+**Who gets it, limits** (need `deploy/<env>.env` and the `scw` CLI, so your own terminal):
+
+```bash
+scripts/coach-allow add <coach id> "Anna, iPhone 15"   # remove <coach id> | list; --env dev (default) | prod
+scripts/coach-settings                                 # limits, and what today cost
+scripts/coach-settings enabled off                     # off switch; `enabled on` turns it back on
+scripts/coach-settings daily_usd 2.50                  # `default` instead of a value: back to the code's
+```
+
+They work from the next request, without a deploy. Days are UTC. Calls that run at the same moment can go slightly over a limit: it's checked before the call, the cost is known after it.
+
+**Locally**: `ANTHROPIC_API_KEY` in `.env`, or `COACH_PROVIDER=scripted` for fixed answers without a key (ignored on Scaleway). `COACH_ALLOW=<id>,<id>` is the allowlist while there is no `DATABASE_URL`. With the app: CLAUDE.md, "Coach end to end".
+
+### Giving a tester the coach
+
+1. The tester long-presses the title "Run Steady" on Today. Under **Coach**: Copy, and mails you the id. The id alone gives no access; the secret never leaves the phone.
+2. You: `scripts/coach-allow add <id> "<who, which phone>"`.
+3. The tester taps **Check again** there: "Coach allowed: Yes".
+
+A new phone has a new id: do it again, and `remove` the old one. Deleting the app and installing it again normally keeps the id (the iOS Keychain survives that, though Apple doesn't promise it).
 
 ## Usage counts (DA3)
 

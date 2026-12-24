@@ -22,6 +22,12 @@ final class StoredSession {
     /// DR2 (phone only): plan, progress and injury notes when the check-in started (`PlanSnapshot`), before this run
     /// counted. Set once, never made again. Optional, so older stores still open.
     var beforePayload: Data?
+    /// PX3 (phone only): this check-in's id at the coach proxy: random, so its call log can't be matched with the
+    /// diagnostics reports, which have the session's id. Never in a report. Optional, so older stores still open.
+    var coachCheckInID: UUID?
+    /// PX7 (phone only): what the coach's last answer in this check-in was made with, for the reports. nil: no AI.
+    var coachModel: String?
+    var coachVersion: Int?
 
     init(_ record: SessionRecord, checkIn: CheckIn? = nil) {
         id = record.id
@@ -232,6 +238,14 @@ enum Store {
             }
         }
         try? context.save()
+    }
+
+    /// PX8: "It's over", tapped by the runner.
+    @MainActor
+    static func close(_ note: CoachNote, in context: ModelContext) {
+        note.isOpen = false
+        try? context.save()
+        Diag.log("Notes", "Injury note \(note.shortID) closed by the runner")
     }
 
     /// Closes injury notes after enough good runs in a row. After the check-in's typed answers are read, so a

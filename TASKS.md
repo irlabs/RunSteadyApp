@@ -7,7 +7,7 @@ Open work, a one-line list of done tasks, and the decisions that still constrain
 Superseded decisions and the full wording of these: TASKS-ARCHIVE.md. Phase 1d and Phase S decisions sit with their open steps below.
 
 **Coach and rules**
-- Code computes the facts, taps give the reasons, the coach (`claude-haiku-5-5`, default settings) asks and talks. Nothing changes the schedule from the model's reading of free text (typed check-in answers included); only taps or deterministic code. Why: the plan must stay predictable and safe.
+- Code computes the facts, taps give the reasons, the coach (`claude-haiku-5-5` at medium effort, through our own server: Phase PX) asks and talks. Nothing changes the schedule from the model's reading of free text (typed check-in answers included); only taps or deterministic code. Why: the plan must stay predictable and safe.
 - One exception: injury notes the model extracts may make the plan more careful (an open note holds any step up, keeps a schedule of the runner's own that's no harder, and counts as pain for the coach: no schedule-editor tip; J3), never less. The extractor can open a note but never resolve one (that would loosen the plan); notes age out after ~3 weeks without a mention, or the runner deletes them in History.
 - The complaint question names the last mentioned open injury note, and its slider answers every open one: 3+ = a mention, a 1 closes it at once, a 2 the second time in a row (Phase RF). The coach never asks about notes, and an AI "it's over" for an injury counts as nothing (T17). A typed answer there never counts as "none": a moved slider is the score, else the check-in asks for it (T16).
 - Coach notes show in the check-in only, not on Today (reason not recorded).
@@ -164,16 +164,13 @@ app: facts (Swift) + chat → POST /coach (coach id, purpose, check-in id) → l
 
 ### Steps
 
-- [ ] PX1. **Coach id on the phone:** id + secret in the Keychain (`ThisDeviceOnly`), made at first launch. Diagnostics screen: the full id with Copy, and "Coach allowed: yes / no / can't reach the server"; never the secret. A refused id is shown there, not replaced. Fixed test credentials (id + secret) for Simulator and headless runs from a gitignored config, since erasing a Simulator makes a new id.
-- [ ] PX2. **Coach login and allowlist** (server, TDD): tables for coach installs (secret hash only) and the allowlist; `server/scripts/coach-allow add|remove|list [--env]` with a note per id (who). Not on the list → 403 with a reason the app understands.
-- [ ] PX3. **Call log and prices** (server, TDD): table `coach_calls`: time, coach id, check-in id (random, made by the app per check-in, not the session id: reports use that), purpose (`wrap-up`, `reply`, `extract`), version, model, effort, app version (DA2), input / cache write / cache read / output tokens, cost in USD, duration, outcome. Failed calls too. Kept 90 days (purge in the daily CRON pass). Prices per model in one table in the repo, including Haiku 5.5's higher price above 100k input tokens; a configured model without a price fails the tests.
-- [ ] PX4. **Limits and off switch** (server, TDD), checked before each call from `coach_calls`: **$1 a day for everyone together**; per coach id a daily number of calls *(proposed: 60, about 25 chat messages)*; maximum message length and messages per check-in. Off switch and amounts changeable without a deploy *(proposed: a settings row, changed by script)*. Log line when a limit is hit. Backstop: a monthly spend limit in the Claude Console *(verify it can be set per workspace)*.
-- [ ] PX5. **`POST /coach`** (server, TDD): validates the request, puts the instructions for its purpose before the facts (same start every time, so prompt caching can work), calls the model, writes the log row, returns text (or the extraction JSON) + version + model. Behind a small provider interface, so C3 can swap it. Model timeout below the function's 90 s. Key as a secret env variable, one key for the proxy only.
-- [ ] PX6. **`GET /coach/status`:** available or not, and why. The app calls it when the check-in opens: it then knows whether to show text fields, and function and database wake up while the runner taps through the questions (cold start ~20 s, then the database).
-- [ ] PX7. **The app uses the proxy:** move the instructions to the server, keep the facts block in Swift; the new chat order, extraction waits at most 10 s *(proposed)*. Reports take version and model from the response instead of `CoachPrompt.version` (old reports must still decode). Remove the direct call and `Secrets.plist` from the app and the docs; then Dirk revokes the old key.
-- [ ] PX8. **Check-in without AI** (LAUNCH P4): no chat field after the wrap-up and no "Or type your answer" at the questions. After the wrap-up: **"Something hurts"** reopens the complaint slider; **"It's over"** (only with an open injury note) asks "Close the note?". `ScriptedCoach` no longer claims "I've added that to today's notes". AI unavailable: one line, e.g. "Steady can't chat right now. Your check-in is saved and your plan works as usual."; failing mid-chat keeps the message with "Try again". Free tier: explain why there's no text field (wording and place: ask Dirk). Demo argument and UI test walkthrough.
-- [ ] PX9. **Several runners at once:** `api` runs at most one instance; check whether it handles one request at a time (unverified). If so, one slow reply holds up everyone, run uploads included: raise `max-scale` or give the coach its own function.
 - [ ] PX10. **Verify and docs:** `uv run pytest`, `swift test`, both `xcodebuild test` schemes. Device round: typed answers, a chat, a new injury note that changes the card, off switch, limit reached, airplane mode, an id not on the list. Compare a day of `coach_calls` with the Claude Console's cost page. Docs: CLAUDE.md, server/README.md, server/deploy/README.md, tester steps (copy the coach id, mail it, again after a new phone), LAUNCH L1/L6.
+  - Done 2026-12-23 (v0.8.11, uncommitted, not deployed): `uv run pytest` (276, with Postgres), `swift test` (300), all UI tests (29 phone, 8 watch), the app against the local server with scripted answers (`testCoachEndToEnd`: id allowed and not allowed). Demo video `demo/RunSteady-PX-phone.mp4`.
+  - Still to do (Dirk):
+    1. Claude Console: a workspace for the proxy with a monthly spend limit, a key in it, into `server/deploy/dev.env`. Then `deploy/deploy dev` (new migration, `api` with 512 MB and up to 5 instances) and `scripts/coach-allow add <your coach id>`.
+    2. The device round above. Never tried yet: a real Claude call through the proxy, and the `anthropic` SDK on Scaleway (does it load, how slow is a cold start).
+    3. Compare a day of `coach_calls` with the Console's cost page.
+    4. Revoke the old key, delete `Secrets.plist` in the repo root.
 
 ## Phase DA: dashboard for costs and usage (DA1–DA3 now, the rest after PX)
 
@@ -493,3 +490,12 @@ Full entries in TASKS-ARCHIVE.md, same IDs. Dates: when the task was marked done
 - [x] RF5. **Watch without rules** table and Easy's end from the phone, sync protocol 4. Done 2026-12-23
 - [x] RF6. **Trace in the reports** closes DR11; `ReportReplay` starts from the saved state. Done 2026-12-23
 - [x] RF7. **Docs** for the new rules. Done 2026-12-23
+- [x] PX1. **Coach id on the phone** Keychain, never replaced; Diagnostics shows it and whether it's allowed. Done 2026-12-23
+- [x] PX2. **Coach login and allowlist** `scripts/coach-allow`. Done 2026-12-23
+- [x] PX3. **Call log and prices** `coach_calls`, never text, 90 days. Done 2026-12-23
+- [x] PX4. **Limits and off switch** `scripts/coach-settings`; $1 a day for everyone. Done 2026-12-23
+- [x] PX5. **`POST /coach`** instructions, model and effort on the server, one version. Done 2026-12-23
+- [x] PX6. **`GET /coach/status`** available or why not. Done 2026-12-23
+- [x] PX7. **The app uses the proxy** note → rules → reply; no key in the app. Done 2026-12-23
+- [x] PX8. **Check-in without AI** buttons "Something hurts" and "It's over". Done 2026-12-23
+- [x] PX9. **Several runners at once** one request per instance, so up to 5 instances. Done 2026-12-23

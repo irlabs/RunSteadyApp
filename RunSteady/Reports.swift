@@ -144,6 +144,7 @@ final class DiagnosticsReports: ObservableObject {
         guard let run = session.record else { return }
         var report = DiagnosticReport(run: run, checkIn: session.checkIn, chat: session.reportMessages, sessions: allSessions(),
                                       settings: settings(), before: session.before, startedAt: session.before?.takenAt)
+        report.settings.setCoach(session)
         report.settings.manualSchedule = offered.plan.isManual ? offered.plan.schedule : nil
         report.settings.dismissedSuggestion = offered.dismissedSuggestion
         report.offered = offered
@@ -175,6 +176,7 @@ final class DiagnosticsReports: ObservableObject {
         if let session = fetch(StoredSession.self).first(where: { $0.id == id }) {
             report.chat = session.reportMessages
             report.checkIn = session.checkIn
+            report.settings.setCoach(session)
         }
         report.after = snapshot()
         report.finalizedAt = .now
@@ -349,6 +351,14 @@ extension StoredSession {
     }
 }
 
+extension ReportSettings {
+    /// PX7: as the server said with its last answer in this check-in. Its instructions' version covers model and effort.
+    mutating func setCoach(_ session: StoredSession) {
+        coach = session.coachModel ?? "scripted"
+        promptVersion = session.coachVersion
+    }
+}
+
 extension ReportNote {
     init(_ note: CoachNote) {
         self.init(id: note.id, kind: note.kind, text: note.text, isOpen: note.isOpen, goodRuns: note.goodRuns,
@@ -383,8 +393,6 @@ extension AppModel {
         settings.watchApp = watch.version
         settings.syncProtocol = SyncProtocol.current
         settings.planVersion = ProgressionPlan.version
-        settings.coach = coach.name
-        settings.promptVersion = CoachPrompt.version
         settings.age = zones.map { 220 - $0.maxHeartRate }
         settings.timeZone = TimeZone.current.identifier
         settings.phoneModel = DeviceInfo.current.model
